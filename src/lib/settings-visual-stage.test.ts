@@ -44,8 +44,11 @@ describe("native Settings staged mounting without redundant GPU invalidations", 
     expect(mount).not.toHaveBeenCalled();
     hidden = false;
     document.dispatchEvent(new Event("visibilitychange"));
+    frames.shift()?.(5); // late callback from cancelled hidden generation
     frames.shift()?.(20);
     frames.shift()?.(40);
+    vi.advanceTimersByTime(0);
+    expect(mount).not.toHaveBeenCalled();
     frames.shift()?.(60);
     vi.advanceTimersByTime(0);
     expect(mount).toHaveBeenCalledOnce();

@@ -8,12 +8,12 @@ import { validNativeSelection, declaredAvcRecordingSupport } from "@/lib/native-
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
-import { AUDIT_EVIDENCE_CHANGED } from "@/lib/initial-audit-coverage";
+import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
 import { checkDiagnosticSafety, nativeDiagnosticAvailability } from "@/lib/diagnostic-safety";
 import { cameraAudit } from "@/lib/first-run-camera-audit";
-import { initialAuditRecordingModes, type InitialAuditMode } from "@/lib/initial-audit-recording-evidence";
+import { initialAuditRecordingModes } from "@/lib/initial-audit-recording-evidence";
 import { nativeRecordedModeEvidence } from "@/lib/native-recorded-mode-evidence";
 import { recordModeEvidence } from "@/lib/camera-passport";
 import { nativeAnonymizedAuditReport } from "@/lib/native-audit-report";
@@ -83,7 +83,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const [planNotice,setPlanNotice]=useState("");
  const editorTrial=useRef<AbortController|null>(null);
  const [editorTrialNotice,setEditorTrialNotice]=useState("");
- const [planModes,setPlanModes]=useState<InitialAuditMode[]|null>(null);
+ const [planModes,setPlanModes]=useState<AuditPipelineMode[]|null>(null);
  const planRequest=useRef(false);
  const planStop=useRef(false);
  const latestProfiles=useRef(cameras);
@@ -494,7 +494,10 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      if(!mounted.current||nativeRecorderOwnsCamera(latest.state)||nativeRecorderOwnsCamera(currentStatus.current?.state??"")||
        !["idle","saved","saved_interrupted","stopped","interrupted","error"].includes(latest.state)||
        selection.camera!==currentSelection.current.camera||selection.resolution!==currentSelection.current.resolution||selection.fps!==currentSelection.current.fps)return;
-     const modes=initialAuditRecordingModes(passport.audit,history,cameras,selection.camera);
+     const readModes=(journal:Awaited<ReturnType<typeof bridge.auditHistory>>,preferred:string)=>auditPipelineModes(
+       passport.audit,journal,initialAuditRecordingModes(passport.audit,journal,latestProfiles.current,preferred),
+       readDiagnosticEditorObservations(),readDiagnosticExportObservations());
+     const modes=readModes(history,selection.camera);
      setPlanModes(modes);
      // An interrupted editor/export stage must be completed before taking
      // another diagnostic recording and losing access to the last native MP4.
@@ -510,21 +513,23 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          const timer=window.setTimeout(()=>controller.abort(),75000);
          try{
            await finishDiagnosticPipeline(latest,controller,allowed);
+            if(mounted.current)setPlanModes(readModes(history,selection.camera));
            if(mounted.current)setPlanNotice("Предыдущая сохранённая запись прошла проверку медиатеки и короткого WebM-экспорта. Можно продолжить со следующего режима.");
          }catch{if(mounted.current)setPlanNotice("Продолжение предыдущей цепочки не подтверждено. Новая съёмка не началась, исходный MP4 сохранён.");}
          finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
          return;
        }
      }
-     const candidate=modes.find(m=>!m.recorded);
-     if(!candidate){setPlanNotice("В сохранённом плане нет следующего подтверждённого декларациями AVC-кандидата. Полная диагностика ещё может быть незавершена.");return;}
+     const pendingModes=pendingAuditPipelineModes(modes,fullPipeline&&recordTrial).filter(validDiagnosticMode);
+     const candidate=pendingModes[0];
+     if(!candidate){setPlanNotice("Нет следующего доступного режима для выбранного этапа. Полная диагностика ещё может быть незавершена.");return;}
      if(recordTrial){
        if(!selectionCurrent()||!lease?.isCurrent())return;
        const limit=Math.min(8,Math.max(1,requestedCount));
        const pipelineLimit=fullPipeline?Math.min(3,limit):limit;
-       const pending=modes.filter(m=>!m.recorded&&validDiagnosticMode(m)).slice(0,pipelineLimit);
+       const pending=pendingModes.slice(0,pipelineLimit);
        if(!pending.length){setPlanNotice("Нет допустимых незавершённых режимов для штатного кодировщика.");return;}
-       if(!window.confirm(fullPipeline?"Проверить до "+pending.length+" режимов последовательно: короткий MP4 без звука, медиатека и WebM-экспорт до 2 секунд для каждого. Оригиналы и результаты сохранятся отдельно. Можно остановить после любой стадии.":"Записать до "+pending.length+" диагностических MP4 примерно по 4 секунды без звука? Файлы сохраняются как обычные записи. Можно остановить последовательность; при выходе из камеры новые пробы не начнутся."))return;
+       if(!window.confirm(fullPipeline?"Проверить до "+pending.length+" режимов последовательно: короткий MP4 без звука, медиатека и WebM-экспорт до 2 секунд для каждого. Если режим уже записан, но экспорт не подтверждён и прежняя запись недоступна для продолжения, будет создана новая короткая видеопроба. Оригиналы и результаты сохранятся отдельно. Можно остановить после любой стадии.":"Записать до "+pending.length+" диагностических MP4 примерно по 4 секунды без звука? Файлы сохраняются как обычные записи. Можно остановить последовательность; при выходе из камеры новые пробы не начнутся."))return;
        const permissions=await bridge.requestPermissions({permissions:["camera"]});
        if(permissions["camera"]!=="granted")throw Error("Нет разрешения на камеру");
        // Permission UI may briefly hide the Activity. Do not implicitly
@@ -542,8 +547,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            setPlanNotice("Подтверждено "+recorded+" видеопроб. Остальные отложены: часть показателей ресурсов неизвестна.");return;
          }
          // Device availability can change during the previous recording.
-         const available=initialAuditRecordingModes(passport.audit,observedHistory,latestProfiles.current,trial.cameraId)
-           .some(m=>m.cameraId===trial.cameraId&&m.size===trial.size&&m.fps===trial.fps&&!m.recorded);
+         const available=pendingAuditPipelineModes(readModes(observedHistory,trial.cameraId),fullPipeline)
+           .some(m=>m.cameraId===trial.cameraId&&m.size===trial.size&&m.fps===trial.fps);
          if(!available){setPlanNotice("Состав доступных режимов изменился. Продолжите диагностику вручную.");return;}
          const current=await bridge.status();
          if(!canContinue()||nativeDiagnosticAvailability(current.state)!=="free"||current.captureServiceActive!==false)return;
@@ -562,7 +567,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            setPlanNotice("Последовательность остановлена: новая видеопроба не подтверждена. Сохранённые результаты не удалены.");return;
          }
          recorded++;
-         setPlanModes(initialAuditRecordingModes(passport.audit,observedHistory,latestProfiles.current,trial.cameraId));
+         setPlanModes(readModes(observedHistory,trial.cameraId));
          window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
          if(fullPipeline){
            const controller=new AbortController();editorTrial.current=controller;
@@ -570,6 +575,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            try{
              await finishDiagnosticPipeline(finalized,controller,canContinue);
              completedPipelines++;
+              if(mounted.current)setPlanModes(readModes(observedHistory,trial.cameraId));
              if(mounted.current)setEditorTrialNotice("Подтверждено цепочек: "+completedPipelines+"/"+pending.length+". Проверка всех кадров и Downloads не выполнена.");
            }catch{if(mounted.current)setEditorTrialNotice("Запись сохранена, последующие этапы не подтверждены. Продолжите проверку сохранённой записи без повторной съёмки.");return;}
            finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
@@ -789,8 +795,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {status?.diagnosticClip===true&&active&&<p role="status" className="break-words">Диагностическая запись без звука. Android завершит её автоматически, либо нажмите «Остановить».</p>}
    {planNotice&&<p role="status" className="break-words">{planNotice}</p>}
    {planModes!==null&&<details className="rounded border border-border p-2">
-     <summary className="cursor-pointer break-words">Последняя сверка: сохранённые видеозаписи {planModes.filter(m=>m.recorded).length}/{planModes.length} обычных AVC-режимов (не вся проверка камеры)</summary>
-     {planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.recorded?"записано, полная цепочка не проверена":"ожидает видеопробы"}</p>)}
+     <summary className="cursor-pointer break-words">Последняя сверка: MP4 {planModes.filter(m=>m.recorded).length}/{planModes.length} · редактор {planModes.filter(m=>m.editorVerified).length} · экспорт {planModes.filter(m=>m.exportVerified).length} (обычные AVC-режимы, не вся диагностика)</summary>
+     {planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.exportVerified?"MP4, редактор и короткий экспорт подтверждены":m.editorVerified?"редактор подтверждён, ожидает экспорт":m.recorded?"MP4 подтверждён, ожидает редактор и экспорт":"ожидает видеопробы"}</p>)}
    </details>}
    {canRestoreMode&&<div role="status" className="rounded-md border border-border bg-secondary p-2">
      После смены камеры или пересоздания экрана прежний режим не подтверждён.

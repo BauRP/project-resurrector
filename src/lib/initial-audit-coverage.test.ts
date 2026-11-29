@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -34,4 +34,24 @@ it("counts editor and export only for the same actual retained capture and mode"
  expect(auditMediaCoverage(passport,history,[ed],[{...ex,outputWidth:640}]).exported).toBe(0);
  expect(auditMediaCoverage(passport,{...h,modeEntries:[{...clip,mp4TailSampledFps:-1}]},[ed],[ex])).toEqual({total:1,recorded:0,unconfirmed:1,editor:0,exported:0});
  expect(auditMediaCoverage(passport,{...h,modeEntries:[row]},[ed],[ex]).editor).toBe(0);
+});
+
+
+it("keeps previously recorded modes selectable until their linked export is verified",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const modes=[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}];
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
+ const recorded=auditPipelineModes(passport,history,modes,[],[]);
+ expect(recorded[0]).toMatchObject({recorded:true,editorVerified:false,exportVerified:false});
+ expect(pendingAuditPipelineModes(recorded,false)).toEqual([]);
+ expect(pendingAuditPipelineModes(recorded,true)).toEqual(recorded);
+ const imported=auditPipelineModes(passport,history,modes,[ed],[]);
+ expect(imported[0]).toMatchObject({editorVerified:true,exportVerified:false});
+ expect(pendingAuditPipelineModes(imported,true)).toEqual(imported);
+ const complete=auditPipelineModes(passport,history,modes,[ed],[ex]);
+ expect(complete[0]).toMatchObject({editorVerified:true,exportVerified:true});
+ expect(pendingAuditPipelineModes(complete,true)).toEqual([]);
+ expect(pendingAuditPipelineModes(auditPipelineModes(passport,history,modes,[ed],[{...ex,captureId:9}]),true)).toHaveLength(1);
+ expect(auditPipelineModes(passport,history,[{...modes[0]!,recorded:false}],[ed],[ex])[0]).toMatchObject({editorVerified:false,exportVerified:false});
 });

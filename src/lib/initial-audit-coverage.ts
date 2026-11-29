@@ -1,7 +1,7 @@
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
 import {validObservation,validExportObservation,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
-import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings} from "./initial-audit-recording-evidence";
+import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,type InitialAuditMode} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
 /** Plan coverage, not the entire diagnosis or a declaration of current
@@ -37,9 +37,9 @@ export function auditRecordingCoverage(passport:CameraAuditCheckpoint,history:Na
 
 export interface AuditMediaCoverage extends AuditRecordingCoverage {editor:number;exported:number}
 /** Correlate retained historical proof by exact capture ID and mode. */
-export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
- editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
- const base=auditRecordingCoverage(passport,history),planned=plannedRecordingKeys(passport);
+function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
+ const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
  const validEditors=editors.slice(-64).filter(validObservation);
  const validExports=exports.slice(-64).filter(validExportObservation);
@@ -57,5 +57,25 @@ export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:Native
   editorModes.add(k);
   if(matchingEditors.some(editor=>validExports.some(x=>same(x)&&x.checkedAt>=editor.checkedAt)))exportModes.add(k);
  }
- return {...base,editor:editorModes.size,exported:exportModes.size};
+ return {editorModes,exportModes};
+}
+export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
+ const {editorModes,exportModes}=auditMediaModeSets(passport,history,editors,exports);
+ return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size};
+}
+export interface AuditPipelineMode extends InitialAuditMode {editorVerified:boolean;exportVerified:boolean}
+/** Recorded mode is not necessarily a completed media chain. */
+export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined,history:NativeAuditHistory,
+ modes:readonly InitialAuditMode[],editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditPipelineMode[]{
+ const sets=passport?auditMediaModeSets(passport,history,editors,exports):null;
+ return modes.map(mode=>{
+  const [w=0,h=0]=mode.size.split("x").map(Number);
+  const k=key(mode.cameraId,w,h,mode.fps);
+  return {...mode,editorVerified:mode.recorded&&sets?.editorModes.has(k)===true,
+    exportVerified:mode.recorded&&sets?.exportModes.has(k)===true};
+ });
+}
+export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean):AuditPipelineMode[]{
+ return modes.filter(mode=>fullPipeline?!mode.exportVerified:!mode.recorded);
 }
