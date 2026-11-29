@@ -128,3 +128,18 @@ describe("restore selected timeline clip across fold and tablet Activity recreat
   }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
  });
 });
+
+it("a newer successful direct save supersedes an older queued remount snapshot",()=>{
+ vi.useFakeTimers();
+ const map=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>{map.set(k,v);}});
+ try{
+  const project={items:[item],overlays:[],transitions:[],hidden:{},muted:{}};
+  queueEditorProjectSave({...project,selectedItemId:"one"});
+  expect(saveEditorProject({...project,items:[{...item,id:"new"}],selectedItemId:"new"})).toBe(true);
+  expect(loadEditorProject().selectedItemId).toBe("new");
+  vi.runAllTimers();
+  expect(flushQueuedEditorProject()).toBe(true);
+  expect(loadEditorProject().items[0]?.["id"]).toBe("new");
+ }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
+});

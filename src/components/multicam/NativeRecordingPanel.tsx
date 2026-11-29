@@ -524,7 +524,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      // export from that verified copy before asking to record again.
      if(recordTrial&&fullPipeline){
        const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
-       const archived=archivedDiagnosticExportCandidates(history,modes,readDiagnosticEditorObservations(),requireThreePositions).slice(0,3);
+       const archived=archivedDiagnosticExportCandidates(history,modes,readDiagnosticEditorObservations(),requireThreePositions,true).slice(0,3);
        if(archived.length&&allowed()){
          const [{readPersistedClip},{matchesImportedDiagnosticClip,runDiagnosticExport}]=await Promise.all([
            import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
@@ -535,16 +535,26 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            catch{/* A deleted or inaccessible clip is not a confirmed source. */}
            if(!allowed())return;
            if(!available)continue;
-           if(!window.confirm("Продолжить экспорт ранее сохранённого клипа CAM "+row.cameraId+" ("+row.width+"×"+row.height+", "+row.fps+" FPS) из медиатеки без новой съёмки?"))return;
+           if(!window.confirm((requireThreePositions&&row.verifiedSeekFrames!==2?"Проверить три позиции и продолжить экспорт ранее сохранённого клипа CAM ":"Продолжить экспорт ранее сохранённого клипа CAM ")+row.cameraId+" ("+row.width+"×"+row.height+", "+row.fps+" FPS) из медиатеки без новой съёмки?"))return;
            if(!allowed())return;
            const controller=new AbortController();editorTrial.current=controller;
-           const timer=window.setTimeout(()=>controller.abort(),45000);
+           const timer=window.setTimeout(()=>controller.abort(),requireThreePositions?75000:45000);
            try{
              const safety=await checkDiagnosticSafety(true);
              const current=await bridge.status();
              if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||
                  current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
-             const proof=await runDiagnosticExport(row,controller.signal,n=>{if(mounted.current)setEditorTrialNotice("Экспорт сохранённой пробы: "+n+"%");});
+             let editor=row;
+             if(requireThreePositions&&row.verifiedSeekFrames!==2){
+               const {refreshArchivedDiagnosticEditor}=await import("@/lib/native-diagnostic-editor");
+               if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
+               if(mounted.current)setEditorTrialNotice("Проверка сохранённого MP4…");
+               editor=await refreshArchivedDiagnosticEditor(row,controller.signal);
+               const freshSafety=await checkDiagnosticSafety(true);
+               const fresh=await bridge.status();
+               if(!allowed()||controller.signal.aborted||!freshSafety.proceed||nativeDiagnosticAvailability(fresh.state)!=="free"||fresh.captureServiceActive!==false||fresh.captureId!==latest.captureId)throw Error("Диагностика отложена");
+             }
+             const proof=await runDiagnosticExport(editor,controller.signal,n=>{if(mounted.current)setEditorTrialNotice("Экспорт сохранённой пробы: "+n+"%");});
              if(mounted.current){
                setPlanModes(readModes(history,selection.camera));
                setPlanNotice(requireThreePositions&&proof.verifiedSeekFrames!==2?"Экспорт сохранён, но три позиции не подтверждены. Новая съёмка не началась.":"Экспорт прежней записи подтверждён. Новая съёмка не потребовалась.");

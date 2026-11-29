@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {describe,it,expect,vi,beforeEach} from "vitest";
-import {eligibleDiagnosticEditorClip,validDiagnosticEditorSource,importDiagnosticEditorClip,readDiagnosticEditorObservations} from "./native-diagnostic-editor";
+import {eligibleDiagnosticEditorClip,validDiagnosticEditorSource,importDiagnosticEditorClip,readDiagnosticEditorObservations,refreshArchivedDiagnosticEditor} from "./native-diagnostic-editor";
 import type {NativeCaptureStatus} from "./native-capture";
 import type {RecordedClip} from "./clip-persistence";
 const status:NativeCaptureStatus={state:"saved",message:"",startedAt:1,captureId:7,diagnosticClip:true,captureServiceActive:false,stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:2048,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30,mp4TracksInspected:true,mp4HasVideoTrack:true,mp4FirstFrameDecodable:true,mp4VideoWidth:1280,mp4VideoHeight:720,mp4VideoSamples:60,audioRequested:false};
@@ -37,6 +37,29 @@ describe("actual diagnostic recording to editor media storage",()=>{
   expect(decode).not.toHaveBeenCalled();
   const c=new AbortController();c.abort();
   await expect(importDiagnosticEditorClip(status,c.signal,deps)).rejects.toThrow("отменена");
+  expect(readDiagnosticEditorObservations()).toEqual([]);
+ });
+});
+
+describe("archived diagnostic editor continuation",()=>{
+ const prior={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
+ const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
+ const decoded={width:1280,height:720,durationSeconds:4,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const};
+ it("reopens and decodes the old MP4 without replacing it",async()=>{
+  const deps={read:vi.fn(async()=>clip),decode:vi.fn(async()=>decoded)};
+  const result=await refreshArchivedDiagnosticEditor(prior,new AbortController().signal,deps);
+  expect(deps.read).toHaveBeenCalledWith(clip.id);
+  expect(deps.decode).toHaveBeenCalledWith(clip.blob,expect.anything());
+  expect(result.verifiedSeekFrames).toBe(2);
+  expect(readDiagnosticEditorObservations()).toEqual([result]);
+ });
+ it("does not certify foreign clips, incomplete seek results or cancellation",async()=>{
+  const signal=new AbortController();
+  const decode=vi.fn(async()=>decoded);
+  await expect(refreshArchivedDiagnosticEditor(prior,signal.signal,{read:async()=>({...clip,cameraDeviceId:"front"}),decode})).rejects.toThrow("изменён");
+  expect(decode).not.toHaveBeenCalled();
+  await expect(refreshArchivedDiagnosticEditor(prior,signal.signal,{read:async()=>clip,decode:async()=>({...decoded,verifiedSeekFrames:1})})).rejects.toThrow("не подтверждены");
+  await expect(refreshArchivedDiagnosticEditor(prior,signal.signal,{read:async()=>clip,decode:async()=>{signal.abort();return decoded;}})).rejects.toThrow("отменена");
   expect(readDiagnosticEditorObservations()).toEqual([]);
  });
 });

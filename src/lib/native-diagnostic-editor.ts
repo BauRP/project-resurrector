@@ -75,3 +75,33 @@ export async function importDiagnosticEditorClip(
  persistObservation(row);
  return row;
 }
+
+
+/** Re-decode an already imported diagnostic original. The caller must
+ * authorize this action and correlate the earlier observation with the native
+ * journal. No native camera, fetch, or library write is needed here. */
+export async function refreshArchivedDiagnosticEditor(
+ prior:DiagnosticEditorObservation,signal:AbortSignal,
+ deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
+ read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
+ }):Promise<DiagnosticEditorObservation>{
+ ensureActive(signal);
+ if(!validObservation(prior))throw Error("Некорректная сохранённая диагностика");
+ const id="native-diagnostic-"+prior.captureId;
+ const clip=await deps.read(id);
+ ensureActive(signal);
+ if(clip.id!==id||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||
+   clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)
+   throw Error("Исходный диагностический клип изменён");
+ const decoded=await deps.decode(clip.blob,signal);
+ ensureActive(signal);
+ if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||
+   decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||
+   decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
+   decoded.durationSeconds<.5||decoded.durationSeconds>10)
+   throw Error("Три позиции сохранённого MP4 не подтверждены");
+ const row:DiagnosticEditorObservation={...prior,durationSeconds:decoded.durationSeconds,
+   verifiedSeekFrames:2,checkedAt:Date.now()};
+ persistObservation(row);
+ return row;
+}

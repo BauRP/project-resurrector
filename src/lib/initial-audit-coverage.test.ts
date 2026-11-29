@@ -82,6 +82,9 @@ it("offers only retained, compatible editor clips for an unfinished archived exp
  const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[]);
  expect(archivedDiagnosticExportCandidates(history,modes,[ed])).toEqual([ed]);
  expect(archivedDiagnosticExportCandidates(history,modes,[ed],true)).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[ed],true,true)).toEqual([ed]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,bytes:99999}],true,true)).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes.map(m=>({...m,chainThreePositions:true})),[ed],true,true)).toEqual([]);
  expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,verifiedSeekFrames:2}],true)).toHaveLength(1);
  expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,checkedAt:99}])).toEqual([]);
  expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,bytes:99999}])).toEqual([]);

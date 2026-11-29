@@ -131,6 +131,11 @@ export function saveEditorProject<T extends {items:readonly object[];overlays:re
     const raw=JSON.stringify(sanitizeEditorProject(project));
     if(raw.length>MAX_BYTES)return false;
     localStorage.setItem(KEY,raw);
+    // A newer direct save supersedes any deferred snapshot from an older
+    // editor mount. Keep pending recovery on failure, not after success.
+    pendingProject=null;
+    cancelPendingFlush?.();
+    cancelPendingFlush=null;
     return true;
   }catch{return false;}
 }

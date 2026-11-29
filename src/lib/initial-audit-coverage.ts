@@ -94,13 +94,13 @@ export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],ful
 /** Resume a retained editor clip without reopening any camera. The caller
  * must still reopen the actual persisted clip and check resource ownership. */
 export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],requireThreePositions=false):DiagnosticEditorObservation[]{
+ editors:readonly DiagnosticEditorObservation[],requireThreePositions=false,allowEditorRefresh=false):DiagnosticEditorObservation[]{
  const pending=pendingAuditPipelineModes(modes,true,requireThreePositions).filter(m=>m.recorded);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const result:DiagnosticEditorObservation[]=[];
  for(const editor of editors.slice(-64).filter(validObservation)){
   if(editor.durationSeconds===null||editor.durationSeconds<.5||editor.durationSeconds>10||
-    (requireThreePositions&&editor.verifiedSeekFrames!==2))continue;
+    (requireThreePositions&&!allowEditorRefresh&&editor.verifiedSeekFrames!==2))continue;
   if(!pending.some(m=>m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
   const sameId=rows.filter(row=>row&&row["captureId"]===editor.captureId);
   if(!sameId.length||sameId.some(row=>row["cameraId"]!==editor.cameraId||row["width"]!==editor.width||row["height"]!==editor.height||row["fps"]!==editor.fps))continue;
