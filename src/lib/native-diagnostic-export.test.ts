@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {beforeEach,describe,it,expect,vi} from "vitest";
-import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations} from "./native-diagnostic-export";
+import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations,matchesImportedDiagnosticClip} from "./native-diagnostic-export";
 import type {DiagnosticEditorObservation} from "./native-diagnostic-editor";
 import type {RecordedClip} from "./clip-persistence";
 const row:DiagnosticEditorObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
@@ -33,4 +33,11 @@ describe("diagnostic export through the real NLE render contract",()=>{
   await expect(runDiagnosticExport(row,c.signal,()=>{},d)).rejects.toThrow("отменён");
   expect(readDiagnosticExportObservations()).toEqual([]);
  });
+});
+
+it("does not reuse an ordinary or foreign clip with a matching diagnostic file size",()=>{
+ expect(matchesImportedDiagnosticClip(source,row)).toBe(true);
+ expect(matchesImportedDiagnosticClip({...source,mode:"normal"},row)).toBe(false);
+ expect(matchesImportedDiagnosticClip({...source,profile:"other"},row)).toBe(false);
+ expect(matchesImportedDiagnosticClip({...source,cameraDeviceId:"front"},row)).toBe(false);
 });

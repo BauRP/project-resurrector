@@ -8,7 +8,7 @@ import { validNativeSelection, declaredAvcRecordingSupport } from "@/lib/native-
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
-import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
+import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
 import { checkDiagnosticSafety, nativeDiagnosticAvailability } from "@/lib/diagnostic-safety";
@@ -518,6 +518,42 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          }catch{if(mounted.current)setPlanNotice("Продолжение предыдущей цепочки не подтверждено. Новая съёмка не началась, исходный MP4 сохранён.");}
          finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
          return;
+       }
+     }
+     // Older diagnostic recordings may already exist in the editor even
+     // when Android only exposes the latest native source. Resume the missing
+     // export from that verified copy before asking to record again.
+     if(recordTrial&&fullPipeline){
+       const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
+       const archived=archivedDiagnosticExportCandidates(history,modes,readDiagnosticEditorObservations(),requireThreePositions).slice(0,3);
+       if(archived.length&&allowed()){
+         const [{readPersistedClip},{matchesImportedDiagnosticClip,runDiagnosticExport}]=await Promise.all([
+           import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
+         for(const row of archived){
+           if(!allowed())return;
+           let available=false;
+           try{available=matchesImportedDiagnosticClip(await readPersistedClip("native-diagnostic-"+row.captureId),row);}
+           catch{/* A deleted or inaccessible clip is not a confirmed source. */}
+           if(!allowed())return;
+           if(!available)continue;
+           if(!window.confirm("Продолжить экспорт ранее сохранённого клипа CAM "+row.cameraId+" ("+row.width+"×"+row.height+", "+row.fps+" FPS) из медиатеки без новой съёмки?"))return;
+           if(!allowed())return;
+           const controller=new AbortController();editorTrial.current=controller;
+           const timer=window.setTimeout(()=>controller.abort(),45000);
+           try{
+             const safety=await checkDiagnosticSafety(true);
+             const current=await bridge.status();
+             if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||
+                 current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
+             const proof=await runDiagnosticExport(row,controller.signal,n=>{if(mounted.current)setEditorTrialNotice("Экспорт сохранённой пробы: "+n+"%");});
+             if(mounted.current){
+               setPlanModes(readModes(history,selection.camera));
+               setPlanNotice(requireThreePositions&&proof.verifiedSeekFrames!==2?"Экспорт сохранён, но три позиции не подтверждены. Новая съёмка не началась.":"Экспорт прежней записи подтверждён. Новая съёмка не потребовалась.");
+             }
+           }catch{if(mounted.current)setPlanNotice("Экспорт прежней записи не подтверждён. Новая съёмка не началась, исходный клип не изменён.");}
+           finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+           return;
+         }
        }
      }
      const pendingModes=pendingAuditPipelineModes(modes,fullPipeline&&recordTrial,requireThreePositions).filter(validDiagnosticMode);

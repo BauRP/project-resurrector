@@ -90,3 +90,23 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
 export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean,requireThreePositions=false):AuditPipelineMode[]{
  return modes.filter(mode=>fullPipeline?(requireThreePositions?!mode.chainThreePositions:!mode.exportVerified):!mode.recorded);
 }
+
+/** Resume a retained editor clip without reopening any camera. The caller
+ * must still reopen the actual persisted clip and check resource ownership. */
+export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[],requireThreePositions=false):DiagnosticEditorObservation[]{
+ const pending=pendingAuditPipelineModes(modes,true,requireThreePositions).filter(m=>m.recorded);
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ const result:DiagnosticEditorObservation[]=[];
+ for(const editor of editors.slice(-64).filter(validObservation)){
+  if(editor.durationSeconds===null||editor.durationSeconds<.5||editor.durationSeconds>10||
+    (requireThreePositions&&editor.verifiedSeekFrames!==2))continue;
+  if(!pending.some(m=>m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
+  const sameId=rows.filter(row=>row&&row["captureId"]===editor.captureId);
+  if(!sameId.length||sameId.some(row=>row["cameraId"]!==editor.cameraId||row["width"]!==editor.width||row["height"]!==editor.height||row["fps"]!==editor.fps))continue;
+  if(!sameId.some(row=>row["diagnosticClip"]===true&&row["state"]==="saved"&&row["audioRequested"]===false&&
+    row["savedBytes"]===editor.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row)))continue;
+  result.push(editor);
+ }
+ return result.sort((a,b)=>b.checkedAt-a.checkedAt).filter((row,i,all)=>all.findIndex(x=>x.captureId===row.captureId)===i);
+}

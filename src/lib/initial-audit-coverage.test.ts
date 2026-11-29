@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -73,4 +73,18 @@ it("distinguishes linked three-position playback evidence from first-frame succe
  expect(pendingAuditPipelineModes(firstOnly,true,true)).toEqual(firstOnly);
  const three=auditPipelineModes(passport,history,modes,[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]);
  expect(pendingAuditPipelineModes(three,true,true)).toEqual([]);
+});
+
+it("offers only retained, compatible editor clips for an unfinished archived export",()=>{
+ const clip={...row,diagnosticClip:true};
+ const history={...h,modeEntries:[clip]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[ed])).toEqual([ed]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[ed],true)).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,verifiedSeekFrames:2}],true)).toHaveLength(1);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,checkedAt:99}])).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,bytes:99999}])).toEqual([]);
+ expect(archivedDiagnosticExportCandidates({...history,entries:[{...clip,cameraId:"foreign"}]},modes,[ed])).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes.map(m=>({...m,exportVerified:true})),[ed])).toEqual([]);
 });

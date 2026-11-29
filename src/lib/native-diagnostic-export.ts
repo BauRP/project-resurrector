@@ -5,6 +5,10 @@ import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback"
 import {planSimpleVideoRender,renderSimpleVideoWebm,type SimpleRenderPlan} from "./editor-webm-render";
 import type {EditorExportConfig,EditorRenderResult} from "./editor-render-bridge";
 
+export function matchesImportedDiagnosticClip(clip:RecordedClip,row:DiagnosticEditorObservation):boolean{
+ return clip.id==="native-diagnostic-"+row.captureId&&clip.mode==="diagnostic"&&clip.profile==="Camera2"&&
+  clip.cameraDeviceId===row.cameraId&&clip.blob.type==="video/mp4"&&clip.blob.size===row.bytes;
+}
 export function diagnosticExportPlan(row:DiagnosticEditorObservation):SimpleRenderPlan{
  const duration=row.durationSeconds;
  if(duration===null||!Number.isFinite(duration)||duration<.5||duration>10)throw Error("Длительность короткой пробы не подтверждена");
@@ -23,7 +27,7 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const plan=diagnosticExportPlan(row);
  const source=await deps.read(plan.segment.mediaId);
  active(signal);
- if(source.id!==plan.segment.mediaId||source.blob.size!==row.bytes||source.blob.type!=="video/mp4"||source.cameraDeviceId!==row.cameraId)
+ if(!matchesImportedDiagnosticClip(source,row))
   throw Error("Исходный диагностический клип изменён");
  const rendered=await deps.render(plan,source.blob,CONFIG,signal,n=>progress(Math.min(90,Math.floor(n*.9))));
  active(signal);
