@@ -18,7 +18,7 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  save:(clip:RecordedClip)=>Promise<void>;
  render:(plan:SimpleRenderPlan,source:Blob,config:EditorExportConfig,signal:AbortSignal,progress:(n:number)=>void)=>Promise<EditorRenderResult>;
  decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>;
-}={read:readPersistedClip,save:saveRecordedClip,render:renderSimpleVideoWebm,decode:verifyDecodedVideoBlob}):Promise<DiagnosticExportObservation>{
+}={read:readPersistedClip,save:saveRecordedClip,render:renderSimpleVideoWebm,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true)}):Promise<DiagnosticExportObservation>{
  active(signal);
  const plan=diagnosticExportPlan(row);
  const source=await deps.read(plan.segment.mediaId);
@@ -40,7 +40,8 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const decoded=await deps.decode(saved.blob,signal);
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.width!==1280||decoded.height!==720)throw Error("Размер или первый кадр WebM не подтверждён");
- const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now()};
+ const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),
+ ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
  if(!validExportObservation(evidence))throw Error("Некорректный результат экспорта");
  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([...readDiagnosticExportObservations().filter(x=>x.captureId!==row.captureId),evidence].slice(-64)));
  progress(100);

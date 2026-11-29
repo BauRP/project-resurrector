@@ -5,6 +5,8 @@ export interface DecodedVideoEvidence {
   height: number;
   durationSeconds: number | null;
   verifiedFirstFrame: true;
+  /** Additional decoded seek positions, not encoded frame-by-frame proof. */
+  verifiedSeekFrames?: number;
   /** No actual output FPS, frame-by-frame fidelity, HDR or audio quality is inferred. */
   source: "html-video-loadeddata";
 }
@@ -18,10 +20,16 @@ export function isDecodedFirstFrame(readyState: number, width: number, height: n
     Number.isFinite(height) && height > 0;
 }
 
+/** Only short explicitly authorized diagnostic media is sampled this way. */
+export function diagnosticSeekTargets(duration: number): number[] {
+  if (!Number.isFinite(duration) || duration < .5 || duration > 10) return [];
+  return [duration / 2, duration - Math.min(.15, duration / 5)];
+}
 export async function verifyDecodedVideoBlob(
   blob: Blob,
   signal?: AbortSignal,
   timeoutMs = 8500,
+  sampleDiagnosticPositions = false,
 ): Promise<DecodedVideoEvidence> {
   if (blob.size < 1024) throw new Error("Видеофайл пуст");
   if (signal?.aborted) throw new Error("Проверка декодирования отменена");
@@ -30,6 +38,9 @@ export async function verifyDecodedVideoBlob(
     const video = document.createElement("video");
     const source = URL.createObjectURL(blob);
     let completed = false;
+    let first: DecodedVideoEvidence | null = null;
+    let targets: number[] = [];
+    let verified = 0;
     const container = document.createElement("div");
     // On Android, detached or display:none videos can avoid decoding. Use a
     // 1px offscreen element; it never covers live camera controls.
@@ -46,6 +57,7 @@ export async function verifyDecodedVideoBlob(
       window.clearTimeout(guard);
       signal?.removeEventListener("abort", aborted);
       video.onloadeddata = null;
+      video.onseeked = null;
       video.onerror = null;
       try { video.pause(); video.removeAttribute("src"); video.load(); }
       catch { /* A detached OEM decoder must not strand the result. */ }
@@ -56,20 +68,49 @@ export async function verifyDecodedVideoBlob(
       else reject(new Error("Кадр не декодирован"));
     };
     const aborted = () => finish(new Error("Проверка видеоклипа отменена"));
-    const guard = window.setTimeout(() => finish(new Error("Тайм-аут декодирования первого кадра")), timeoutMs);
+    const finishSamples = () => {
+      if (!first) { finish(new Error("Тайм-аут декодирования первого кадра")); return; }
+      finish(undefined, { ...first, verifiedSeekFrames: verified });
+    };
+    const guard = window.setTimeout(() => {
+      if (sampleDiagnosticPositions && first) finishSamples();
+      else finish(new Error("Тайм-аут декодирования первого кадра"));
+    }, timeoutMs);
     signal?.addEventListener("abort", aborted, { once: true });
     video.onloadeddata = () => {
+      if (first || completed) return;
       if (!isDecodedFirstFrame(video.readyState, video.videoWidth, video.videoHeight)) {
         finish(new Error("Декодированный видеокадр имеет недопустимый размер"));
         return;
       }
-      finish(undefined, {
+      first = {
         width: video.videoWidth,
         height: video.videoHeight,
         durationSeconds: Number.isFinite(video.duration) && video.duration >= 0 ? video.duration : null,
         verifiedFirstFrame: true,
         source: "html-video-loadeddata",
-      });
+      };
+      if (!sampleDiagnosticPositions) { finish(undefined, first); return; }
+      targets = diagnosticSeekTargets(video.duration);
+      if (!targets.length) { finishSamples(); return; }
+      const seekNext = () => {
+        const target = targets[verified];
+        if (target === undefined) { finishSamples(); return; }
+        try { video.currentTime = target; }
+        catch { finishSamples(); }
+      };
+      video.onseeked = () => {
+        if (completed || !first || video.seeking) return;
+        const target = targets[verified];
+        if (target === undefined || !Number.isFinite(video.currentTime) ||
+            Math.abs(video.currentTime - target) > .1 ||
+            !isDecodedFirstFrame(video.readyState, video.videoWidth, video.videoHeight) ||
+            video.videoWidth !== first.width || video.videoHeight !== first.height) return;
+        verified++;
+        seekNext();
+      };
+      try { video.pause(); seekNext(); }
+      catch { finishSamples(); }
     };
     video.onerror = () => finish(new Error("WebView не смог декодировать сохранённый видеоклип"));
     try {

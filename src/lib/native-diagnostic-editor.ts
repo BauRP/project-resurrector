@@ -38,7 +38,7 @@ export async function importDiagnosticEditorClip(
   const blob=await response.blob();
   return blob.type==="video/mp4"?blob:blob.slice(0,blob.size,"video/mp4");
  },
- save:saveRecordedClip,read:readPersistedClip,decode:verifyDecodedVideoBlob,
+ save:saveRecordedClip,read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
  }):Promise<DiagnosticEditorObservation>{
  if(!eligibleDiagnosticEditorClip(status))throw Error("Диагностический MP4 не подтверждён");
  ensureActive(signal);
@@ -70,7 +70,8 @@ export async function importDiagnosticEditorClip(
  if(decoded.verifiedFirstFrame!==true||!Number.isSafeInteger(decoded.width)||decoded.width<=0||
  !Number.isSafeInteger(decoded.height)||decoded.height<=0)throw Error("Первый кадр редактора не подтверждён");
  const row:DiagnosticEditorObservation={captureId,cameraId:status.cameraId!,width:status.width!,height:status.height!,fps:status.fps!,bytes:source.bytes,
- decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:decoded.durationSeconds,checkedAt:Date.now()};
+ decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),
+ ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
  persistObservation(row);
  return row;
 }

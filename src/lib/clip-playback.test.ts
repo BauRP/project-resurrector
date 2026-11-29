@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessSavedVideoDuration, isDecodedFirstFrame, summarizePresentedFrames } from "./clip-playback";
+import { assessSavedVideoDuration, diagnosticSeekTargets, isDecodedFirstFrame, summarizePresentedFrames } from "./clip-playback";
 
 describe("decoded video proof", () => {
   it("never accepts loaded metadata alone", () => {
@@ -65,4 +65,11 @@ describe("malformed playback frame samples", () => {
     const impossible=[0,250,500,750,1000].map((presentationTimeMs,i)=>({presentationTimeMs,presentedFrames:i*1000}));
     expect(summarizePresentedFrames(impossible).approximateFps).toBe(null);
   });
+});
+
+
+it("plans distinct middle and near-end positions only for bounded diagnostic clips",()=>{
+ expect(diagnosticSeekTargets(4)).toEqual([2,3.85]);
+ expect(diagnosticSeekTargets(.5)).toEqual([.25,.4]);
+ for(const duration of [0,.1,11,NaN,Infinity])expect(diagnosticSeekTargets(duration)).toEqual([]);
 });

@@ -3,6 +3,7 @@ export const MAX_DIAGNOSTIC_EDITOR_BYTES=32*1024*1024;
 export interface DiagnosticEditorObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;bytes:number;
  decodedWidth:number;decodedHeight:number;durationSeconds:number|null;checkedAt:number;
+ verifiedSeekFrames?:number;
 }
 export const EDITOR_OBSERVATION_KEY="multicam-diagnostic-editor-v1";
 const positive=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0;
@@ -12,6 +13,7 @@ export function validObservation(value:unknown):value is DiagnosticEditorObserva
  return positive(x.captureId)&&typeof x.cameraId==="string"&&x.cameraId.length>0&&
  [x.width,x.height,x.fps,x.bytes,x.decodedWidth,x.decodedHeight,x.checkedAt].every(positive)&&
  x.bytes>=1024&&x.bytes<=MAX_DIAGNOSTIC_EDITOR_BYTES&&
+ (x.verifiedSeekFrames===undefined||[0,1,2].includes(x.verifiedSeekFrames))&&
  (x.durationSeconds===null||(typeof x.durationSeconds==="number"&&Number.isFinite(x.durationSeconds)&&x.durationSeconds>0));
 }
 export function readDiagnosticEditorObservations():DiagnosticEditorObservation[]{
@@ -24,6 +26,7 @@ function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObse
 export interface DiagnosticExportObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;
  outputWidth:number;outputHeight:number;outputBytes:number;durationSeconds:number|null;checkedAt:number;
+ verifiedSeekFrames?:number;
 }
 export const EXPORT_OBSERVATION_KEY="multicam-diagnostic-export-v1";
 export const MAX_DIAGNOSTIC_EXPORT_BYTES=16*1024*1024;
@@ -33,6 +36,7 @@ export function validExportObservation(v:unknown):v is DiagnosticExportObservati
  return typeof x.cameraId==="string"&&!!x.cameraId&&
  [x.captureId,x.width,x.height,x.fps,x.outputWidth,x.outputHeight,x.outputBytes,x.checkedAt].every(positive)&&
  x.outputWidth===1280&&x.outputHeight===720&&x.outputBytes>=1024&&x.outputBytes<=MAX_DIAGNOSTIC_EXPORT_BYTES&&
+ (x.verifiedSeekFrames===undefined||[0,1,2].includes(x.verifiedSeekFrames))&&
  (x.durationSeconds===null||(typeof x.durationSeconds==="number"&&Number.isFinite(x.durationSeconds)&&x.durationSeconds>0));
 }
 export function readDiagnosticExportObservations():DiagnosticExportObservation[]{
