@@ -102,3 +102,16 @@ export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"
  return [...new Set(profile.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id!==profile.cameraId))]
    .map(id=>({id,publicId:profiles.some(p=>p.cameraId===id)}));
 }
+
+export interface NativeSelectionSnapshot {camera:string;resolution:string;fps:number}
+/** Revalidate after permission/confirmation UI and asynchronous surface changes.
+ * Never replace a disappeared camera or silently pick another recording mode. */
+export function nativeCaptureSelectionIsCurrent(
+ requested:NativeSelectionSnapshot,current:NativeSelectionSnapshot,
+ profiles:readonly (Profile & {cameraId:string})[],recording:boolean,
+):boolean{
+ if(!requested.camera||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
+ const matches=profiles.filter(p=>p.cameraId===requested.camera);
+ if(matches.length!==1)return false;
+ return !recording||nativeFpsCandidates(matches[0],requested.resolution).includes(requested.fps);
+}

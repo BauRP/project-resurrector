@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers} from "./native-mode-selection";
+import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers,nativeCaptureSelectionIsCurrent} from "./native-mode-selection";
 const camera={sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],
  videoOutputSizes:[{width:1280,height:720,theoreticalMaxFps:60},{width:1920,height:1080,theoreticalMaxFps:30}]};
 describe("native per-lens candidate selection",()=>{
@@ -95,4 +95,17 @@ it("distinguishes logical-camera physical members from independently enumerated 
   {id:"wide",publicId:true},{id:"tele",publicId:false},
  ]);
  expect(declaredPhysicalCameraMembers(undefined,[])).toEqual([]);
+});
+
+it("revalidates the exact requested camera and mode after Android permission UI",()=>{
+ const requested={camera:"rear",resolution:"1920x1080",fps:30};
+ const profiles=[{...camera,cameraId:"rear"},{...camera,cameraId:"front"}];
+ expect(nativeCaptureSelectionIsCurrent(requested,{...requested},profiles,true)).toBe(true);
+ expect(nativeCaptureSelectionIsCurrent(requested,{...requested,camera:"front"},profiles,true)).toBe(false);
+ expect(nativeCaptureSelectionIsCurrent(requested,{...requested,fps:25},profiles,true)).toBe(false);
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,[profiles[1]!],false)).toBe(false);
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,[profiles[0]!,profiles[0]!],false)).toBe(false);
+ const changed=[{...profiles[0]!,fpsRanges:["15-24"]}];
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,changed,true)).toBe(false);
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,changed,false)).toBe(true);
 });

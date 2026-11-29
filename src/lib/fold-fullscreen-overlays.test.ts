@@ -49,7 +49,7 @@ describe("old Android WebView navigation without :has()", () => {
 describe("keyboard-constrained real fold panes", () => {
   it("never expands editor or privacy overlays across a hinge when no safe pane remains", () => {
     const source = readFileSync("src/lib/display-topology.ts", "utf8");
-    expect(source).toContain("selectSafeFoldWorkspace(geometry.regions,contentBounds,1,1)");
+    expect(source).toContain("selectSafeFoldWorkspace(geometry.regions,contentBounds,1,1,previousWorkspace)");
     expect(source).toMatch(/if \(multiPane && !workspace\) \{\s*resetUntrustedLayout\(\);\s*return;/);
   });
 });

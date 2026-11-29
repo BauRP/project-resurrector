@@ -4,7 +4,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -634,17 +634,24 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    setResolution(mode.size);
    setFps(mode.fps);
  };
+ const ensureCurrentCaptureSelection=(requested:{camera:string;resolution:string;fps:number},recording:boolean)=>{
+   if(!mounted.current||document.hidden||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||
+      !nativeCaptureSelectionIsCurrent(requested,currentSelection.current,latestProfiles.current,recording))
+     throw Error("Камера или настройки изменились. Повторите действие после проверки выбранного режима.");
+ };
  const openPreview=async()=>{
   if(busy || planRequest.current || diagnosticCaptureGate.activeOperation()!==null || !camera || !current)return;
+  const requested={...currentSelection.current};
   setBusy(true);setError("");
   try{
    const permission=await bridge.requestPermissions({permissions:["camera"]});
    if(permission["camera"]!=="granted")throw Error("Предоставьте доступ к камере Android");
-   setStatus(await bridge.startPreview({cameraId:camera}));
+   ensureCurrentCaptureSelection(requested,false);
+   setStatus(await bridge.startPreview({cameraId:requested.camera}));
   }catch(e){setError(String(e));}finally{setBusy(false);}
  };
  const start=async()=>{
-  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||!current)return;setBusy(true);setError("");
+  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||!current)return;const requested={...currentSelection.current};setBusy(true);setError("");
   try{
    const result=await bridge.requestPermissions({permissions:audio?["camera","microphone"]:["camera"]});
    if(result["camera"]!=="granted")
@@ -657,17 +664,19 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      setAudio(false);
    }
    if(!window.confirm("Запустить отдельную нативную запись Camera2? Обычный предпросмотр WebView должен быть закрыт. Запись продолжается при пересоздании интерфейса, но не гарантирована при гибели процесса Android."))return;
+   ensureCurrentCaptureSelection(requested,true);
    if(directEnabled){
      // The capture state gate will hide this Activity-owned TextureView
      // during MediaRecorder recording. Preserve the user's selected direct
      // preview preference so it returns on the next valid preview session.
      await bridge.setDirectPreview({ownerId:directLease.current,visible:false}).catch(()=>undefined);
    }
-   const [width = 0,height = 0]=resolution.split("x").map(Number);
+   ensureCurrentCaptureSelection(requested,true);
+   const [width = 0,height = 0]=requested.resolution.split("x").map(Number);
    if(!sizes.includes(resolution))throw Error("Это разрешение не объявлено выбранной камерой.");
    if(mode.size!==resolution||!mode.choices.includes(fps))throw Error("Разрешение и FPS не совместимы по опубликованным ограничениям Camera2. Выберите доступную комбинацию.");
    if(encoderSupport==="unsupported")throw Error("H.264-кодировщик не объявляет поддержку выбранного разрешения/FPS.");
-   setStatus(await bridge.start({cameraId:camera,width,height,fps,audio:recordAudio}));
+   setStatus(await bridge.start({cameraId:requested.camera,width,height,fps:requested.fps,audio:recordAudio}));
   }catch(e){setError(String(e));}
   finally{setBusy(false);}
  };

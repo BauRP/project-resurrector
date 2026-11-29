@@ -17,7 +17,7 @@ describe("native WebView compositor and pane geometry stability",()=>{
     expect(code).toContain('root.dataset["foldWorkspace"] = "normal"');
     expect(code).toContain("for (const name of ordinaryVars) clearCss(name)");
     expect(code).toContain("rememberActiveFoldSnapshot(token, details");
-    expect(code).toContain("selectSafeFoldWorkspace(geometry.regions,contentBounds)");
+    expect(code).toContain("selectSafeFoldWorkspace(geometry.regions,contentBounds,300,220,previousWorkspace)");
   });
   it("retains native glass styling but avoids forcing the full app into a hardware compositing layer",()=>{
     const css=readFileSync("src/styles.css","utf8");
