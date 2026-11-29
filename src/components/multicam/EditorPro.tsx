@@ -360,7 +360,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [playing, setPlaying] = useState(false);
   const playbackActive = useRef(playing);
   playbackActive.current = playing;
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => initialEditorProject.selectedItemId ?? null);
   const [editing, setEditing] = useState<string | null>(null);
   const [subState, setSubState] = useState<"off" | "working" | "on">("off");
   const [loading, setLoading] = useState(true);
@@ -669,8 +669,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(null);
   // Preserve the editor timeline across fold-driven Activity/WebView
   // recreation. Only local metadata; original media stays in IndexedDB.
-  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks});
-  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks};
+  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected});
+  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
   const flushEditorProject = useCallback(() => {
@@ -687,7 +687,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
-  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,flushEditorProject]);
+  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,flushEditorProject]);
   useEffect(() => {
     const onHidden = () => { if (document.hidden) flushEditorProject(); };
     window.addEventListener("pagehide", flushEditorProject);

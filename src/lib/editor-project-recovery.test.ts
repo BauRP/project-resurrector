@@ -96,3 +96,35 @@ describe("fold-safe editor project persistence",()=>{
 
 // Snapshot persistence remains behind at least one renderer frame. This is
 // important even after the editor has unmounted during navigation.
+
+
+describe("restore selected timeline clip across fold and tablet Activity recreation",()=>{
+ it("restores only a unique surviving item and never guesses a replacement",()=>{
+  const items=[item,{...item,id:"second"}];
+  expect(sanitizeEditorProject({items,selectedItemId:"second"}).selectedItemId).toBe("second");
+  expect(sanitizeEditorProject({items:[item],selectedItemId:"second"}).selectedItemId).toBeUndefined();
+  expect(sanitizeEditorProject({items:[item,item],selectedItemId:"one"}).selectedItemId).toBeUndefined();
+  expect(sanitizeEditorProject({items,selectedItemId:null}).selectedItemId).toBeUndefined();
+  expect(sanitizeEditorProject({items,selectedItemId:"x".repeat(129)}).selectedItemId).toBeUndefined();
+ });
+ it("retains selection through queued remount and disk restore, then honors explicit deselection",()=>{
+  vi.useFakeTimers();
+  const map=new Map<string,string>();
+  vi.stubGlobal("localStorage",{getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>map.set(k,v)});
+  try{
+   const project={items:[item,{...item,id:"second"}],overlays:[],transitions:[],hidden:{},muted:{}};
+   queueEditorProjectSave({...project,selectedItemId:"second"});
+   expect(loadEditorProject().selectedItemId).toBe("second");
+   expect(map.size).toBe(0);
+   expect(flushQueuedEditorProject()).toBe(true);
+   expect(loadEditorProject().selectedItemId).toBe("second");
+   queueEditorProjectSave({...project,selectedItemId:null});
+   expect(loadEditorProject().selectedItemId).toBeUndefined();
+   expect(flushQueuedEditorProject()).toBe(true);
+   expect(loadEditorProject().selectedItemId).toBeUndefined();
+   const code=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
+   expect(code).toContain("initialEditorProject.selectedItemId ?? null");
+   expect(code).toContain("selectedItemId:selected");
+  }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
+ });
+});
