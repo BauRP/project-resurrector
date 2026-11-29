@@ -88,3 +88,17 @@ export function highSpeedRecordingOptions(profiles:readonly Pick<NativeCameraPro
  }
  return result;
 }
+
+
+/** Never silently substitute another lens after a saved selection disappears.
+ * Only a genuinely empty initial selection may choose the first public ID. */
+export function retainNativeCameraSelection(previous:string,profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):string{
+ return previous || profiles.find(p=>typeof p?.cameraId==="string"&&p.cameraId.length>0)?.cameraId || "";
+}
+/** Physical members are metadata, not automatically openable Camera2 IDs. */
+export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"cameraId"|"physicalCameraIds">|undefined,
+ profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):{id:string;publicId:boolean}[]{
+ if(!Array.isArray(profile?.physicalCameraIds))return [];
+ return [...new Set(profile.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id!==profile.cameraId))]
+   .map(id=>({id,publicId:profiles.some(p=>p.cameraId===id)}));
+}

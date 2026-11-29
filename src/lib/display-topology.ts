@@ -248,14 +248,24 @@ export function clipFoldPaneToCamera(
  */
 export function selectSafeFoldWorkspace(
   regions:Region[], contentBounds:Region,
-  minWidth=300,minHeight=220,
+  minWidth=300,minHeight=220,previous?:Region|null,
 ):Region|null {
   if(regions.length<2)return null;
   const usable=regions.map(region=>clipFoldPaneToCamera(region,contentBounds))
     .filter((region):region is Region=>region!==null &&
       region.width>=minWidth && region.height>=minHeight);
   usable.sort((a,b)=>b.width*b.height-a.width*a.height||a.top-b.top||a.left-b.left);
-  return usable[0]??null;
+  const largest=usable[0];
+  if(!largest||!previous)return largest??null;
+  // Keep the current measured pane during small geometry changes, but
+  // immediately switch if it is no longer usable or materially smaller.
+  const overlap=(region:Region)=>{
+    const intersection=clipFoldPaneToCamera(region,previous);
+    return intersection?intersection.width*intersection.height:0;
+  };
+  const retained=usable.filter(region=>overlap(region)>=region.width*region.height*.6)
+    .sort((a,b)=>overlap(b)-overlap(a))[0];
+  return retained&&retained.width*retained.height>=largest.width*largest.height*.85?retained:largest;
 }
 
 /** Constrain editor/settings to the portion visible above the Android
@@ -332,6 +342,7 @@ export function startDisplayAdaptation(): () => void {
   let refreshFrame = 0;
   let workspaceTarget:Element|null=null;
   let workspaceYOffset=0;
+  let previousWorkspace:Region|null=null;
   const root = document.documentElement;
   // A no-op CSS write can trigger layout and another ResizeObserver callback
   // on Android WebView. Only mutate when the computed pane value changes.
@@ -427,7 +438,7 @@ export function startDisplayAdaptation(): () => void {
     if (root.dataset["foldRegions"] !== ("0")) root.dataset["foldRegions"]="0";if (root.dataset["foldWorkspace"] !== ("unknown")) root.dataset["foldWorkspace"]="unknown";
     if (root.dataset["cameraSplit"] !== ("none")) root.dataset["cameraSplit"]="none";if (root.dataset["cameraTabletop"] !== ("false")) root.dataset["cameraTabletop"]="false";
     if (root.dataset["foldSurface"] !== ("none")) root.dataset["foldSurface"]="none";
-    workspaceTarget=null;workspaceYOffset=0;
+    workspaceTarget=null;workspaceYOffset=0;previousWorkspace=null;
     const vars=["--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top",
       "--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left",
       "--camera-right-pane-width","--camera-control-pane-left",
@@ -487,7 +498,7 @@ export function startDisplayAdaptation(): () => void {
       if (root.dataset["foldWorkspace"] !== "normal") root.dataset["foldWorkspace"] = "normal";
       if (root.dataset["cameraSplit"] !== "none") root.dataset["cameraSplit"] = "none";
       if (root.dataset["cameraTabletop"] !== "false") root.dataset["cameraTabletop"] = "false";
-      workspaceTarget = null; workspaceYOffset = 0;
+      workspaceTarget = null; workspaceYOffset = 0;previousWorkspace=null;
       const ordinaryVars = [
         "--fold-work-left","--fold-work-width","--fold-work-height",
         "--fold-work-top","--fold-work-y-offset",
@@ -523,8 +534,9 @@ export function startDisplayAdaptation(): () => void {
     // only small visible pieces, use the largest ACTUAL intersected pane and
     // let its contents scroll, never silently span the physical hinge.
     const multiPane = geometry.regions.length > 1;
-    const workspace = selectSafeFoldWorkspace(geometry.regions,contentBounds) ??
-      (multiPane ? selectSafeFoldWorkspace(geometry.regions,contentBounds,1,1) : null);
+    const workspace = selectSafeFoldWorkspace(geometry.regions,contentBounds,300,220,previousWorkspace) ??
+      (multiPane ? selectSafeFoldWorkspace(geometry.regions,contentBounds,1,1,previousWorkspace) : null);
+    previousWorkspace=workspace;
     if (multiPane && !workspace) {
       resetUntrustedLayout();
       return;

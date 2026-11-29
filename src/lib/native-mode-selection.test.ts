@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions} from "./native-mode-selection";
+import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers} from "./native-mode-selection";
 const camera={sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],
  videoOutputSizes:[{width:1280,height:720,theoreticalMaxFps:60},{width:1920,height:1080,theoreticalMaxFps:30}]};
 describe("native per-lens candidate selection",()=>{
@@ -81,4 +81,18 @@ it("snapshots the actual high-speed mode independently of later lens removal or 
  profiles.splice(0,1);
  expect(highSpeedRecordingOptions(profiles)).toEqual([]);
  expect(selected.cameraId).toBe("rear");expect(selected.fps).toBe(120);
+});
+
+it("keeps a missing selected lens explicit and never opens a different lens by default",()=>{
+ expect(retainNativeCameraSelection("",[{cameraId:"rear"},{cameraId:"front"}])).toBe("rear");
+ expect(retainNativeCameraSelection("tele",[{cameraId:"rear"},{cameraId:"front"}])).toBe("tele");
+ expect(retainNativeCameraSelection("tele",[])).toBe("tele");
+ expect(retainNativeCameraSelection("tele",[{cameraId:"tele"}])).toBe("tele");
+});
+it("distinguishes logical-camera physical members from independently enumerated IDs",()=>{
+ const logical={cameraId:"rear",physicalCameraIds:["wide","tele","wide","rear",""]};
+ expect(declaredPhysicalCameraMembers(logical,[{cameraId:"rear"},{cameraId:"wide"}])).toEqual([
+  {id:"wide",publicId:true},{id:"tele",publicId:false},
+ ]);
+ expect(declaredPhysicalCameraMembers(undefined,[])).toEqual([]);
 });

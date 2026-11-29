@@ -521,3 +521,19 @@ describe("malformed native topology cannot create fake panes", () => {
     expect(calculateDisplayRegions(topology([{...hinge(590,610),orientation:"vertical",occlusion:"full"}]),600,450).regions).toHaveLength(2);
   });
 });
+
+describe("stable measured fold workspace",()=>{
+ it("keeps a usable previous pane across small size changes and never crosses a hinge",()=>{
+  const previous={left:0,top:0,width:390,height:700};
+  const regions=[{left:0,top:0,width:380,height:700},{left:400,top:0,width:410,height:700}];
+  const bounds={left:0,top:0,width:810,height:700};
+  expect(selectSafeFoldWorkspace(regions,bounds)).toEqual(regions[1]);
+  expect(selectSafeFoldWorkspace(regions,bounds,300,220,previous)).toEqual(regions[0]);
+  expect(selectSafeFoldWorkspace(regions,{left:400,top:0,width:410,height:700},300,220,previous)).toEqual(regions[1]);
+ });
+ it("does not retain a materially smaller or unusable pane",()=>{
+  const previous={left:0,top:0,width:320,height:700};
+  const regions=[previous,{left:340,top:0,width:500,height:700}];
+  expect(selectSafeFoldWorkspace(regions,{left:0,top:0,width:840,height:700},300,220,previous)).toEqual(regions[1]);
+ });
+});

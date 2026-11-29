@@ -4,7 +4,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -309,7 +309,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
     const permissions=await bridge.requestPermissions({permissions:["camera"]});
     if(permissions["camera"]!=="granted")throw Error("Android не разрешил доступ к камере");
     const list=(await MultiCamNative.getCapabilities()).cameras;
-    setCameras(list);setCamera(previous=>list.some(c=>c.cameraId===previous)?previous:list[0]?.cameraId??"");
+    setCameras(list);setCamera(previous=>retainNativeCameraSelection(previous,list));
     setError("");
    }catch(e){setError(String(e));}
  };
@@ -317,8 +317,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   if(!isNative())return;
   let live=true;
   void MultiCamNative.getCapabilities().then(x=>{
-   if(live){setCameras(x.cameras);setCamera(previous=>
-     x.cameras.some(camera=>camera.cameraId===previous)?previous:x.cameras[0]?.cameraId??"");}
+   if(live){setCameras(x.cameras);setCamera(previous=>retainNativeCameraSelection(previous,x.cameras));}
   }).catch(e=>{if(live)setError(String(e));});
   // The Camera2 status worker can wait on a vendor CameraService lock.
   // One in-flight request per visible panel prevents an unbounded Android
@@ -362,8 +361,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
       const capture=await bridge.status().catch(()=>null);
       if(!live||current!==token)return;
       if(capture&&nativeRecorderOwnsCamera(capture.state))return;
-      setCamera(previous=>result.cameras.some(c=>c.cameraId===previous)
-        ?previous:result.cameras[0]?.cameraId??"");
+      setCamera(previous=>retainNativeCameraSelection(previous,result.cameras));
     }catch{ /* Missing native availability is unknown, not zero cameras. */ }
   };
   const onVisibility=()=>{if(!document.hidden)void refresh();};
@@ -446,6 +444,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   };
  },[previewIntervalMs]);
  const current=cameras.find(x=>x.cameraId===camera);
+ const physicalMembers=declaredPhysicalCameraMembers(current,cameras);
  const sizes=(current?.sizes??[]).filter((x:string)=>/^\d{3,4}x\d{3,4}$/.test(x)).slice(0,60);
  const mode=validNativeSelection(current,resolution,fps);
  const availableFps=mode.choices;
@@ -636,7 +635,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    setFps(mode.fps);
  };
  const openPreview=async()=>{
-  if(busy || planRequest.current || diagnosticCaptureGate.activeOperation()!==null || !camera)return;
+  if(busy || planRequest.current || diagnosticCaptureGate.activeOperation()!==null || !camera || !current)return;
   setBusy(true);setError("");
   try{
    const permission=await bridge.requestPermissions({permissions:["camera"]});
@@ -645,7 +644,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   }catch(e){setError(String(e));}finally{setBusy(false);}
  };
  const start=async()=>{
-  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null)return;setBusy(true);setError("");
+  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||!current)return;setBusy(true);setError("");
   try{
    const result=await bridge.requestPermissions({permissions:audio?["camera","microphone"]:["camera"]});
    if(result["camera"]!=="granted")
@@ -776,8 +775,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
     {["recording","paused"].includes(status?.state??"")&&<span className="absolute left-3 top-3 rounded bg-red-700 px-2 py-1 text-xs font-medium text-white">{status?.state==="paused"?"ПАУЗА":"REC"}</span>}
    </div>
    <div className="native-recording-actions flex flex-wrap gap-2">
-    <Button variant="outline" disabled={busy||planBusy||active||!camera} onClick={()=>void openPreview()}>Открыть видоискатель</Button>
-    <Button disabled={busy||planBusy||!camera||!mode.size||!mode.choices.includes(fps)||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
+    <Button variant="outline" disabled={busy||planBusy||active||!current} onClick={()=>void openPreview()}>Открыть видоискатель</Button>
+    <Button disabled={busy||planBusy||!current||!mode.size||!mode.choices.includes(fps)||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
     <Button disabled={busy||status?.diagnosticClip===true||!["recording","paused"].includes(status?.state??"")} variant="outline" onClick={()=>void changePause()}>{status?.state==="paused"?"Продолжить":"Пауза"}</Button>
     <Button disabled={busy||!active} variant="outline" onClick={()=>void stop()}>{status?.state==="previewing"?"Закрыть камеру":"Остановить"}</Button>
    </div>
@@ -812,7 +811,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
     <label>Камера<select className="w-full bg-background p-2" value={camera} disabled={active||planBusy}
       onChange={e=>{const next=e.target.value;const selected=validNativeSelection(cameras.find(x=>x.cameraId===next),resolution,fps);setCamera(next);setResolution(selected.size);setFps(selected.fps);}}>
-       {cameras.map(x=><option key={x.cameraId} value={x.cameraId}>{x.cameraId} · {x.facing}</option>)}
+       {camera&&!current&&<option value={camera} disabled>{camera} · сейчас не обнаружена</option>}
+       {!camera&&<option value="" disabled>Выберите камеру</option>}
+       {cameras.map(x=><option key={x.cameraId} value={x.cameraId}>{x.cameraId} · {x.facing}{declaredPhysicalCameraMembers(x,cameras).length?" · логическая группа":""}</option>)}
      </select></label>
     <label>Разрешение<select className="w-full bg-background p-2" value={resolution} disabled={active||planBusy}
       onChange={e=>{const next=e.target.value;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);}}>
@@ -826,6 +827,12 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
     <label className="flex items-center gap-2"><input type="checkbox" checked={audio} disabled={active}
      onChange={e=>setAudio(e.target.checked)}/>Записать звук</label>
    </div>
+   {camera&&!current&&<p role="status" className="break-words">Выбранная камера сейчас не обнаружена. Запись и видоискатель не переключаются на другой объектив автоматически. Выберите доступную камеру или дождитесь возвращения прежней.</p>}
+   {physicalMembers.length>0&&<details className="rounded border border-border p-2 break-words">
+     <summary>Физические участники логической камеры: {physicalMembers.length}</summary>
+     {physicalMembers.map(member=><p key={member.id}>ID {member.id} · {member.publicId?"отдельный ID в списке Camera2":"только физический участник по метаданным"}</p>)}
+     <p className="text-muted-foreground">Наличие ID не подтверждает независимое открытие или запись. Выбираются только камеры из списка Android.</p>
+   </details>}
    <Button type="button" variant="outline" disabled={busy||planBusy||active||!cameras.length} onClick={()=>void prepareNextDiagnosticMode()}>{planBusy?"Читаю сохранённый план…":"Подготовить следующий режим диагностики"}</Button>
    <Button type="button" variant="outline" disabled={busy||planBusy||active||!cameras.length} onClick={()=>void prepareNextDiagnosticMode(true)}>Записать следующую диагностическую пробу (4 с)</Button>
    <Button type="button" variant="outline" disabled={busy||planBusy||active||!cameras.length} onClick={()=>void prepareNextDiagnosticMode(true,8)}>Продолжить до восьми видеопроб</Button>
