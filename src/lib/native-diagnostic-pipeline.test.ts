@@ -1,6 +1,7 @@
 import {describe,it,expect,vi} from "vitest";
 import {runDiagnosticPipeline,completedDiagnosticPipeline} from "./native-diagnostic-pipeline";
 import type {NativeCaptureStatus} from "./native-capture";
+import type {DiagnosticEditorObservation} from "./diagnostic-media-observations";
 const status:NativeCaptureStatus={state:"saved",message:"",startedAt:1,captureId:7,diagnosticClip:true,captureServiceActive:false,stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:2048,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30};
 const row={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
 const result={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:2};
@@ -37,7 +38,7 @@ describe("resume a saved diagnostic chain without recording again",()=>{
  });
  it("does not report completion from malformed output or progress after renderer completion",async()=>{
   const stage=vi.fn();let late:((n:number)=>void)|undefined;
-  const d={...deps(),render:vi.fn(async(_row:typeof row,_signal:AbortSignal,progress:(n:number)=>void)=>{late=progress;progress(NaN);progress(80);return result;})};
+  const d={...deps(),render:vi.fn(async(_row:DiagnosticEditorObservation,_signal:AbortSignal,progress:(n:number)=>void)=>{late=progress;progress(NaN);progress(80);return result;})};
   await runDiagnosticPipeline(status,new AbortController().signal,stage,d);
   late?.(20);expect(stage.mock.calls).toEqual([["editor",0],["editor",100],["export",0],["export",80],["export",100]]);
   const bad=deps();bad.render.mockResolvedValueOnce({...result,outputBytes:0});

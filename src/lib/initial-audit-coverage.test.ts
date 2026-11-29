@@ -29,5 +29,9 @@ it("counts editor and export only for the same actual retained capture and mode"
  expect(auditMediaCoverage(passport,history,[ed],[{...ex,captureId:2}]).exported).toBe(0);
  expect(auditMediaCoverage(passport,history,[{...ed,bytes:2048}],[ex]).editor).toBe(0);
  expect(auditMediaCoverage(passport,history,[ed],[{...ex,checkedAt:109}]).exported).toBe(0);
+ expect(auditMediaCoverage(passport,history,[{...ed,checkedAt:99}],[ex]).editor).toBe(0);
+ expect(auditMediaCoverage(passport,history,[{...ed,decodedWidth:0}],[ex]).editor).toBe(0);
+ expect(auditMediaCoverage(passport,history,[ed],[{...ex,outputWidth:640}]).exported).toBe(0);
+ expect(auditMediaCoverage(passport,{...h,modeEntries:[{...clip,mp4TailSampledFps:-1}]},[ed],[ex])).toEqual({total:1,recorded:0,unconfirmed:1,editor:0,exported:0});
  expect(auditMediaCoverage(passport,{...h,modeEntries:[row]},[ed],[ex]).editor).toBe(0);
 });

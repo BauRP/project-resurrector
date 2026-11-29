@@ -64,7 +64,20 @@ export function nativePreviewPlacement(
  const height=Math.min(viewport.height,rect.top+rect.height)-top;
  if(width<80||height<80)return null;
  const placement={left,top,width,height};
- return previewFitsFoldRegion(placement,regionGeometry,viewport) ? placement : null;
+ if(!regionGeometry)return placement;
+ // Rounding tolerance is only for identifying the pane. The submitted
+ // native surface itself must remain entirely inside the measured pane.
+ for(const region of regionGeometry.split(";")){
+   const [x,y,w,h]=region.split(",").map(Number);
+   if(x===undefined||y===undefined||w===undefined||h===undefined)continue;
+   if(placement.left<x-epsilon||placement.top<y-epsilon||
+      placement.left+placement.width>x+w+epsilon||placement.top+placement.height>y+h+epsilon)continue;
+   const clippedLeft=Math.max(placement.left,x),clippedTop=Math.max(placement.top,y);
+   const clippedWidth=Math.min(placement.left+placement.width,x+w)-clippedLeft;
+   const clippedHeight=Math.min(placement.top+placement.height,y+h)-clippedTop;
+   if(clippedWidth>=80&&clippedHeight>=80)return {left:clippedLeft,top:clippedTop,width:clippedWidth,height:clippedHeight};
+ }
+ return null;
 }
 export function samePreviewPlacement(a:PreviewRect|null,b:PreviewRect|null):boolean {
  if(!a||!b)return a===b;

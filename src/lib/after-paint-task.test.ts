@@ -68,6 +68,7 @@ describe("Astra hidden Android WebView startup", () => {
     expect(task).not.toHaveBeenCalled();
     hidden = false;
     document.dispatchEvent(new Event("visibilitychange"));
+    frames.shift()?.(1); // cancelled hidden frame delivered late, not fresh cadence
     frames.shift()?.(10);
     frames.shift()?.(26);
     frames.shift()?.(42);
@@ -198,4 +199,23 @@ describe("Astra renderer stability threshold",()=>{
   vi.advanceTimersByTime(0);
   expect(task).toHaveBeenCalledOnce();
  });
+});
+
+
+it("ignores a cancelled frame delivered after a new visibility generation",()=>{
+ vi.useFakeTimers();
+ let hidden=false;
+ vi.spyOn(document,"hidden","get").mockImplementation(()=>hidden);
+ const frames:FrameRequestCallback[]=[];
+ vi.stubGlobal("requestAnimationFrame",(cb:FrameRequestCallback)=>{frames.push(cb);return frames.length;});
+ vi.stubGlobal("cancelAnimationFrame",vi.fn());
+ const task=vi.fn();
+ const cancel=scheduleAfterResponsivePaint(task,{visibleOnly:true,stableFrames:2,maxFrameGapMs:100});
+ const stale=frames.shift();
+ hidden=true;document.dispatchEvent(new Event("visibilitychange"));
+ stale?.(10);
+ frames.shift()?.(20);vi.advanceTimersByTime(0);
+ expect(task).not.toHaveBeenCalled();
+ frames.shift()?.(30);vi.advanceTimersByTime(0);
+ expect(task).toHaveBeenCalledOnce();cancel();
 });

@@ -663,8 +663,11 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    editorTrial.current=controller;setBusy(true);setEditorTrialNotice("Подготовка экспорта…");
    const timer=window.setTimeout(()=>controller.abort(),45000);
    try{
+     const safety=await checkDiagnosticSafety(true);
+     if(controller.signal.aborted||!mounted.current||document.hidden||!lease.isCurrent()||!safety.proceed)throw Error("Экспорт отложен: недостаточно ресурсов или приложение скрыто");
      const current=await bridge.status();
-     if(controller.signal.aborted||current.captureServiceActive!==false||current.captureId!==candidate.captureId)throw Error("Камера занята или запись изменилась");
+     if(controller.signal.aborted||!mounted.current||document.hidden||!lease.isCurrent()||current.captureServiceActive!==false||current.state!=="saved"||current.diagnosticClip!==true||
+       current.captureId!==candidate.captureId||current.cameraId!==candidate.cameraId||current.width!==candidate.width||current.height!==candidate.height||current.fps!==candidate.fps||current.savedBytes!==candidate.bytes)throw Error("Камера занята или запись изменилась");
      const {runDiagnosticExport}=await import("@/lib/native-diagnostic-export");
      await runDiagnosticExport(candidate,controller.signal,n=>{if(mounted.current)setEditorTrialNotice("Проверка экспорта: "+n+"%");});
      if(mounted.current)setEditorTrialNotice("WebM отрендерен, сохранён в медиатеке и первый кадр прочитан. Публикация в Downloads и полная проверка всех кадров не подтверждены.");

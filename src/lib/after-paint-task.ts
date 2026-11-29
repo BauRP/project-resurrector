@@ -62,7 +62,9 @@ export function scheduleAfterResponsivePaint(
   let fallback: ReturnType<typeof setTimeout> | null = null;
   let lastFrame: number | null = null;
   let stable = 0;
+  let generation = 0;
   const clearScheduled = () => {
+    generation += 1;
     if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
     frame = 0;
     if (settled !== null) clearTimeout(settled);
@@ -92,6 +94,13 @@ export function scheduleAfterResponsivePaint(
     cancel();
     task();
   };
+  const requestTick = () => {
+    const requestedGeneration=generation;
+    frame=requestAnimationFrame(now=>{
+      if(finished||requestedGeneration!==generation)return;
+      tick(now);
+    });
+  };
   const armBackground = () => {
     clearScheduled();
     if (!visibleOnly) fallback = setTimeout(finish, backgroundFallbackMs);
@@ -102,7 +111,7 @@ export function scheduleAfterResponsivePaint(
       lastFrame = null;
       // A hidden WebView normally suspends this frame; it resumes on return.
       // A falsely-hidden but painting WebView will still get its camera UI.
-      frame = requestAnimationFrame(tick);
+      requestTick();
     } else if (!document.hidden) {
       // A browser without RAF can mount panels in the foreground only.
       // Never recursively re-arm a hidden fallback every 1800ms.
@@ -120,7 +129,7 @@ export function scheduleAfterResponsivePaint(
       // Leave the painting phase before starting Settings or forcing scroll.
       settled = setTimeout(finish, 0);
     } else {
-      frame = requestAnimationFrame(tick);
+      requestTick();
     }
   };
   const armVisible = () => {
@@ -130,7 +139,7 @@ export function scheduleAfterResponsivePaint(
     if (typeof requestAnimationFrame !== "function") {
       // Browsers without RAF still get their working panel when foregrounded.
       fallback = setTimeout(finish, backgroundFallbackMs);
-    } else frame = requestAnimationFrame(tick);
+    } else requestTick();
   };
   function onVisibility() {
     if (finished) return;

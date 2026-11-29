@@ -21,9 +21,10 @@ const positiveInt=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInt
 export function confirmedInitialAuditRecordingRow(row:Record<string,unknown>):boolean{
   if(!row||!positiveInt(row["captureId"])||!positiveInt(row["savedAt"]))return false;
     const complete=row["evidenceVersion"]===2&&row["mp4TracksInspected"]===true&&
-      typeof row["audioRequested"]==="boolean"&&typeof row["mp4TailNearEnd"]==="boolean"&&
+      typeof row["audioRequested"]==="boolean"&&row["mp4TailNearEnd"]===true&&
       typeof row["mp4VideoTimestampRollbacks"]==="number"&&typeof row["mp4VideoTimestampDuplicates"]==="number"&&
-      typeof row["mp4SampledFps"]==="number"&&typeof row["mp4TailSampledFps"]==="number";
+      typeof row["mp4SampledFps"]==="number"&&Number.isFinite(row["mp4SampledFps"])&&row["mp4SampledFps"]>0&&
+      typeof row["mp4TailSampledFps"]==="number"&&Number.isFinite(row["mp4TailSampledFps"])&&row["mp4TailSampledFps"]>0;
     const evidence=complete?nativeRecordedModeEvidence(row as unknown as NativeCaptureStatus,row["savedAt"] as number):null;
     return evidence?.state==="recorded";
 }

@@ -123,3 +123,12 @@ it("keeps preview fully contained in a tablet split-screen pane after a fold-to-
  expect(nativePreviewSnapshot({left:500,top:100,width:420,height:236},viewport,"0,0,470,600;490,0,470,600",visible)).not.toBeNull();
  expect(nativePreviewSnapshot({left:500,top:100,width:420,height:236},{width:600,height:960},undefined,{...visible,width:600,height:960})).toBeNull();
 });
+
+
+it("clips rounding tolerance at actual hinge and cover-safe bounds",()=>{
+ const regions="0,0,190,800;210,0,190,800";
+ expect(nativePreviewPlacement({left:90,top:80,width:100.5,height:100},screen,regions)).toEqual({left:90,top:80,width:100,height:100});
+ expect(nativePreviewPlacement({left:209.5,top:80,width:100.5,height:100},screen,regions)).toEqual({left:210,top:80,width:100,height:100});
+ expect(nativePreviewPlacement({left:110.5,top:80,width:80,height:100},screen,regions)).toBeNull();
+ expect(nativePreviewPlacement({left:29.5,top:79.5,width:100.5,height:100.5},screen,"30,80,320,650")).toEqual({left:30,top:80,width:100,height:100});
+});

@@ -1,6 +1,6 @@
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import type {DiagnosticEditorObservation,DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {validObservation,validExportObservation,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
@@ -41,6 +41,8 @@ export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:Native
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
  const base=auditRecordingCoverage(passport,history),planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
+ const validEditors=editors.slice(-64).filter(validObservation);
+ const validExports=exports.slice(-64).filter(validExportObservation);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  for(const row of rows){
   if(!row||row["diagnosticClip"]!==true||row["state"]!=="saved"||!confirmedInitialAuditRecordingRow(row))continue;
@@ -48,10 +50,12 @@ export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:Native
   if(!planned.has(k))continue;
   const same=(x:DiagnosticEditorObservation|DiagnosticExportObservation)=>x.captureId===row["captureId"]&&
     x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"];
-  const editor=editors.slice(-64).find(x=>same(x)&&x.bytes===row["savedBytes"]);
-  if(!editor)continue;
+  const savedAt=row["savedAt"];
+  if(typeof savedAt!=="number")continue;
+  const matchingEditors=validEditors.filter(x=>same(x)&&x.bytes===row["savedBytes"]&&x.checkedAt>=savedAt);
+  if(!matchingEditors.length)continue;
   editorModes.add(k);
-  if(exports.slice(-64).some(x=>same(x)&&x.checkedAt>=editor.checkedAt))exportModes.add(k);
+  if(matchingEditors.some(editor=>validExports.some(x=>same(x)&&x.checkedAt>=editor.checkedAt)))exportModes.add(k);
  }
  return {...base,editor:editorModes.size,exported:exportModes.size};
 }

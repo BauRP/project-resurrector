@@ -58,3 +58,9 @@ it("prioritizes untried lenses and modes after a failed capture without claiming
  expect(orderInitialAuditModes([a,b],failed)).toEqual([b,a]);
  expect(orderInitialAuditModes([a],failed)).toEqual([a]);
 });
+
+
+it("does not skip modes based on unavailable FPS or missing end-of-file evidence",()=>{
+ for(const invalid of [{mp4SampledFps:-1},{mp4TailSampledFps:-1},{mp4TailNearEnd:false},{mp4SampledFps:0}])
+  expect(match([{...row,...invalid}])[0]?.state).toBe("interrupted-or-unconfirmed");
+});
