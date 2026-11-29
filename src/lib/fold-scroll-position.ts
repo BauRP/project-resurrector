@@ -92,6 +92,15 @@ export class FoldScrollRestorer {
       (port.scrollHeight+2 < this.lastContentHeight ||
        port.clientHeight > this.lastClientHeight+2);
   }
+  /** A detached/rotating WebView can momentarily report an empty viewport.
+   * Never interpret its zero scrollTop as a user gesture or new anchor. */
+  private hasUsableGeometry(port: ScrollPort): boolean {
+    if (Number.isFinite(port.scrollHeight) && port.scrollHeight > 0 &&
+        Number.isFinite(port.clientHeight) && port.clientHeight > 0 &&
+        validTop(port.scrollTop)) return true;
+    if (this.desired === null && this.lastStableTop !== null) this.desired = this.lastStableTop;
+    return false;
+  }
   private lastSaveAt = -Infinity;
   private savedTop: number | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,7 +141,7 @@ export class FoldScrollRestorer {
   }
 
   retry(tab: ScrollTab, port: ScrollPort): void {
-    if (tab !== this.tab || !this.entered || this.desired === null) return;
+    if (tab !== this.tab || !this.entered || this.desired === null || !this.hasUsableGeometry(port)) return;
     const extent = Math.max(0, port.scrollHeight - port.clientHeight);
     if (!Number.isFinite(extent)) return;
     const top = Math.min(extent, this.desired);
@@ -152,6 +161,7 @@ export class FoldScrollRestorer {
    */
   onViewportReflow(tab: ScrollTab, port: ScrollPort): void {
     if (tab !== this.tab || !this.entered || !scrollable(tab)) return;
+    if (!this.hasUsableGeometry(port)) return;
     if (this.desired === null && this.lastStableTop !== null &&
         ((this.lastContentHeight !== null &&
           port.scrollHeight + 2 < this.lastContentHeight &&
@@ -166,6 +176,7 @@ export class FoldScrollRestorer {
 
   onScroll(tab: ScrollTab, port: ScrollPort): void {
     if (tab !== this.tab || !this.entered || !scrollable(tab)) return;
+    if (!this.hasUsableGeometry(port)) return;
     if (this.desired === null && this.lastStableTop !== null &&
         ((this.lastContentHeight !== null &&
           port.scrollHeight + 2 < this.lastContentHeight &&
@@ -204,8 +215,8 @@ export class FoldScrollRestorer {
   }
 
   capture(port: ScrollPort): void {
-    if (this.tab && this.entered && this.desired === null &&
-        validTop(port.scrollTop)) {
+    if (this.tab && this.entered && scrollable(this.tab) && this.hasUsableGeometry(port) &&
+        this.desired === null) {
       // pagehide or tab departure can precede the resize/scroll observer.
       // If a shrinking scroll extent already clamped the browser, retain
       // the prior user position instead of saving the transient endpoint.

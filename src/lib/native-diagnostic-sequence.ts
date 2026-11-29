@@ -1,11 +1,12 @@
 import type {NativeCaptureStatus} from "./native-capture";
 import type {NativeAuditHistory} from "./native-audit-report";
 import type {InitialAuditMode} from "./initial-audit-recording-evidence";
-import {nativeRecordedModeEvidence} from "./native-recorded-mode-evidence";
+import {confirmedInitialAuditRecordingRow} from "./initial-audit-recording-evidence";
 
 export function validDiagnosticMode(mode:InitialAuditMode):boolean{
+ if(!/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(mode.size))return false;
  const [w,h]=mode.size.split("x").map(Number);
- return !!mode.cameraId && w!==undefined && h!==undefined &&
+ return typeof mode.cameraId==="string" && !!mode.cameraId && w!==undefined && h!==undefined &&
  Number.isSafeInteger(w)&&Number.isSafeInteger(h)&&w>=160&&h>=120&&w<=3840&&h<=2160&&
  [24,25,30,60].includes(mode.fps);
 }
@@ -24,7 +25,7 @@ export function durableDiagnosticClip(history:NativeAuditHistory,id:number,mode:
  const row=history.entries.find(r=>r&&r["captureId"]===id&&r["diagnosticClip"]===true&&
  r["cameraId"]===mode.cameraId&&r["width"]+"x"+r["height"]===mode.size&&r["fps"]===mode.fps&&
  r["evidenceVersion"]===2&&r["audioRequested"]===false);
- return !!row&&typeof row["savedAt"]==="number"&&nativeRecordedModeEvidence(row as unknown as NativeCaptureStatus,row["savedAt"])?.state==="recorded";
+ return !!row&&confirmedInitialAuditRecordingRow(row);
 }
 /** Foreground-only bounded wait. Never start the next clip on an old ack,
  * another session, a failed result, or before Android service destruction. */
@@ -34,6 +35,7 @@ export async function waitForDiagnosticClip(input:{
  sleep:()=>Promise<void>;now:()=>number;continue:()=>boolean;
  onStatus:(s:NativeCaptureStatus)=>void;
 }):Promise<"recorded"|"failed"|"cancelled"|"unknown">{
+ if(!validDiagnosticMode(input.mode)||!Number.isSafeInteger(input.previousId)||input.previousId<0)return "unknown";
  const deadline=input.now()+45000;
  let current=input.initial;
  let expectedId:number|undefined;
@@ -48,6 +50,7 @@ export async function waitForDiagnosticClip(input:{
   if(disposition==="finished"&&expectedId!==undefined){
     const journal=await input.history();
     if(!input.continue())return "cancelled";
+    if(input.now()>=deadline)return "unknown";
     return durableDiagnosticClip(journal,expectedId,input.mode)?"recorded":"failed";
   }
   await input.sleep();

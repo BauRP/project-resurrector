@@ -255,3 +255,16 @@ describe("rotation followed by immediate tab departure",()=>{
     expect(el.scrollTop).toBe(1100);
   });
 });
+
+
+it("retains the editor anchor when Android briefly reports a detached zero-size window",()=>{
+ const el=port(0,1500,300),restorer=new FoldScrollRestorer();
+ restorer.activate("editor",el);restorer.enter("editor",el);
+ el.scrollTop=800;restorer.onScroll("editor",el);
+ el.clientHeight=0;el.scrollHeight=0;el.scrollTop=0;
+ restorer.onScroll("editor",el);restorer.onViewportReflow("editor",el);restorer.capture(el);
+ flushFoldScrollWrites();expect(readFoldScrollTop("editor")).toBe(800);
+ expect(restorer.pending("editor")).toBe(true);
+ el.clientHeight=300;el.scrollHeight=1500;restorer.onViewportReflow("editor",el);
+ expect(el.scrollTop).toBe(800);expect(restorer.pending("editor")).toBe(false);
+});

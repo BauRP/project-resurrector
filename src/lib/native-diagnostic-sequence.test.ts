@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from "vitest";
-import {diagnosticClipDisposition,waitForDiagnosticClip,validDiagnosticMode} from "./native-diagnostic-sequence";
+import {diagnosticClipDisposition,waitForDiagnosticClip,validDiagnosticMode,durableDiagnosticClip} from "./native-diagnostic-sequence";
 import type {NativeCaptureStatus} from "./native-capture";
 const mode={cameraId:"rear",size:"1280x720",fps:30,recorded:false};
 const make=(extra:Partial<NativeCaptureStatus>={}):NativeCaptureStatus=>({state:"saved",message:"",startedAt:1,captureId:11,stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:0,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30,diagnosticClip:true,captureServiceActive:false,...extra});
@@ -29,4 +29,17 @@ describe("diagnostic video sequence",()=>{
   expect(await waitForDiagnosticClip({...base,sleep:async()=>{clock+=1500;}})).toBe("unknown");
   expect(status.mock.calls.length).toBeLessThan(31);
  });
+});
+
+
+it("rejects malformed mode identifiers and unverified saved timing",()=>{
+ for(const size of ["1280x720x1","1280.0x720"," 1280x720","1280x0720"])expect(validDiagnosticMode({...mode,size})).toBe(false);
+ const saved={evidenceVersion:2,captureId:11,diagnosticClip:true,savedAt:100,state:"saved",cameraId:"rear",width:1280,height:720,fps:30,savedBytes:4096,audioRequested:false,mp4TracksInspected:true,mp4HasVideoTrack:true,mp4FirstFrameDecodable:true,mp4VideoWidth:1280,mp4VideoHeight:720,mp4VideoSamples:30,mp4TailNearEnd:true,mp4VideoTimestampRollbacks:0,mp4VideoTimestampDuplicates:0,mp4SampledFps:30,mp4TailSampledFps:30};
+ const history=(row:Record<string,unknown>)=>({entries:[row],maxEntries:24,omittedEarlier:0});
+ expect(durableDiagnosticClip(history(saved),11,mode)).toBe(true);
+ expect(durableDiagnosticClip(history({...saved,mp4TailSampledFps:undefined}),11,mode)).toBe(false);
+});
+it("does not certify a journal reply received beyond the diagnostic deadline",async()=>{
+ let clock=0;const outcome=await waitForDiagnosticClip({previousId:10,mode,initial:make(),status:async()=>make(),history:async()=>{clock=46000;return {entries:[],maxEntries:24,omittedEarlier:0};},sleep:async()=>{},now:()=>clock,continue:()=>true,onStatus:()=>{}});
+ expect(outcome).toBe("unknown");
 });

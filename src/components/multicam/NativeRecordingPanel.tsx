@@ -5,11 +5,11 @@ import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
 import { validNativeSelection, declaredAvcRecordingSupport } from "@/lib/native-mode-selection";
-import { runDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
-import { diagnosticExportCandidate } from "@/lib/diagnostic-media-observations";
+import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
+import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
 import { AUDIT_EVIDENCE_CHANGED } from "@/lib/initial-audit-coverage";
-import { validDiagnosticMode, waitForDiagnosticClip } from "@/lib/native-diagnostic-sequence";
+import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
 import { checkDiagnosticSafety, nativeDiagnosticAvailability } from "@/lib/diagnostic-safety";
 import { cameraAudit } from "@/lib/first-run-camera-audit";
@@ -496,6 +496,26 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        selection.camera!==currentSelection.current.camera||selection.resolution!==currentSelection.current.resolution||selection.fps!==currentSelection.current.fps)return;
      const modes=initialAuditRecordingModes(passport.audit,history,cameras,selection.camera);
      setPlanModes(modes);
+     // An interrupted editor/export stage must be completed before taking
+     // another diagnostic recording and losing access to the last native MP4.
+     // The user explicitly authorizes this continuation; no camera opens.
+     if(recordTrial&&fullPipeline&&eligibleDiagnosticEditorClip(latest)){
+       const savedMode=modes.find(m=>m.recorded&&m.cameraId===latest.cameraId&&m.size===latest.width+"x"+latest.height&&m.fps===latest.fps);
+       if(savedMode&&durableDiagnosticClip(history,latest.captureId!,savedMode)&&
+         !completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations())){
+         const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
+         if(!allowed()||!window.confirm("Предыдущая видеопроба уже сохранена, но редактор или экспорт ещё не подтверждены. Продолжить проверку этого MP4 без новой съёмки?"))return;
+         if(!allowed())return;
+         const controller=new AbortController();editorTrial.current=controller;
+         const timer=window.setTimeout(()=>controller.abort(),75000);
+         try{
+           await finishDiagnosticPipeline(latest,controller,allowed);
+           if(mounted.current)setPlanNotice("Предыдущая сохранённая запись прошла проверку медиатеки и короткого WebM-экспорта. Можно продолжить со следующего режима.");
+         }catch{if(mounted.current)setPlanNotice("Продолжение предыдущей цепочки не подтверждено. Новая съёмка не началась, исходный MP4 сохранён.");}
+         finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+         return;
+       }
+     }
      const candidate=modes.find(m=>!m.recorded);
      if(!candidate){setPlanNotice("В сохранённом плане нет следующего подтверждённого декларациями AVC-кандидата. Полная диагностика ещё может быть незавершена.");return;}
      if(recordTrial){

@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from "vitest";
-import {runDiagnosticPipeline} from "./native-diagnostic-pipeline";
+import {runDiagnosticPipeline,completedDiagnosticPipeline} from "./native-diagnostic-pipeline";
 import type {NativeCaptureStatus} from "./native-capture";
 const status:NativeCaptureStatus={state:"saved",message:"",startedAt:1,captureId:7,diagnosticClip:true,captureServiceActive:false,stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:2048,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30};
 const row={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
@@ -22,5 +22,25 @@ describe("one authorized diagnostic media chain",()=>{
   signal.abort();
   await expect(runDiagnosticPipeline(status,signal.signal,()=>{},d)).rejects.toThrow("остановлена");
   expect(d.render).not.toHaveBeenCalled();
+ });
+});
+
+
+describe("resume a saved diagnostic chain without recording again",()=>{
+ it("requires matching editor and export observations for the same saved bytes",()=>{
+  expect(completedDiagnosticPipeline(status,[row],[result])).toBe(true);
+  expect(completedDiagnosticPipeline(status,[row],[])).toBe(false);
+  expect(completedDiagnosticPipeline(status,[{...row,bytes:4096}],[result])).toBe(false);
+  expect(completedDiagnosticPipeline(status,[row],[{...result,checkedAt:0}])).toBe(false);
+  expect(completedDiagnosticPipeline(status,[row],[{...result,outputWidth:640}])).toBe(false);
+  expect(completedDiagnosticPipeline({...status,captureServiceActive:true},[row],[result])).toBe(false);
+ });
+ it("does not report completion from malformed output or progress after renderer completion",async()=>{
+  const stage=vi.fn();let late:((n:number)=>void)|undefined;
+  const d={...deps(),render:vi.fn(async(_row:typeof row,_signal:AbortSignal,progress:(n:number)=>void)=>{late=progress;progress(NaN);progress(80);return result;})};
+  await runDiagnosticPipeline(status,new AbortController().signal,stage,d);
+  late?.(20);expect(stage.mock.calls).toEqual([["editor",0],["editor",100],["export",0],["export",80],["export",100]]);
+  const bad=deps();bad.render.mockResolvedValueOnce({...result,outputBytes:0});
+  await expect(runDiagnosticPipeline(status,new AbortController().signal,()=>{},bad)).rejects.toThrow("недостоверен");
  });
 });
