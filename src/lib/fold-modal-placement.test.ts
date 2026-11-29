@@ -13,3 +13,18 @@ describe("real fold-safe pairing and QR dialogs",()=>{
   expect(css).toContain("overflow-wrap: anywhere;");
  });
 });
+
+
+it("keeps pairing controls responsive and labelled in measured fold and tablet workspaces",()=>{
+ const modal=readFileSync("src/components/multicam/ConnectModal.tsx","utf8");
+ const css=readFileSync("src/styles.css","utf8");
+ expect(modal).toContain('aria-pressed={host}');
+ expect(modal).toContain('aria-pressed={!host}');
+ expect(modal).toContain('aria-label={t("enterId")}');
+ expect(modal).toContain('.slice(0,12)');
+ expect(css).toContain('[data-fold-workspace="pane"] .connect-fold-modal .connect-role-switch button');
+ expect(css).toContain(':root[data-tablet-layout="portrait"] .connect-fold-modal .connect-role-switch button');
+ expect(css).toContain(':root[data-tablet-layout="landscape"] .connect-fold-modal .connect-role-switch button');
+ expect(css).toContain('flex: 1 1 7rem;');
+ expect(css).toContain('calc(var(--fold-work-height, var(--app-viewport-height, 100vh)) - 2rem)');
+});

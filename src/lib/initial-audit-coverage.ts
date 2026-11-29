@@ -41,6 +41,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
  const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
+ const sampledEditorModes=new Set<string>(),sampledChainModes=new Set<string>();
  const validEditors=editors.slice(-64).filter(validObservation);
  const validExports=exports.slice(-64).filter(validExportObservation);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
@@ -55,16 +56,24 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
   const matchingEditors=validEditors.filter(x=>same(x)&&x.bytes===row["savedBytes"]&&x.checkedAt>=savedAt);
   if(!matchingEditors.length)continue;
   editorModes.add(k);
-  if(matchingEditors.some(editor=>validExports.some(x=>same(x)&&x.checkedAt>=editor.checkedAt)))exportModes.add(k);
+  if(matchingEditors.some(editor=>editor.verifiedSeekFrames===2))sampledEditorModes.add(k);
+  for(const editor of matchingEditors){
+   const linked=validExports.filter(x=>same(x)&&x.checkedAt>=editor.checkedAt);
+   if(linked.length)exportModes.add(k);
+   if(editor.verifiedSeekFrames===2&&linked.some(x=>x.verifiedSeekFrames===2))sampledChainModes.add(k);
+  }
  }
- return {editorModes,exportModes};
+ return {editorModes,exportModes,sampledEditorModes,sampledChainModes};
 }
 export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
  const {editorModes,exportModes}=auditMediaModeSets(passport,history,editors,exports);
  return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size};
 }
-export interface AuditPipelineMode extends InitialAuditMode {editorVerified:boolean;exportVerified:boolean}
+export interface AuditPipelineMode extends InitialAuditMode {
+ editorVerified:boolean;exportVerified:boolean;
+ editorThreePositions:boolean;chainThreePositions:boolean;
+}
 /** Recorded mode is not necessarily a completed media chain. */
 export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined,history:NativeAuditHistory,
  modes:readonly InitialAuditMode[],editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditPipelineMode[]{
@@ -73,7 +82,9 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
   const [w=0,h=0]=mode.size.split("x").map(Number);
   const k=key(mode.cameraId,w,h,mode.fps);
   return {...mode,editorVerified:mode.recorded&&sets?.editorModes.has(k)===true,
-    exportVerified:mode.recorded&&sets?.exportModes.has(k)===true};
+    exportVerified:mode.recorded&&sets?.exportModes.has(k)===true,
+    editorThreePositions:mode.recorded&&sets?.sampledEditorModes.has(k)===true,
+    chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true};
  });
 }
 export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean):AuditPipelineMode[]{

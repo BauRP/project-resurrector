@@ -55,3 +55,17 @@ it("keeps previously recorded modes selectable until their linked export is veri
  expect(pendingAuditPipelineModes(auditPipelineModes(passport,history,modes,[ed],[{...ex,captureId:9}]),true)).toHaveLength(1);
  expect(auditPipelineModes(passport,history,[{...modes[0]!,recorded:false}],[ed],[ex])[0]).toMatchObject({editorVerified:false,exportVerified:false});
 });
+
+
+it("distinguishes linked three-position playback evidence from first-frame success and unrelated captures",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true},{...row,diagnosticClip:true,captureId:2}]};
+ const modes=[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}];
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
+ const read=(editors:Parameters<typeof auditPipelineModes>[3],exports:Parameters<typeof auditPipelineModes>[4])=>auditPipelineModes(passport,history,modes,editors,exports)[0];
+ expect(read([ed],[ex])).toMatchObject({exportVerified:true,editorThreePositions:false,chainThreePositions:false});
+ expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:1}])).toMatchObject({editorThreePositions:true,chainThreePositions:false});
+ expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2,captureId:2}])).toMatchObject({chainThreePositions:false});
+ expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2,checkedAt:109}])).toMatchObject({chainThreePositions:false});
+ expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}])).toMatchObject({editorThreePositions:true,chainThreePositions:true});
+});

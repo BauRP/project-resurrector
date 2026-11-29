@@ -87,7 +87,7 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
 }
 
 function Choice({ icon, title, sub, onClick }: { icon: React.ReactNode; title: string; sub: string; onClick: () => void }) {
-  return <motion.button whileTap={{ scale: .97 }} onClick={onClick} className="flex w-full items-center gap-4 rounded-xl border border-border bg-card p-4 text-start transition-colors hover:bg-secondary">
+  return <motion.button whileTap={{ scale: .97 }} onClick={onClick} className="connect-choice flex w-full items-center gap-4 rounded-xl border border-border bg-card p-4 text-start transition-colors hover:bg-secondary">
     <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">{icon}</span>
     <span className="min-w-0"><span className="block font-semibold">{title}</span><span className="block text-xs text-muted-foreground">{sub}</span></span>
   </motion.button>;
@@ -95,7 +95,7 @@ function Choice({ icon, title, sub, onClick }: { icon: React.ReactNode; title: s
 
 function RoleSwitch({ host, onChange }: { host: boolean; onChange: (host: boolean) => void }) {
   const { t } = useT();
-  return <div className="segmented mb-4 w-full"><button className={host ? "active" : ""} onClick={() => onChange(true)}>{t("iAmHost")}</button><button className={!host ? "active" : ""} onClick={() => onChange(false)}>{t("iAmCamera")}</button></div>;
+  return <div className="segmented connect-role-switch mb-4 w-full"><button type="button" aria-pressed={host} className={host ? "active" : ""} onClick={() => onChange(true)}>{t("iAmHost")}</button><button type="button" aria-pressed={!host} className={!host ? "active" : ""} onClick={() => onChange(false)}>{t("iAmCamera")}</button></div>;
 }
 
 function IdFlow() {
@@ -106,10 +106,10 @@ function IdFlow() {
   return <div>
     <RoleSwitch host={host} onChange={setHost} />
     {host ? <div className="text-center">
-      {s.role === "host" && mesh.localId ? <><p className="text-xs text-muted-foreground">{t("sessionId")}</p><p className="my-2 font-mono text-4xl font-semibold tracking-[.2em]">{mesh.localId}</p><p className="text-sm text-muted-foreground">{peers.length ? `${t("connected")}: ${peers.length}` : t("waiting")}</p></>
+      {s.role === "host" && mesh.localId ? <><p className="text-xs text-muted-foreground">{t("sessionId")}</p><p className="connect-session-id my-2 font-mono text-4xl font-semibold tracking-[.2em]">{mesh.localId}</p><p className="text-sm text-muted-foreground">{peers.length ? `${t("connected")}: ${peers.length}` : t("waiting")}</p></>
         : <Button className="w-full" size="lg" onClick={create}>{t("createSession")}</Button>}
     </div> : <div className="space-y-3">
-      <input inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} placeholder={t("enterId")} className="h-12 w-full rounded-xl border border-border bg-card px-4 text-center font-mono text-xl tracking-[.2em] outline-none focus:border-primary" />
+      <input inputMode="numeric" aria-label={t("enterId")} value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, "").slice(0,12))} placeholder={t("enterId")} className="h-12 w-full rounded-xl border border-border bg-card px-4 text-center font-mono text-xl tracking-[.2em] outline-none focus:border-primary" />
       <Button className="w-full" size="lg" disabled={value.length < 3} onClick={join}>{t("join")}</Button>
       {s.role === "slave" && mesh.localId && <p className="text-center text-sm text-status">{peers.length ? `${t("connected")} · ${mesh.localId}` : t("waiting")}</p>}
     </div>}
