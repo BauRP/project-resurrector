@@ -14,9 +14,9 @@ function matchesExport(row:DiagnosticEditorObservation,result:DiagnosticExportOb
 /** A saved diagnostic clip can advance to a new mode only if the previous
  * media stages have matching evidence. This is bounded historical coverage,
  * not a claim of current file existence or complete frame verification. */
-export function completedDiagnosticPipeline(status:NativeCaptureStatus,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):boolean{
+export function completedDiagnosticPipeline(status:NativeCaptureStatus,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],requireThreePositions=false):boolean{
  if(status.state!=="saved"||status.diagnosticClip!==true||status.captureServiceActive!==false)return false;
- return editors.slice(-64).some(row=>sameCapture(status,row)&&exports.slice(-64).some(result=>matchesExport(row,result)));
+ return editors.slice(-64).some(row=>sameCapture(status,row)&&(!requireThreePositions||row.verifiedSeekFrames===2)&&exports.slice(-64).some(result=>matchesExport(row,result)&&(!requireThreePositions||result.verifiedSeekFrames===2)));
 }
 export async function runDiagnosticPipeline(
  status:NativeCaptureStatus,signal:AbortSignal,onStage:(stage:DiagnosticPipelineStage,progress:number)=>void,

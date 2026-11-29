@@ -87,6 +87,6 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
     chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true};
  });
 }
-export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean):AuditPipelineMode[]{
- return modes.filter(mode=>fullPipeline?!mode.exportVerified:!mode.recorded);
+export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean,requireThreePositions=false):AuditPipelineMode[]{
+ return modes.filter(mode=>fullPipeline?(requireThreePositions?!mode.chainThreePositions:!mode.exportVerified):!mode.recorded);
 }

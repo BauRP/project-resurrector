@@ -30,6 +30,9 @@ describe("one authorized diagnostic media chain",()=>{
 describe("resume a saved diagnostic chain without recording again",()=>{
  it("requires matching editor and export observations for the same saved bytes",()=>{
   expect(completedDiagnosticPipeline(status,[row],[result])).toBe(true);
+  expect(completedDiagnosticPipeline(status,[row],[result],true)).toBe(false);
+  expect(completedDiagnosticPipeline(status,[{...row,verifiedSeekFrames:2}],[{...result,verifiedSeekFrames:1}],true)).toBe(false);
+  expect(completedDiagnosticPipeline(status,[{...row,verifiedSeekFrames:2}],[{...result,verifiedSeekFrames:2}],true)).toBe(true);
   expect(completedDiagnosticPipeline(status,[row],[])).toBe(false);
   expect(completedDiagnosticPipeline(status,[{...row,bytes:4096}],[result])).toBe(false);
   expect(completedDiagnosticPipeline(status,[row],[{...result,checkedAt:0}])).toBe(false);

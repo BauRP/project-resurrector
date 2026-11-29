@@ -68,4 +68,9 @@ it("distinguishes linked three-position playback evidence from first-frame succe
  expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2,captureId:2}])).toMatchObject({chainThreePositions:false});
  expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2,checkedAt:109}])).toMatchObject({chainThreePositions:false});
  expect(read([{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}])).toMatchObject({editorThreePositions:true,chainThreePositions:true});
+ const firstOnly=auditPipelineModes(passport,history,modes,[ed],[ex]);
+ expect(pendingAuditPipelineModes(firstOnly,true)).toEqual([]);
+ expect(pendingAuditPipelineModes(firstOnly,true,true)).toEqual(firstOnly);
+ const three=auditPipelineModes(passport,history,modes,[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]);
+ expect(pendingAuditPipelineModes(three,true,true)).toEqual([]);
 });

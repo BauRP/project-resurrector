@@ -7,7 +7,8 @@ export function dialogTabStops(container:HTMLElement):HTMLElement[]{
   return Array.from(container.querySelectorAll<HTMLElement>(SELECTOR))
     .filter(element=>element.getAttribute("aria-hidden")!=="true" &&
       element.getAttribute("tabindex")!=="-1" &&
-      !element.hasAttribute("hidden") && element.getClientRects().length>0);
+      !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
+      !element.matches(":disabled") && element.getClientRects().length>0);
 }
 export function activateAccessibleDialog(
   container:HTMLElement,onClose:()=>void,
@@ -25,9 +26,9 @@ export function activateAccessibleDialog(
     if(!items.length){event.preventDefault();container.focus();return;}
     const first=items[0]!,last=items[items.length-1]!;
     const focused=document.activeElement;
-    if(event.shiftKey && (focused===first || !container.contains(focused))){
+    if(event.shiftKey && (focused===first || !items.includes(focused as HTMLElement))){
       event.preventDefault();last.focus();
-    }else if(!event.shiftKey && (focused===last || !container.contains(focused))){
+    }else if(!event.shiftKey && (focused===last || !items.includes(focused as HTMLElement))){
       event.preventDefault();first.focus();
     }
   };

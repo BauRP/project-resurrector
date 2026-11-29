@@ -48,3 +48,21 @@ describe("fold/keyboard/dialog accessibility",()=>{
   expect(document.activeElement).toBe(items[1]);
  });
 });
+
+it("excludes controls hidden by their ancestor or disabled fieldset",()=>{
+ const {dialog,items}=example();
+ const hidden=document.createElement("div");hidden.setAttribute("aria-hidden","true");
+ hidden.append(items[0]!);dialog.prepend(hidden);
+ const fieldset=document.createElement("fieldset");fieldset.disabled=true;fieldset.append(items[1]!);dialog.append(fieldset);
+ teardown=activateAccessibleDialog(dialog,()=>{});
+ expect(document.activeElement).toBe(items[2]);
+ expect(key("Tab").defaultPrevented).toBe(true);
+ expect(document.activeElement).toBe(items[2]);
+});
+it("recovers keyboard focus when a dynamic dialog replaces its active control",()=>{
+ const {dialog,items}=example();teardown=activateAccessibleDialog(dialog,()=>{});
+ dialog.focus();expect(key("Tab",true).defaultPrevented).toBe(true);
+ expect(document.activeElement).toBe(items[2]);
+ dialog.focus();expect(key("Tab").defaultPrevented).toBe(true);
+ expect(document.activeElement).toBe(items[0]);
+});
