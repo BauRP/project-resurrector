@@ -1957,5 +1957,23 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-fold-workspace .editor-tab,
 [data-fold-workspace="pane"] .editor-fold-workspace .editor-tab {
   min-height: 2.75rem;
-  min-width: 2.75rem;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Keep the 44px target where the pane can fit three controls. Extremely
+ * narrow panes must remain usable instead of overflowing the hinge. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-fold-workspace [role="tablist"],
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-fold-workspace [role="tablist"],
+[data-fold-workspace="pane"] .editor-fold-workspace [role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-fold-workspace [role="tablist"] > .editor-tab,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-fold-workspace [role="tablist"] > .editor-tab,
+[data-fold-workspace="pane"] .editor-fold-workspace [role="tablist"] > .editor-tab {
+  flex: 1 1 2.75rem;
+  max-width: 100%;
 }

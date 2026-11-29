@@ -102,6 +102,8 @@ describe("tablet and fold touch accessibility",()=>{
   expect(styles).toContain('[data-fold-workspace="pane"] .settings-fold-workspace :is(button,select,[role="switch"])');
   expect(styles).toContain('.editor-fold-workspace .editor-tab');
   expect(styles).toContain('min-height: 2.75rem;');
-  expect(styles).toContain('min-width: 2.75rem;');
+  expect(styles).toContain('[data-fold-workspace="pane"] .editor-fold-workspace [role="tablist"]');
+  expect(styles).toContain('flex: 1 1 2.75rem;');
+  expect(styles).toContain('overflow-wrap: anywhere;');
  });
 });

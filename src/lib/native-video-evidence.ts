@@ -25,7 +25,13 @@ export function highSpeedRecordedModeEvidence(
   inspected.tailOutOfOrderPresentationTimes===0&&inspected.tailDuplicatePresentationTimes===0;
  const sampleMatches=(fps:number|null|undefined)=>typeof fps==="number"&&Number.isFinite(fps)&&
   Math.abs(fps-requested.fps)<=Math.max(2,requested.fps*.1);
- const bothSamplesMatch=headSamplesValid&&tailSamplesValid&&sampleMatches(inspected?.estimatedSampleFps)&&sampleMatches(inspected?.tailEstimatedSampleFps);
+ const headMeasured=headSamplesValid&&inspected? (inspected.samplesRead-1)*1_000_000/inspected.timestampSpanUs:null;
+ const tailMeasured=tailSamplesValid&&inspected&&typeof tailFirst==="number"&&typeof tailLast==="number"&&typeof inspected.tailSamplesRead==="number"?
+  (inspected.tailSamplesRead-1)*1_000_000/(tailLast-tailFirst):null;
+ // Cross-check reported estimates against the actual counts and time spans.
+ // A stale or inconsistent bridge result must not certify a recorded mode.
+ const bothSamplesMatch=headSamplesValid&&tailSamplesValid&&sampleMatches(inspected?.estimatedSampleFps)&&sampleMatches(inspected?.tailEstimatedSampleFps)&&
+  sampleMatches(headMeasured)&&sampleMatches(tailMeasured);
  const tailNearEnd=inspected?.tailSampleNearDeclaredEnd===true;
  const state:ModeEvidence["state"]=requestedValid&&filePresent&&inspectedDimensions&&dimensionsMatch&&videoTrackPresent&&bothSamplesMatch&&tailNearEnd?"recorded":"unknown";
  const details=!inspected?"Анализ MP4 недоступен; разрешение и FPS кодека неизвестны.":

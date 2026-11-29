@@ -96,6 +96,10 @@ export function scheduleAfterResponsivePaint(
     clearScheduled();
     if (!visibleOnly) fallback = setTimeout(finish, backgroundFallbackMs);
     else if (typeof requestAnimationFrame === "function") {
+      // A visibility transition invalidates earlier cadence evidence. A
+      // falsely-hidden but painting WebView must prove fresh frames again.
+      stable = 0;
+      lastFrame = null;
       // A hidden WebView normally suspends this frame; it resumes on return.
       // A falsely-hidden but painting WebView will still get its camera UI.
       frame = requestAnimationFrame(tick);

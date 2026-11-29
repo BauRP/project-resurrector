@@ -15,9 +15,11 @@ export function validObservation(value:unknown):value is DiagnosticEditorObserva
  (x.durationSeconds===null||(typeof x.durationSeconds==="number"&&Number.isFinite(x.durationSeconds)&&x.durationSeconds>0));
 }
 export function readDiagnosticEditorObservations():DiagnosticEditorObservation[]{
- return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,(a,b)=>
-  a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&
-  a.fps===b.fps&&a.bytes===b.bytes&&a.decodedWidth===b.decodedWidth&&a.decodedHeight===b.decodedHeight);
+ return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity);
+}
+function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObservation):boolean{
+ return a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&
+  a.fps===b.fps&&a.bytes===b.bytes&&a.decodedWidth===b.decodedWidth&&a.decodedHeight===b.decodedHeight;
 }
 export interface DiagnosticExportObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;
@@ -43,20 +45,26 @@ export function readDiagnosticExportObservations():DiagnosticExportObservation[]
  */
 function readUniqueRows<T extends {captureId:number;cameraId:string;width:number;height:number;fps:number;checkedAt:number}>(
  storageKey:string,validate:(value:unknown)=>value is T,sameIdentity:(a:T,b:T)=>boolean,
+ eligible:(row:T)=>boolean=()=>true,
 ):T[]{
  try{
   const raw=localStorage.getItem(storageKey);
   if(!raw||raw.length>65536)return [];
   const parsed:unknown=JSON.parse(raw);
   if(!Array.isArray(parsed))return [];
-  const byCapture=new Map<number,T>(),conflicted=new Set<number>();
+  const identities=new Map<number,T>(),byCapture=new Map<number,T>(),conflicted=new Set<number>();
   for(const value of parsed.slice(-256)){
    if(!validate(value))continue;
-   const previous=byCapture.get(value.captureId);
-   if(previous&&!sameIdentity(previous,value)){
-    byCapture.delete(value.captureId);conflicted.add(value.captureId);continue;
-   }
    if(conflicted.has(value.captureId))continue;
+   const identity=identities.get(value.captureId);
+   if(identity&&!sameIdentity(identity,value)){
+    byCapture.delete(value.captureId);identities.delete(value.captureId);conflicted.add(value.captureId);continue;
+   }
+   identities.set(value.captureId,value);
+   // Ineligible observations still participate in identity conflict detection.
+   // Filter before selecting the newest usable row, not after deduplication.
+   if(!eligible(value))continue;
+   const previous=byCapture.get(value.captureId);
    if(!previous||value.checkedAt>=previous.checkedAt)byCapture.set(value.captureId,value);
   }
   return [...byCapture.values()].sort((a,b)=>a.checkedAt-b.checkedAt).slice(-64);
@@ -64,7 +72,8 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
 }
 export function diagnosticExportCandidate(captureId:number|undefined):DiagnosticEditorObservation|null{
  if(!positive(captureId))return null;
- return readDiagnosticEditorObservations().filter(r=>
-  r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)
-  .reduce<DiagnosticEditorObservation|null>((latest,row)=>!latest||row.checkedAt>latest.checkedAt?row:latest,null);
+ // All valid observations are checked for conflicting identity, even those
+ // that cannot be exported. Keep the latest eligible row for this capture.
+ return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity,r=>
+  r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)[0]??null;
 }

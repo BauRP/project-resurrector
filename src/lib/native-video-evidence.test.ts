@@ -23,6 +23,10 @@ describe("native high speed recording evidence",()=>{
  it("rejects duplicate or reordered timestamps in either sample window",()=>{
   for(const item of [{...base,duplicatePresentationTimes:1},{...base,outOfOrderPresentationTimes:1},{...base,tailDuplicatePresentationTimes:1},{...base,tailOutOfOrderPresentationTimes:1}] as NativeMp4Inspection[])expect(evidence(item).state).toBe("unknown");
  });
+ it("rejects inconsistent sample counts even when the reported FPS matches",()=>{
+  expect(evidence({...base,samplesRead:16}).state).toBe("unknown");
+  expect(evidence({...base,tailSamplesRead:16}).state).toBe("unknown");
+ });
  it("rejects missing end evidence, wrong FPS, swapped dimensions and non-video tracks",()=>{
   for(const item of [{...base,tailSampleNearDeclaredEnd:false},{...base,estimatedSampleFps:60},{...base,width:1080,height:1920},{...base,mime:"application/octet-stream"}] as NativeMp4Inspection[])expect(evidence(item).state).toBe("unknown");
  });

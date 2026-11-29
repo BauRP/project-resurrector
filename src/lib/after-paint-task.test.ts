@@ -166,6 +166,23 @@ describe("Astra hidden Android WebView startup", () => {
 });
 
 describe("Astra renderer stability threshold",()=>{
+ it("requires fresh cadence after visibility changes before mounting a heavy screen",()=>{
+  vi.useFakeTimers();
+  let hidden=false;
+  vi.spyOn(document,"hidden","get").mockImplementation(()=>hidden);
+  const frames:FrameRequestCallback[]=[];
+  vi.stubGlobal("requestAnimationFrame",(cb:FrameRequestCallback)=>{frames.push(cb);return frames.length;});
+  vi.stubGlobal("cancelAnimationFrame",vi.fn());
+  const task=vi.fn();
+  const cancel=scheduleAfterResponsivePaint(task,{stableFrames:3,maxFrameGapMs:100,visibleOnly:true});
+  frames.shift()?.(10);frames.shift()?.(26);frames.shift()?.(42);
+  hidden=true;document.dispatchEvent(new Event("visibilitychange"));
+  frames.shift()?.(58);vi.advanceTimersByTime(0);
+  expect(task).not.toHaveBeenCalled();
+  frames.shift()?.(74);frames.shift()?.(90);vi.advanceTimersByTime(0);
+  expect(task).toHaveBeenCalledOnce();
+  cancel();
+ });
  it("requires consecutive animation frames within the configured cadence",()=>{
   vi.useFakeTimers();
   const frames:FrameRequestCallback[]=[];

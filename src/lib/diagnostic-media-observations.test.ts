@@ -35,6 +35,16 @@ describe("diagnostic observation history integrity",()=>{
   expect(diagnosticExportCandidate(7)).toEqual(editor({checkedAt:130}));
   expect(diagnosticExportCandidate(999)).toBeNull();
  });
+ it("rejects a conflicting capture even if the conflicting row is not exportable",()=>{
+  installStorage({[EDITOR_OBSERVATION_KEY]:[editor(),editor({cameraId:"front",durationSeconds:12,checkedAt:130}),editor({checkedAt:140})]});
+  expect(diagnosticExportCandidate(7)).toBeNull();
+ });
+ it("keeps the latest general observation while selecting a usable export observation",()=>{
+  const usable=editor({checkedAt:120}),latest=editor({checkedAt:140,durationSeconds:null});
+  installStorage({[EDITOR_OBSERVATION_KEY]:[usable,latest]});
+  expect(readDiagnosticEditorObservations()).toEqual([latest]);
+  expect(diagnosticExportCandidate(7)).toEqual(usable);
+ });
  it("ignores malformed records and invalid capture IDs",()=>{
   installStorage({[EDITOR_OBSERVATION_KEY]:[null,{},editor({captureId:0}),editor({captureId:9}),editor({captureId:9,checkedAt:160})]});
   expect(readDiagnosticEditorObservations()).toEqual([editor({captureId:9,checkedAt:160})]);
