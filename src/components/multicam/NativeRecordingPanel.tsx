@@ -21,6 +21,7 @@ import { nativeCapture as bridge, nativeRecorderOwnsCamera, type NativeCaptureSt
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { isNative, MultiCamNative, type NativeCameraProfile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
+import {rememberNativeLensMode,restoreNativeLensMode,readNativeAudioPreference,rememberNativeAudioPreference} from "@/lib/native-camera-preferences";
 
 export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewIntervalMs?: number } = {}){
  const [cameras,setCameras]=useState<NativeCameraProfile[]>([]);
@@ -37,7 +38,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      return [24,25,30,60].includes(n)?n:30;
    }catch{return 30;}
  });
- const [audio,setAudio]=useState(true);
+ const [audio,setAudio]=useState(readNativeAudioPreference);
  const [encoderSupport,setEncoderSupport]=useState<"declared"|"unsupported"|"unknown">("unknown");
  // Save UI choices only, never recorder ownership or a fictitious resumed
  // recording. A persisted lens must match current Camera2 enumeration.
@@ -672,7 +673,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const recordAudio=audio && result["microphone"]==="granted";
    if(audio&&!recordAudio){
      if(!window.confirm("Микрофон недоступен. Записать настоящее видео без звука?"))return;
-     setAudio(false);
+     // Consent for this silent recording does not change the saved audio preference.
    }
    if(!window.confirm("Запустить отдельную нативную запись Camera2? Обычный предпросмотр WebView должен быть закрыт. Запись продолжается при пересоздании интерфейса, но не гарантирована при гибели процесса Android."))return;
    ensureCurrentCaptureSelection(requested,true);
@@ -856,23 +857,23 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <p className="text-muted-foreground">Нативный Android-рекордер работает независимо от интерфейса. Запускайте через режим «Нативная запись» в разделе Камера; обычный предпросмотр должен быть закрыт. Видео сохраняется в «Фильмы / MULTI-CAM POV».</p>
    {!cameras.length&&<Button variant="outline" onClick={()=>void refreshCameras()}>Разрешить камеру и показать объективы</Button>}
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
-    <label>Камера<select className="w-full bg-background p-2" value={camera} disabled={active||planBusy}
-      onChange={e=>{const next=e.target.value;const selected=validNativeSelection(cameras.find(x=>x.cameraId===next),resolution,fps);setCamera(next);setResolution(selected.size);setFps(selected.fps);}}>
+    <label>Камера<select className="w-full bg-background p-2" value={camera} disabled={active||busy||planBusy}
+      onChange={e=>{const next=e.target.value;const selected=restoreNativeLensMode(cameras.find(x=>x.cameraId===next),resolution,fps);setCamera(next);setResolution(selected.size);setFps(selected.fps);}}>
        {camera&&!current&&<option value={camera} disabled>{camera} · сейчас не обнаружена</option>}
        {!camera&&<option value="" disabled>Выберите камеру</option>}
        {cameras.map(x=><option key={x.cameraId} value={x.cameraId}>{x.cameraId} · {x.facing}{declaredPhysicalCameraMembers(x,cameras).length?" · логическая группа":""}</option>)}
      </select></label>
-    <label>Разрешение<select className="w-full bg-background p-2" value={resolution} disabled={active||planBusy}
-      onChange={e=>{const next=e.target.value;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);}}>
+    <label>Разрешение<select className="w-full bg-background p-2" value={resolution} disabled={active||busy||planBusy}
+      onChange={e=>{const next=e.target.value;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);rememberNativeLensMode(current,selected.size,selected.fps);}}>
        {(sizes.length?sizes:[resolution]).map(x=><option key={x} value={x}>{x}</option>)}
      </select></label>
-    <label>FPS<select className="w-full bg-background p-2" value={availableFps.includes(fps)?fps:0} disabled={active||planBusy||!availableFps.length}
-     onChange={e=>setFps(Number(e.target.value))}>
+    <label>FPS<select className="w-full bg-background p-2" value={availableFps.includes(fps)?fps:0} disabled={active||busy||planBusy||!availableFps.length}
+     onChange={e=>{const next=Number(e.target.value);setFps(next);rememberNativeLensMode(current,resolution,next);}}>
       {!availableFps.includes(fps)&&<option value={0}>Выберите поддерживаемый FPS</option>}
       {availableFps.map(x=><option key={x} value={x}>{x}</option>)}
      </select></label>
-    <label className="flex items-center gap-2"><input type="checkbox" checked={audio} disabled={active}
-     onChange={e=>setAudio(e.target.checked)}/>Записать звук</label>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={audio} disabled={active||busy||planBusy}
+     onChange={e=>{setAudio(e.target.checked);rememberNativeAudioPreference(e.target.checked);}}/>Записать звук</label>
    </div>
    {camera&&!current&&<p role="status" className="break-words">Выбранная камера сейчас не обнаружена. Запись и видоискатель не переключаются на другой объектив автоматически. Выберите доступную камеру или дождитесь возвращения прежней.</p>}
    {physicalMembers.length>0&&<details className="rounded border border-border p-2 break-words">

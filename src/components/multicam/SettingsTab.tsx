@@ -10,6 +10,7 @@ import { traceUiAction } from "@/lib/freeze-action-trace";
 import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
 import { scheduleSettingsVisualStage } from "@/lib/settings-visual-stage";
 import { Capacitor } from "@capacitor/core";
+import {readSettingsTool,rememberSettingsTool} from "@/lib/native-camera-preferences";
 
 // Load native recording and camera diagnosis only if explicitly opened.
 const NativeRecordingPanel = lazy(() => import("./NativeRecordingPanel").then(m => ({ default: m.NativeRecordingPanel })));
@@ -54,7 +55,8 @@ export function SettingsTab() {
      setReadyNetwork(true);
    }, { stableFrames: 3, maxFrameGapMs: 350, backgroundFallbackMs: 1800 });
  }, [readyNetwork]);
- useLayoutEffect(() => { traceUiAction("settings: layout commit complete"); }, []); const [privacy,setPrivacy]=useState(false); const [privacyMounted,setPrivacyMounted]=useState(false); const [checking,setChecking]=useState(false); const [advancedPanel,setAdvancedPanel]=useState<"native" | "diagnostics" | null>(null); const t=copy[s.language] ?? copy["en"] ?? { title:"Settings",language:"Language",network:"Mesh diagnostics",storage:"Storage & cache",engine:"Render engine",privacy:"Privacy Policy",clear:"Clear cache" };
+ useLayoutEffect(() => { traceUiAction("settings: layout commit complete"); }, []); const [privacy,setPrivacy]=useState(false); const [privacyMounted,setPrivacyMounted]=useState(false); const [checking,setChecking]=useState(false); const [advancedPanel,setAdvancedPanel]=useState<"native" | "diagnostics" | null>(null); const [lastTool,setLastTool]=useState(readSettingsTool);
+ const chooseTool=(tool:"native"|"diagnostics"|null)=>{setAdvancedPanel(tool);setLastTool(tool);rememberSettingsTool(tool);}; const t=copy[s.language] ?? copy["en"] ?? { title:"Settings",language:"Language",network:"Mesh diagnostics",storage:"Storage & cache",engine:"Render engine",privacy:"Privacy Policy",clear:"Clear cache" };
 
  const confirmationDialog=useRef<HTMLDivElement>(null);
  const [confirmAction,setConfirmAction]=useState<"cache"|"reset"|null>(null);
@@ -155,15 +157,16 @@ export function SettingsTab() {
  <section className="settings-advanced-tools" aria-label="Дополнительные инструменты">
   <div className="settings-advanced-actions">
    <button type="button" className={"settings-tool-trigger" + (advancedPanel === "native" ? " active" : "")}
-     aria-expanded={advancedPanel === "native"} onClick={() => { traceUiAction("settings: native tools"); setAdvancedPanel(p => p === "native" ? null : "native"); }}>
+     aria-expanded={advancedPanel === "native"} onClick={() => { traceUiAction("settings: native tools"); chooseTool(advancedPanel === "native" ? null : "native"); }}>
      <Database aria-hidden="true"/><span>Нативная запись Camera2</span><ChevronRight aria-hidden="true"/>
    </button>
    <button type="button" className={"settings-tool-trigger" + (advancedPanel === "diagnostics" ? " active" : "")}
-     aria-expanded={advancedPanel === "diagnostics"} onClick={() => { traceUiAction("settings: camera diagnostics"); setAdvancedPanel(p => p === "diagnostics" ? null : "diagnostics"); }}>
+     aria-expanded={advancedPanel === "diagnostics"} onClick={() => { traceUiAction("settings: camera diagnostics"); chooseTool(advancedPanel === "diagnostics" ? null : "diagnostics"); }}>
      <Activity aria-hidden="true"/><span>Проверка камер</span><ChevronRight aria-hidden="true"/>
    </button>
   </div>
-  <SettingsToolsBoundary key={advancedPanel ?? "closed"} onClose={() => setAdvancedPanel(null)}>
+  {!advancedPanel&&lastTool&&<button type="button" className="settings-tool-trigger w-full min-h-11" onClick={()=>chooseTool(lastTool)}>Продолжить: {lastTool==="native"?"Нативная запись Camera2":"Проверка камер"}</button>}
+  <SettingsToolsBoundary key={advancedPanel ?? "closed"} onClose={() => chooseTool(null)}>
    <Suspense fallback={<p role="status" className="p-3 text-xs text-muted-foreground">Загрузка инструментов…</p>}>
     {advancedPanel === "native" && <NativeRecordingPanel previewIntervalMs={850} />}
     {advancedPanel === "diagnostics" && <CameraDiagnostics />}
