@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
-import {selectedVideoItemId,detachedAudioMediaIds,transitionAfterSelected,timelineKeyboardTime} from "./editor-timeline-lookup";
+import {selectedVideoItemId,detachedAudioMediaIds,transitionAfterSelected,timelineKeyboardTime,timelineNavigationItems,adjacentTimelineItem,timelineRevealClip} from "./editor-timeline-lookup";
 describe("large timeline lookups preserve selection, audio and playback",()=>{
  const video=(id:string,mediaId=id)=>({id,mediaId,kind:"video" as const});
  const audio=(id:string,mediaId=id)=>({id,mediaId,kind:"audio" as const});
@@ -50,4 +50,15 @@ it("keyboard seeking stays within the actual timeline and ignores unrelated keys
  expect(timelineKeyboardTime("End",2,5,.04)).toBe(5);
  expect(timelineKeyboardTime("PageUp",4.5,5,.04)).toBe(5);
  expect(timelineKeyboardTime("Delete",2,5,.04)).toBeNull();
+});
+
+it("navigates actual clips in timeline order without changing any item or substituting duplicate IDs",()=>{
+ const a={id:"a",kind:"video" as const,track:1,start:0};
+ const b={...a,id:"b",start:4},c={...a,id:"c",kind:"audio" as const,start:4};
+ const order=timelineNavigationItems([c,b,a,{...a,id:"invalid",start:-1},{...a,id:"dup"},{...b,id:"dup"}]);
+ expect(order).toEqual([a,b,c]);expect(adjacentTimelineItem(order,"a",1)).toBe(b);
+ expect(adjacentTimelineItem(order,"c",1)).toBeNull();expect(adjacentTimelineItem(order,null,-1)).toBe(c);
+ expect(timelineRevealClip(2,100,0,500,104)).toBe(0);
+ expect(timelineRevealClip(10,100,0,500,104)).toBe(802);
+ expect(timelineRevealClip(1,100,800,500,104)).toBe(100);
 });

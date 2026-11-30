@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -11,7 +11,9 @@ describe("real bounded encoder probe",()=>{
  it("plans only exact declared candidates and deduplicates repeated checks",()=>{
   expect(encoderProbePlan(audit)).toEqual([mode]);
   expect(encoderProbePlan({...audit,activeCameraIds:[]})).toEqual([]);
-  const invalid={...camera,codecChecks:camera.codecChecks.map(x=>({...x,width:3840,height:2160}))};
+  const uhd={...camera,codecChecks:camera.codecChecks.map(x=>({...x,width:3840,height:2160}))};
+  expect(encoderProbePlan({...audit,cameras:{rear:uhd}} as unknown as CameraAuditCheckpoint)).toEqual([{...mode,width:3840,height:2160}]);
+  const invalid={...camera,codecChecks:camera.codecChecks.map(x=>({...x,width:7680,height:4320}))};
   expect(encoderProbePlan({...audit,cameras:{rear:invalid}} as unknown as CameraAuditCheckpoint)).toEqual([]);
  });
  it("stores only complete exact four-frame evidence and preserves it on failure",async()=>{
@@ -34,4 +36,23 @@ describe("real bounded encoder probe",()=>{
   expect(source).not.toContain("MediaRecorder");
   expect(source).not.toContain("CameraManager");
  });
+});
+
+it("continues at most three unique unfinished encoder modes and stops before unsafe work",async()=>{
+ const proof={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true,checkedAt:1} as const;
+ const a={...mode,fps:24},b={...mode,fps:60},c={...mode,width:1920,height:1080},d={...mode,width:3840,height:2160};
+ expect(pendingEncoderProbeModes([mode,a,a,b,c,d],[proof],99)).toEqual([a,b,c]);
+ const before=vi.fn(async(m:typeof mode)=>m.fps!==60);
+ const run=vi.fn(async(m:typeof mode)=>({...proof,...m}));
+ const completed=vi.fn();
+ expect(await runEncoderProbeBatch([a,b,c],new AbortController().signal,{before,run,completed})).toBe(1);
+ expect(run).toHaveBeenCalledTimes(1);expect(completed).toHaveBeenCalledTimes(1);
+});
+it("keeps completed stages and never launches the following encoder after a failed probe",async()=>{
+ const a={...mode,fps:24},b={...mode,fps:60},c={...mode,width:1920,height:1080};
+ const proof={...a,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true,checkedAt:1} as const;
+ const run=vi.fn(async(m:typeof mode)=>{if(m.fps===60)throw Error("failed");return proof;});
+ const completed=vi.fn();
+ await expect(runEncoderProbeBatch([a,b,c],new AbortController().signal,{before:async()=>true,run,completed})).rejects.toThrow("failed");
+ expect(run).toHaveBeenCalledTimes(2);expect(completed).toHaveBeenCalledTimes(1);
 });

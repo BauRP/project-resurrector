@@ -2124,3 +2124,17 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > select,
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > select {grid-column:1/-1;}
 }
+
+/* Explicit clip navigation for tablet and measured fold workspaces. */
+.editor-clip-navigation { display:none; }
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-clip-navigation,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-clip-navigation,
+[data-fold-workspace="pane"] .editor-clip-navigation {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;min-width:0;
+}
+.editor-clip-navigation > select {grid-column:1/-1;min-height:2.75rem;max-width:100%;}
+.editor-clip-navigation > button {min-height:2.75rem;height:auto;white-space:normal;overflow-wrap:anywhere;min-width:0;}
+@media(min-width:1100px){
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-tools {grid-row:6;}
+}

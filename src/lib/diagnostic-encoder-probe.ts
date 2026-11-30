@@ -8,7 +8,7 @@ const mimes=["video/avc","video/hevc","video/x-vnd.on2.vp9","video/av01"];
 export const encoderProbeKey=(m:EncoderProbeMode)=>JSON.stringify([m.name,m.mime,m.width,m.height,m.fps]);
 function validMode(m:EncoderProbeMode):boolean{
  return !!m&&typeof m.name==="string"&&m.name.length>0&&m.name.length<=256&&mimes.includes(m.mime)&&
- Number.isSafeInteger(m.width)&&Number.isSafeInteger(m.height)&&m.width>=160&&m.height>=120&&m.width<=1920&&m.height<=1920&&m.width*m.height<=1920*1080&&m.width%2===0&&m.height%2===0&&[24,25,30,60].includes(m.fps);
+ Number.isSafeInteger(m.width)&&Number.isSafeInteger(m.height)&&m.width>=160&&m.height>=120&&m.width<=3840&&m.height<=3840&&m.width*m.height<=3840*2160&&m.width%2===0&&m.height%2===0&&[24,25,30,60].includes(m.fps);
 }
 export function encoderProbePlan(audit:CameraAuditCheckpoint|null):EncoderProbeMode[]{
  const modes=new Map<string,EncoderProbeMode>();
@@ -55,4 +55,31 @@ export async function runEncoderProbe(mode:EncoderProbeMode,signal:AbortSignal,
   const rows=readEncoderProbeProofs().filter(p=>encoderProbeKey(p)!==encoderProbeKey(mode));
   localStorage.setItem(KEY,JSON.stringify([...rows,proof].slice(-256)));return proof;
  }finally{signal.removeEventListener("abort",cancel);cancel();}
+}
+
+/** Select at most three distinct unfinished exact modes. A fresh safety
+ * check happens before each native trial, and failure stops the batch. */
+export function pendingEncoderProbeModes(modes:readonly EncoderProbeMode[],proofs:readonly EncoderProbeProof[],limit:number):EncoderProbeMode[]{
+ if(!Number.isSafeInteger(limit)||limit<=0)return [];
+ const seen=new Set<string>();
+ return modes.filter(m=>{
+  if(!validMode(m))return false;
+  const key=encoderProbeKey(m);
+  if(seen.has(key)||encoderProbeConfirmed(m,proofs))return false;
+  seen.add(key);return true;
+ }).slice(0,Math.min(3,limit));
+}
+export async function runEncoderProbeBatch(modes:readonly EncoderProbeMode[],signal:AbortSignal,deps:{
+ before:(mode:EncoderProbeMode)=>Promise<boolean>;
+ run:(mode:EncoderProbeMode,signal:AbortSignal)=>Promise<EncoderProbeProof>;
+ completed:(proof:EncoderProbeProof)=>void;
+}):Promise<number>{
+ let done=0;
+ for(const mode of pendingEncoderProbeModes(modes,[],3)){
+  if(signal.aborted||!await deps.before(mode)||signal.aborted)break;
+  const proof=await deps.run(mode,signal);
+  if(signal.aborted||!validEncoderProbeProof(proof)||encoderProbeKey(mode)!==encoderProbeKey(proof))throw Error("Проба не подтверждена");
+  done++;deps.completed(proof);
+ }
+ return done;
 }

@@ -18,7 +18,7 @@ final class DiagnosticEncoderProbe {
     static JSObject run(String name,String mime,int width,int height,int fps,BooleanSupplier allowed)throws Exception{
         if(name==null||name.isEmpty()||name.length()>256||
            !Arrays.asList("video/avc","video/hevc","video/x-vnd.on2.vp9","video/av01").contains(mime)||
-           width<160||height<120||width>1920||height>1920||(long)width*height>1920L*1080L||
+           width<160||height<120||width>3840||height>3840||(long)width*height>3840L*2160L||
            width%2!=0||height%2!=0||!(fps==24||fps==25||fps==30||fps==60)||!allowed.getAsBoolean())
             throw new IllegalArgumentException("Проба кодировщика вне безопасных пределов");
         long deadline=SystemClock.elapsedRealtime()+10000L;
@@ -39,11 +39,12 @@ final class DiagnosticEncoderProbe {
             if(!allowed.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)throw new IllegalStateException("Проба остановлена");
             MediaFormat format=MediaFormat.createVideoFormat(mime,width,height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,color);
-            format.setInteger(MediaFormat.KEY_BIT_RATE,Math.min(8000000,Math.max(500000,width*height*fps/8)));
+            format.setInteger(MediaFormat.KEY_BIT_RATE,(int)Math.min(40000000L,Math.max(500000L,(long)width*height*fps/8L)));
             format.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
             codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
             codec.start();started=true;
+            if(!allowed.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)throw new IllegalStateException("Проба остановлена");
             byte[] image=new byte[width*height*3/2];
             Arrays.fill(image,(byte)128);
             int submitted=0,encoded=0;long bytes=0;boolean inEnd=false,outEnd=false,formatMatches=false,invalid=false;

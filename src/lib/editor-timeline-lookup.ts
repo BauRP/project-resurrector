@@ -48,3 +48,24 @@ export function timelineKeyboardTime(key:string,current:number,total:number,fram
   const next=key==="Home"?0:key==="End"?total:key==="ArrowLeft"||key==="ArrowDown"?current-frame:key==="ArrowRight"||key==="ArrowUp"?current+frame:key==="PageDown"?current-1:key==="PageUp"?current+1:null;
   return next===null?null:Math.max(0,Math.min(total,next));
 }
+
+/** Stable, chronological list of actual clips, independent of lane rendering.
+ * Duplicate IDs are ambiguous and never offered as a navigation target. */
+export function timelineNavigationItems<T extends Pick<TransitionTargetItem,"id"|"kind"|"track"|"start">>(items:readonly T[]):T[]{
+ const counts=new Map<string,number>();
+ for(const i of items)counts.set(i.id,(counts.get(i.id)??0)+1);
+ return items.filter(i=>!!i.id&&counts.get(i.id)===1&&Number.isFinite(i.start)&&i.start>=0&&Number.isSafeInteger(i.track)&&i.track>0)
+  .sort((a,b)=>a.start-b.start||(a.kind===b.kind?0:a.kind==="video"?-1:1)||a.track-b.track||a.id.localeCompare(b.id));
+}
+export function adjacentTimelineItem<T extends {id:string}>(ordered:readonly T[],selected:string|null,direction:-1|1):T|null{
+ const index=ordered.findIndex(i=>i.id===selected);
+ return ordered[index<0?(direction===1?0:ordered.length-1):index+direction]??null;
+}
+/** Scroll only the timeline, without moving the surrounding editor pane. */
+export function timelineRevealClip(start:number,zoom:number,left:number,viewport:number,header:number):number{
+ if(![start,zoom,left,viewport,header].every(Number.isFinite)||start<0||zoom<=0||viewport<=header||header<0)return Math.max(0,Number.isFinite(left)?left:0);
+ const x=start*zoom;
+ if(x<left)return x;
+ if(x>=left+viewport-header)return Math.max(0,x-(viewport-header)/2);
+ return Math.max(0,left);
+}

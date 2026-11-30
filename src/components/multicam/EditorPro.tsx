@@ -39,7 +39,7 @@ import { visibleWaveformColumns } from "@/lib/editor-visible-waveform";
 import { needsEditorColorFilter, editorVideoFilter } from "@/lib/editor-video-filter";
 import { selectEditorClipDuration } from "@/lib/editor-media-duration";
 import { probeEditorImportDuration } from "@/lib/editor-import-duration";
-import { detachedAudioMediaIds, selectedVideoItemId, transitionAfterSelected, timelineKeyboardTime } from "@/lib/editor-timeline-lookup";
+import { detachedAudioMediaIds, selectedVideoItemId, transitionAfterSelected, timelineKeyboardTime, timelineNavigationItems, adjacentTimelineItem, timelineRevealClip } from "@/lib/editor-timeline-lookup";
 import { timelineMinZoom, timelineTime, visibleTiles, visibleRulerTicks, resolveTimelineZoom } from "@/lib/timeline";
 import { useTimelineTracks, trackLanes, timelineContentWidth, pinnedPlayhead, type TrackKind } from "@/lib/timeline-tracks";
 import { readTimelineAnchor, saveTimelineAnchor, scrollForTimelineAnchor } from "@/lib/editor-timeline-anchor";
@@ -1137,6 +1137,13 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
     dragRegistry.current?.register(move, up);
   };
+  const navigationItems=useMemo(()=>timelineNavigationItems(items),[items]);
+  const navigateToClip=(id:string)=>{
+    const clip=navigationItems.find(i=>i.id===id);if(!clip)return;
+    setPlaying(false);setSelected(clip.id);setSelTr(null);setT(Math.min(total,clip.start));
+    const el=tlRef.current;if(el)el.scrollLeft=timelineRevealClip(clip.start,zoom,el.scrollLeft,el.clientWidth,HEAD);
+  };
+  const previousClip=adjacentTimelineItem(navigationItems,selected,-1),nextClip=adjacentTimelineItem(navigationItems,selected,1);
   // Lanes do not depend on the playhead, so they are memoised and skipped during 60 fps playback re-renders.
   const laneEls = useMemo(() => lanes.map((lane) => <div key={lane.key} className="timeline-lane relative flex border-b border-border" style={{ height: ROW }}>
     <div className="timeline-header sticky left-0 z-10 flex shrink-0 items-center gap-1 bg-timeline px-1" role="group" aria-label={`Дорожка ${lane.label}`} style={{ width: HEAD }}>
@@ -1158,7 +1165,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         const m = mediaById.get(i.mediaId); const w = Math.max(6, len(i) * zoom);
         const tiles = visibleTiles(HEAD + i.start * zoom, w, scrollX, tlW);
         const th = lane.kind === "video" ? thumbs[i.mediaId] : undefined; const n = th?.length && m ? Math.max(1, Math.ceil(w / TILE)) : 0;
-        return <div key={i.id} role="button" tabIndex={0} aria-pressed={selected===i.id} aria-label={`${lane.label}: ${m?.name || i.mediaId}, ${i.start.toFixed(1)} с`} onKeyDown={(event)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();setSelected(i.id);setSelTr(null);}}} onPointerDown={dragItem(i)} className={`timeline-clip absolute inset-y-1 cursor-grab overflow-hidden rounded [touch-action:none] ${lane.kind === "video" ? "bg-primary/30" : "bg-status/25"} ${selected === i.id ? "ring-2 ring-primary" : ""} ${(lane.kind === "video" ? hidden[lane.key] : muted[lane.key]) ? "opacity-40" : ""}`} style={{ left: i.start * zoom, width: w }}>
+        return <div key={i.id} role="button" tabIndex={0} aria-pressed={selected===i.id} aria-label={`${lane.label}: ${m?.name || i.mediaId}, ${i.start.toFixed(1)} с`} onKeyDown={(event)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();setSelected(i.id);setSelTr(null);}}} onClick={event=>{if(event.detail===0){event.stopPropagation();setSelected(i.id);setSelTr(null);}}} onPointerDown={dragItem(i)} className={`timeline-clip absolute inset-y-1 cursor-grab overflow-hidden rounded [touch-action:none] ${lane.kind === "video" ? "bg-primary/30" : "bg-status/25"} ${selected === i.id ? "ring-2 ring-primary" : ""} ${(lane.kind === "video" ? hidden[lane.key] : muted[lane.key]) ? "opacity-40" : ""}`} style={{ left: i.start * zoom, width: w }}>
           {n > 0 && th && m && <div className="pointer-events-none absolute inset-0">{Array.from({ length: Math.max(0, tiles.end - tiles.first) }, (_, offset) => { const k = tiles.first + offset; const frac = (k + 0.5) / n; const src = i.reverse ? i.out - frac * (i.out - i.in) : i.in + frac * (i.out - i.in); const idx = Math.min(th.length - 1, Math.max(0, Math.floor((src / m.duration) * th.length))); return <img key={k} src={th[idx]} alt="" draggable={false} className="absolute h-full object-cover" style={{ left: k * TILE, width: TILE }} />; })}</div>}
           <svg className={`pointer-events-none absolute inset-x-0 bottom-0 w-full ${n > 0 ? "h-1/3 opacity-70" : "h-full"}`} preserveAspectRatio="none" viewBox="0 0 100 100">{m && m.peaks.length > 0 && visibleWaveformColumns(m.peaks, m.duration, i.in, i.out, i.reverse, i.start, w, zoom, scrollX, tlW, HEAD, TILE).map(column => <rect key={column.index} x={column.x} width={column.width} y={column.y} height={column.height} className="fill-foreground/60" />)}</svg>
           <span className="relative rounded-br bg-background px-1 text-[8px] font-semibold">{i.speed !== 1 && `${i.speed}× `}{i.reverse && "⟲"}</span>
@@ -1250,6 +1257,11 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     </div>
     </div>
 
+    <div className="editor-clip-navigation" role="group" aria-label="Навигация по клипам">
+      <select aria-label="Выбрать клип и перейти к его началу" value={navigationItems.some(i=>i.id===selected)?selected??"":""} onChange={e=>navigateToClip(e.target.value)} className="min-w-0 w-full rounded-md border border-border bg-background p-2"><option value="">Выберите клип</option>{navigationItems.map(i=><option key={i.id} value={i.id}>{i.kind==="video"?"Видео":"Аудио"} {i.track} · {mediaById.get(i.mediaId)?.name??i.mediaId} · {i.start.toFixed(2)} с</option>)}</select>
+      <Button type="button" variant="outline" disabled={!previousClip} onClick={()=>{if(previousClip)navigateToClip(previousClip.id);}}>Предыдущий клип</Button>
+      <Button type="button" variant="outline" disabled={!nextClip} onClick={()=>{if(nextClip)navigateToClip(nextClip.id);}}>Следующий клип</Button>
+    </div>
     <div className="editor-timeline-tools grid grid-cols-5 place-items-center gap-1 px-1 pb-1" role="toolbar" aria-label="Инструменты таймлайна">
       <Button size="icon" variant={addOpen ? "default" : "outline"} title="Добавить" aria-label="Добавить" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}><Plus /></Button>
       <Button size="icon" variant="outline" title="Разрезать" aria-label="Разрезать" onClick={split}><Scissors /></Button>
