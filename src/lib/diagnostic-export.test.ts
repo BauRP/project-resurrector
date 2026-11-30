@@ -62,3 +62,12 @@ it("reports historical Downloads readback without revealing the linked local cli
  expect(JSON.stringify(report)).not.toContain(row.outputClipId);
  expect(JSON.stringify(report)).not.toContain("SECRET-ID");
 });
+
+it("exports high-speed practical coverage as anonymous mode status without raw keys or full-frame claims",()=>{
+ const cam={cameraId:"SECRET-HIGH",facing:"back",physicalCameraIds:[],highSpeed:[{size:"1920x1080",fps:[120,240]}],sizes:[],fpsRanges:[],profiles:[],isoRange:null,manualSensor:false,toneCurve:false} as NativeCameraProfile;
+ const proof:ModeEvidence={api:"camera2",cameraId:cam.cameraId,requested:{width:1920,height:1080,fps:120},state:"recorded",highSpeedTimingVerified:true,checkedAt:100,file:{width:1920,height:1080,bytes:2048,mimeType:"video/avc"}};
+ const report=buildAnonymousCameraReport({nativeCameras:[cam],modes:[proof],mp4:null,checkedAt:"2026-12-01"});
+ expect(report.highSpeedPracticalModes).toEqual([{camera:"camera-1",size:"1920x1080",fps:120,status:"recorded",allFramesVerified:false},{camera:"camera-1",size:"1920x1080",fps:240,status:"pending",allFramesVerified:false}]);
+ expect(report.fullDecoderCoverage).toBeNull();
+ expect(JSON.stringify(report)).not.toContain("SECRET-HIGH");
+});

@@ -146,3 +146,12 @@ it("keeps the long diagnostic mode plan two-column only in single-pane tablets",
  expect(rule).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
  expect(readFileSync("src/components/multicam/NativeRecordingPanel.tsx","utf8")).toContain('className="diagnostic-plan-grid"');
 });
+
+it("keeps high-speed diagnostic controls bounded in tablet and fold workspaces",()=>{
+ const rule=readFileSync("src/styles.css","utf8").split("/* Long high-speed mode labels")[1]!;
+ expect(rule).toContain('[data-fold-workspace="pane"] .high-speed-diagnostic-actions');
+ expect(rule).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(rule).toContain("min-height:2.75rem");
+ expect(rule).toContain("grid-column:1/-1");
+ expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain("high-speed-diagnostic-actions");
+});

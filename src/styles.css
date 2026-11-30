@@ -2109,3 +2109,18 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;align-items:start;
  }
 }
+
+/* Long high-speed mode labels and actions must fit the measured pane.
+ * Ordinary phone layout is unchanged. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions,
+[data-fold-workspace="pane"] .high-speed-diagnostic-actions {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > *,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > *,
+[data-fold-workspace="pane"] .high-speed-diagnostic-actions > * {min-height:2.75rem;height:auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+@media (min-width:760px) {
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions {grid-template-columns:repeat(2,minmax(0,1fr));}
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > select,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .high-speed-diagnostic-actions > select {grid-column:1/-1;}
+}

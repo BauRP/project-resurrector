@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {highSpeedRecordedModeEvidence} from "./native-video-evidence";
+import {highSpeedRecordedModeEvidence,highSpeedDiagnosticPlan,nextHighSpeedDiagnosticMode} from "./native-video-evidence";
 import type {NativeMp4Inspection} from "./native";
 const requested={width:1920,height:1080,fps:120};
 const base={mime:"video/avc",width:1920,height:1080,samplesRead:33,timestampSpanUs:266666,
@@ -30,4 +30,19 @@ describe("native high speed recording evidence",()=>{
  it("rejects missing end evidence, wrong FPS, swapped dimensions and non-video tracks",()=>{
   for(const item of [{...base,tailSampleNearDeclaredEnd:false},{...base,estimatedSampleFps:60},{...base,width:1080,height:1920},{...base,mime:"application/octet-stream"}] as NativeMp4Inspection[])expect(evidence(item).state).toBe("unknown");
  });
+});
+
+it("resumes exact untested high-speed modes before failed attempts and skips only explicit timing evidence",()=>{
+ const rear={key:"rear",cameraId:"rear",size:"1920x1080",fps:120};
+ const front={...rear,key:"front",cameraId:"front"};
+ const faster={...rear,key:"faster",fps:240};
+ const good=evidence();
+ expect(good.highSpeedTimingVerified).toBe(true);
+ expect(highSpeedDiagnosticPlan([rear,front,faster],[good]).map(x=>x.status)).toEqual(["recorded","pending","pending"]);
+ expect(nextHighSpeedDiagnosticMode([rear,front,faster],[good])?.key).toBe("front");
+ expect(highSpeedDiagnosticPlan([rear],[{...good,highSpeedTimingVerified:undefined}])[0]?.status).toBe("retry");
+ expect(highSpeedDiagnosticPlan([rear],[good,{...good,checkedAt:124,state:"unknown",highSpeedTimingVerified:undefined}])[0]?.status).toBe("retry");
+ expect(nextHighSpeedDiagnosticMode([rear,front],[evidence({...base,tailSampleNearDeclaredEnd:false})])?.key).toBe("front");
+ expect(nextHighSpeedDiagnosticMode([rear],[good])).toBeNull();
+ expect(nextHighSpeedDiagnosticMode([],[good])).toBeNull();
 });

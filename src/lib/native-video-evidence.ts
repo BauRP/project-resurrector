@@ -1,5 +1,6 @@
 import type { NativeMp4Inspection } from "./native";
-import type { ModeEvidence } from "./camera-passport";
+import {isModeEvidence,type ModeEvidence} from "./camera-passport";
+import type {HighSpeedRecordingOption} from "./native-mode-selection";
 const safeCount=(value:unknown,minimum=0):value is number=>
  typeof value==="number"&&Number.isSafeInteger(value)&&value>=minimum;
 /** A bounded Camera2 high-speed MP4 scan is recording evidence, not full-file
@@ -44,6 +45,23 @@ export function highSpeedRecordedModeEvidence(
   !tailNearEnd?"Выборка не подтверждает кадры вблизи конца MP4.":
   "Размер MP4 совпал; чистые выборки начала и конца близки к выбранному FPS.";
  return {api:"camera2",cameraId,requested,checkedAt,state,
+  ...(state==="recorded"&&requested.fps>=120?{highSpeedTimingVerified:true as const}:{}),
   ...(inspectedDimensions&&filePresent?{file:{width:width!,height:height!,bytes:output.bytes,mimeType:videoTrackPresent?inspected!.mime:"video/unknown"}}:{}),
   message:(filePresent?"Нативный MP4 сохранён. ":"MP4 не сохранён. ")+details+" Проверка всех кадров, стабилизации и качества звука не выполнена."};
+}
+
+/** Distinguish an actual validated high-speed MP4 from old generic mode
+ * evidence. An unavailable/currently unlisted mode is never selected. */
+export function highSpeedDiagnosticPlan(options:readonly HighSpeedRecordingOption[],evidence:readonly ModeEvidence[]){
+ return options.map(option=>{
+  const [width,height]=option.size.split("x").map(Number);
+  const matching=evidence.filter(e=>isModeEvidence(e)&&e.api==="camera2"&&e.cameraId===option.cameraId&&e.requested.width===width&&e.requested.height===height&&e.requested.fps===option.fps);
+  const latest=matching.reduce<ModeEvidence|undefined>((a,b)=>!a||b.checkedAt>a.checkedAt?b:a,undefined);
+  const recorded=!!latest&&matching.filter(x=>x.checkedAt===latest.checkedAt).every(x=>x.state==="recorded"&&x.highSpeedTimingVerified===true&&x.file?.width===width&&x.file?.height===height&&/^video\/[a-z0-9.+-]+$/i.test(x.file?.mimeType??""));
+  return {...option,status:recorded?"recorded":latest?"retry":"pending"} as const;
+ });
+}
+export function nextHighSpeedDiagnosticMode(options:readonly HighSpeedRecordingOption[],evidence:readonly ModeEvidence[]):HighSpeedRecordingOption|null{
+ const plan=highSpeedDiagnosticPlan(options,evidence);
+ return plan.find(x=>x.status==="pending")??plan.find(x=>x.status==="retry")??null;
 }

@@ -11,11 +11,14 @@ import type { StabilizationProbeResult } from "./stabilization-probe";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed } from "./preview-sensor-observation";
 import { decideStabilizationForRecordedMode } from "./stabilization-policy";
 import { validExportObservation } from "./diagnostic-media-observations";
-import { auditSampledCoverage } from "./initial-audit-coverage";
+import { auditFullDecodeCoverage,auditSampledCoverage } from "./initial-audit-coverage";
 import { matchInitialAuditRecordings } from "./initial-audit-recording-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
 import type { CameraAuditCheckpoint } from "./first-run-camera-audit";
-import { declaredHighSpeedCandidates } from "./native-mode-selection";
+import { highSpeedDiagnosticPlan } from "./native-video-evidence";
+import type {DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
+import type {DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
+import { declaredHighSpeedCandidates,highSpeedRecordingOptions } from "./native-mode-selection";
 
 export interface DiagnosticExportInput {
   nativeCameras: readonly NativeCameraProfile[];
@@ -27,6 +30,8 @@ export interface DiagnosticExportInput {
   nativeHistory?: NativeAuditHistory | null;
   editorObservations?: readonly DiagnosticEditorObservation[];
   exportObservations?: readonly DiagnosticExportObservation[];
+  fullMp4Proofs?: readonly DiagnosticFrameDecodeProof[];
+  fullWebmProofs?: readonly DiagnosticWebmDecodeProof[];
 }
 
 export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
@@ -90,6 +95,8 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
       exactEncoderVerified:false,fullPipelineVerified:false,
     })),
     practicalPlanCoverage:input.firstRun&&input.nativeHistory?auditSampledCoverage(input.firstRun,input.nativeHistory,input.editorObservations??[],input.exportObservations??[]):null,
+    fullDecoderCoverage:input.firstRun&&input.nativeHistory?auditFullDecodeCoverage(input.firstRun,input.nativeHistory,input.editorObservations??[],input.exportObservations??[],input.fullMp4Proofs??[],input.fullWebmProofs??[]):null,
+    highSpeedPracticalModes:highSpeedDiagnosticPlan(highSpeedRecordingOptions(input.nativeCameras),input.modes).map(x=>({camera:camera2(x.cameraId),size:x.size,fps:x.fps,status:x.status,allFramesVerified:false})),
     editorDiagnosticObservations: (input.editorObservations??[]).slice(-64).map(row=>({
       camera:camera2(row.cameraId),width:safeNumber(row.width),height:safeNumber(row.height),fps:safeNumber(row.fps),
       bytes:safeNumber(row.bytes),decodedWidth:safeNumber(row.decodedWidth),decodedHeight:safeNumber(row.decodedHeight),

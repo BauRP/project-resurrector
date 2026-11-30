@@ -1,6 +1,6 @@
 import { recordModeEvidence } from "@/lib/camera-passport";
 import { highSpeedRecordingOptions,type HighSpeedRecordingOption } from "@/lib/native-mode-selection";
-import { highSpeedRecordedModeEvidence } from "@/lib/native-video-evidence";
+import { highSpeedRecordedModeEvidence,highSpeedDiagnosticPlan,nextHighSpeedDiagnosticMode } from "@/lib/native-video-evidence";
 import { buildAnonymousCameraReport } from "@/lib/diagnostic-export";
 import { loadStabilizationEvidence, saveStabilizationEvidence } from "@/lib/stabilization-evidence-store";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed } from "@/lib/preview-sensor-observation";
@@ -263,6 +263,9 @@ export function CameraDiagnostics() {
     }
   };
   const highSpeedOptions = useMemo(()=>highSpeedRecordingOptions(nativeCameras),[nativeCameras]);
+  const highSpeedPlan=useMemo(()=>highSpeedDiagnosticPlan(highSpeedOptions,tests),[highSpeedOptions,tests]);
+  const nextHighSpeed=nextHighSpeedDiagnosticMode(highSpeedOptions,tests);
+  const highSpeedOptionsRef=useRef(highSpeedOptions);highSpeedOptionsRef.current=highSpeedOptions;
   const beginHighSpeed = async () => {
     const option = highSpeedOptions.find(x => x.key === highSpeedMode);
     if (!option || running || recording || highSpeedState !== "idle") return;
@@ -277,6 +280,9 @@ export function CameraDiagnostics() {
       if (!await safeToProbe(lease, true)) {
         if (mounted.current) setHighSpeedMessage("Проверка безопасности не разрешила запуск high-speed.");
         return;
+      }
+      if(!highSpeedOptionsRef.current.some(x=>x.key===option.key&&x.cameraId===option.cameraId&&x.size===option.size&&x.fps===option.fps)){
+        if(mounted.current)setHighSpeedMessage("Выбранный режим больше недоступен. Другая камера не запущена.");return;
       }
       await MultiCamNative.startHighSpeedRecording({ cameraId: option.cameraId, width, height, fps: option.fps });
       activeHighSpeedMode.current={...option};
@@ -298,7 +304,7 @@ export function CameraDiagnostics() {
     }
   };
   const finishHighSpeed = async () => {
-    if (highSpeedState !== "recording") return;
+    if (highSpeedState !== "recording" || !highSpeedSession.current) return;
     setHighSpeedState("stopping");
     highSpeedSession.current = false;
     try {
@@ -481,8 +487,10 @@ export function CameraDiagnostics() {
       const report = buildAnonymousCameraReport({
         checkedAt: new Date().toISOString(),
         nativeCameras, modes: loadModeEvidence(), mp4: lastMp4Inspection, firstRun, nativeHistory, stabilization: loadStabilizationEvidence(),
-        editorObservations:(await import("@/lib/native-diagnostic-editor")).readDiagnosticEditorObservations(),
-        exportObservations:(await import("@/lib/native-diagnostic-export")).readDiagnosticExportObservations(),
+        editorObservations:(await import("@/lib/diagnostic-media-observations")).readDiagnosticEditorObservations(),
+        exportObservations:(await import("@/lib/diagnostic-media-observations")).readDiagnosticExportObservations(),
+        fullMp4Proofs:(await import("@/lib/native-diagnostic-frame-decode")).readDiagnosticFrameDecodeProofs(),
+        fullWebmProofs:(await import("@/lib/diagnostic-full-decode-evidence")).readDiagnosticWebmDecodeProofs(),
       });
       const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
       const a = document.createElement("a");
@@ -509,12 +517,14 @@ export function CameraDiagnostics() {
     {isNative() && <div className="mt-3 rounded-md border border-border p-2 text-xs">
       <p className="font-semibold">Нативная Camera2 Slow-mo · реальные FPS</p>
       <p className="mt-1 text-muted-foreground">Доступны только заявленные постоянные высокоскоростные режимы. Проверка запускает настоящий MediaRecorder Camera2. Аудио и предпросмотр могут быть недоступны; результат записывается во внутреннюю папку приложения.</p>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <p className="mt-2 break-words" role="status">Подтверждённые выборки MP4 Slow-mo: {highSpeedPlan.filter(x=>x.status==="recorded").length}/{highSpeedPlan.length}. Это не проверка всех кадров.</p>
+      <div className="mt-2 flex flex-wrap gap-2 high-speed-diagnostic-actions">
         <select className="min-w-0 max-w-full rounded-md border border-border bg-secondary p-2" aria-label="Выбрать Camera2 high-speed режим" value={highSpeedMode} onChange={e => setHighSpeedMode(e.target.value)} disabled={highSpeedState !== "idle"}>
           <option value="">Выберите камеру, разрешение и FPS</option>
-          {highSpeedOptions.map(x => <option key={x.key} value={x.key}>CAM {x.cameraId} · {x.size} · {x.fps} FPS</option>)}
+          {highSpeedPlan.map(x => <option key={x.key} value={x.key}>CAM {x.cameraId} · {x.size} · {x.fps} FPS · {x.status==="recorded"?"выборки подтверждены":x.status==="retry"?"повторить":"не проверен"}</option>)}
         </select>
-        <Button size="sm" disabled={!highSpeedMode || running || recording || highSpeedState !== "idle"} onClick={() => void beginHighSpeed()}>Начать Slow-mo</Button>
+        <Button size="sm" variant="outline" disabled={!nextHighSpeed||running||recording||highSpeedState!=="idle"} onClick={()=>{if(nextHighSpeed)setHighSpeedMode(nextHighSpeed.key);}}>Выбрать следующий непроверенный режим</Button>
+        <Button size="sm" disabled={!highSpeedOptions.some(x=>x.key===highSpeedMode) || running || recording || highSpeedState !== "idle"} onClick={() => void beginHighSpeed()}>Начать Slow-mo</Button>
         <Button size="sm" variant="secondary" disabled={highSpeedState !== "recording"} onClick={() => void finishHighSpeed()}>Остановить Slow-mo</Button>
       </div>
       {highSpeedState !== "idle" && <p className="mt-1">Состояние: {highSpeedState} · CAM {highSpeedCamera || "…"}</p>}

@@ -11,6 +11,8 @@ export interface ModeEvidence {
   checkedAt: number;
   /** Diagnostic engine and WebView identity for THIS individual sample. */
   context?: string;
+  /** Exact native high-speed head/tail timing contract, not full-frame proof. */
+  highSpeedTimingVerified?: true;
 }
 const KEY = "multicam-mode-evidence-v1";
 // A verified old session is not proof after a WebView or diagnostic engine change.
@@ -37,6 +39,7 @@ export function isModeEvidence(value: unknown): value is ModeEvidence {
     typeof e.checkedAt === "number" && Number.isFinite(e.checkedAt) && e.checkedAt > 0 &&
     (e.applied === undefined || (e.applied !== null && typeof e.applied === "object" &&
       Object.values(e.applied).every(x => x === undefined || (typeof x === "number" && Number.isFinite(x) && x > 0)))) &&
+    (e.highSpeedTimingVerified === undefined || (e.highSpeedTimingVerified === true && e.api === "camera2" && e.state === "recorded" && m.fps >= 120)) &&
     (e.message === undefined || typeof e.message === "string") &&
     (e.context === undefined || (typeof e.context === "string" && e.context.length > 0 && e.context.length < 2048)) &&
     (e.file === undefined || (!!e.file &&
