@@ -44,3 +44,13 @@ describe("initial audit in the anonymous passport",()=>{
    expect(JSON.stringify(report)).not.toContain("SECRET-");
  });
 });
+
+it("exports measured seek evidence without leaking capture identifiers or claiming all-frame verification",()=>{
+ const ed={captureId:987654321,cameraId:"SECRET-CAMERA",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1,verifiedSeekFrames:2};
+ const ex={captureId:ed.captureId,cameraId:ed.cameraId,width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:2,verifiedSeekFrames:1};
+ const report=buildAnonymousCameraReport({nativeCameras:[],modes:[],mp4:null,checkedAt:"2026-11-30",editorObservations:[ed],exportObservations:[ex]});
+ expect(report.editorDiagnosticObservations[0]).toMatchObject({verifiedSeekFrames:2,fullPipelineVerified:false});
+ expect(report.exportDiagnosticObservations[0]).toMatchObject({verifiedSeekFrames:1,downloadsPublicationVerified:false,fullPipelineVerified:false});
+ expect(JSON.stringify(report)).not.toContain("SECRET-CAMERA");
+ expect(JSON.stringify(report)).not.toContain("987654321");
+});

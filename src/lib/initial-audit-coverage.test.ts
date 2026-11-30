@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -90,4 +90,19 @@ it("offers only retained, compatible editor clips for an unfinished archived exp
  expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,bytes:99999}])).toEqual([]);
  expect(archivedDiagnosticExportCandidates({...history,entries:[{...clip,cameraId:"foreign"}]},modes,[ed])).toEqual([]);
  expect(archivedDiagnosticExportCandidates(history,modes.map(m=>({...m,exportVerified:true})),[ed])).toEqual([]);
+});
+
+it("keeps extended diagnostic progress visible until both files have linked three-position evidence",()=>{
+ const history={...h,modeEntries:[{...row,diagnosticClip:true}]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
+ const basic=auditSampledCoverage(passport,history,[ed],[ex]);
+ expect(basic).toEqual({total:1,recorded:1,unconfirmed:0,editor:1,exported:1,editorThreePositions:0,chainThreePositions:0});
+ expect(sampledPlanComplete(basic)).toBe(false);
+ const extended=auditSampledCoverage(passport,history,[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]);
+ expect(extended.chainThreePositions).toBe(1);
+ expect(sampledPlanComplete(extended)).toBe(true);
+ expect(sampledPlanComplete(null)).toBe(false);
+ expect(sampledPlanComplete(auditSampledCoverage({...passport,activeCameraIds:[]},history,[],[]))).toBe(false);
+ expect(sampledPlanComplete(auditSampledCoverage(passport,{...history,entries:[{...row,cameraId:"foreign"}]},[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]))).toBe(false);
 });

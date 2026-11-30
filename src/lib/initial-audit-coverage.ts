@@ -36,6 +36,7 @@ export function auditRecordingCoverage(passport:CameraAuditCheckpoint,history:Na
 }
 
 export interface AuditMediaCoverage extends AuditRecordingCoverage {editor:number;exported:number}
+export interface AuditSampledCoverage extends AuditMediaCoverage {editorThreePositions:number;chainThreePositions:number}
 /** Correlate retained historical proof by exact capture ID and mode. */
 function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
@@ -45,7 +46,17 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  const validEditors=editors.slice(-64).filter(validObservation);
  const validExports=exports.slice(-64).filter(validExportObservation);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ const identities=new Map<number,string>(),conflicted=new Set<number>();
  for(const row of rows){
+   if(!row||typeof row["captureId"]!=="number")continue;
+   const id=row["captureId"];
+   const identity=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
+   const previous=identities.get(id);
+   if(previous!==undefined&&previous!==identity)conflicted.add(id);
+   identities.set(id,identity);
+ }
+ for(const row of rows){
+  if(typeof row?.["captureId"]==="number"&&conflicted.has(row["captureId"]))continue;
   if(!row||row["diagnosticClip"]!==true||row["state"]!=="saved"||!confirmedInitialAuditRecordingRow(row))continue;
   const k=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
   if(!planned.has(k))continue;
@@ -69,6 +80,17 @@ export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:Native
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
  const {editorModes,exportModes}=auditMediaModeSets(passport,history,editors,exports);
  return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size};
+}
+/** Expanded progress remains distinct from complete all-frame diagnosis. */
+export function auditSampledCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditSampledCoverage{
+ const {editorModes,exportModes,sampledEditorModes,sampledChainModes}=auditMediaModeSets(passport,history,editors,exports);
+ return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size,
+   editorThreePositions:sampledEditorModes.size,chainThreePositions:sampledChainModes.size};
+}
+export function sampledPlanComplete(coverage:AuditSampledCoverage|null):boolean{
+ return !!coverage&&coverage.total>0&&coverage.recorded===coverage.total&&coverage.editor===coverage.total&&
+   coverage.exported===coverage.total&&coverage.editorThreePositions===coverage.total&&coverage.chainThreePositions===coverage.total;
 }
 export interface AuditPipelineMode extends InitialAuditMode {
  editorVerified:boolean;exportVerified:boolean;
