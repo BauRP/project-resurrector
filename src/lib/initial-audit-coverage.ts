@@ -145,3 +145,22 @@ export function auditPipelineScope(modes:readonly AuditPipelineMode[],requested:
  const selected=selectAuditPipelineMode(modes,requested);
  return selected?pendingAuditPipelineModes([selected],fullPipeline,requireThreePositions):[];
 }
+
+/** Prefer two already saved files for the unfinished sampled chain. Exact
+ * capture, mode, chronology and durable MP4 evidence must match. */
+export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
+ const candidates=archivedDiagnosticExportCandidates(history,modes,editors,true,true);
+ const valid=exports.slice(-64).filter(validExportObservation);
+ const result:{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]=[];
+ for(const editor of candidates){
+  const matching=valid.filter(x=>x.captureId===editor.captureId);
+  if(matching.some(x=>x.cameraId!==editor.cameraId||x.width!==editor.width||x.height!==editor.height||x.fps!==editor.fps))continue;
+  const output=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt)
+   .sort((a,b)=>b.checkedAt-a.checkedAt)[0];
+  if(!output||matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
+  if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
+  result.push({editor,output});
+ }
+ return result;
+}

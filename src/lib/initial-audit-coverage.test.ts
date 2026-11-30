@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -152,4 +152,18 @@ it("scopes an explicit practical chain to one unfinished mode, including archive
  expect(auditPipelineScope(modes,{...rear,fps:60},true,true)).toEqual([]);
  expect(auditPipelineScope([{...rear,chainThreePositions:true},modes[1]!],rear,true,true)).toEqual([]);
  expect(auditPipelineScope(modes,undefined,true,true)).toEqual(modes);
+});
+
+it("resumes linked saved files before another capture or render, rejecting foreign and stale evidence",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[ex]);
+ const select=(exports:Parameters<typeof linkedDiagnosticRecheckCandidates>[3])=>linkedDiagnosticRecheckCandidates(history,modes,[ed],exports);
+ expect(select([ex])).toEqual([{editor:ed,output:ex}]);
+ expect(select([{...ex,checkedAt:109}])).toEqual([]);
+ expect(select([ex,{...ex,cameraId:"front"}])).toEqual([]);
+ expect(select([ex,{...ex,outputBytes:8192}])).toEqual([]);
+ expect(select([{...ex,captureId:2,outputClipId:"native-diagnostic-export-2-120"}])).toEqual([]);
+ expect(linkedDiagnosticRecheckCandidates(history,modes.map(m=>({...m,chainThreePositions:true})),[ed],[ex])).toEqual([]);
 });

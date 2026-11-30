@@ -8,7 +8,7 @@ import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSe
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
-import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
+import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
 import { checkDiagnosticSafety, nativeDiagnosticAvailability } from "@/lib/diagnostic-safety";
@@ -508,6 +508,44 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      }
      const scopedModes=recordTrial?auditPipelineScope(modes,requestedMode,fullPipeline,requireThreePositions):modes;
      if(recordTrial&&requestedMode&&!scopedModes.length){setPlanNotice("Выбранный режим уже проверен или больше недоступен. Другой режим не запущен.");return;}
+     // Before a new render or capture, complete the sampled chain from
+     // both retained files if possible. The selection is explicit and scoped.
+     if(recordTrial&&fullPipeline&&requireThreePositions){
+       const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
+       const pair=linkedDiagnosticRecheckCandidates(history,scopedModes,readDiagnosticEditorObservations(),readDiagnosticExportObservations())[0];
+       if(pair&&allowed()){
+         if(!window.confirm("Проверить три позиции уже сохранённых MP4 и WebM камеры "+pair.editor.cameraId+" ("+pair.editor.width+"×"+pair.editor.height+", "+pair.editor.fps+" FPS) без новой съёмки или рендеринга?"))return;
+         if(!allowed())return;
+         const controller=new AbortController();editorTrial.current=controller;
+         const timer=window.setTimeout(()=>controller.abort(),45000);
+         const check=async()=>{
+           if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
+           const safety=await checkDiagnosticSafety(true);
+           const current=await bridge.status();
+           if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||
+             current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
+         };
+         try{
+           await check();
+           const [{refreshArchivedDiagnosticEditor},{refreshDiagnosticExportSampling}]=await Promise.all([
+             import("@/lib/native-diagnostic-editor"),import("@/lib/native-diagnostic-export")]);
+           await check();
+           if(mounted.current)setEditorTrialNotice("Проверяем сохранённый MP4…");
+           await refreshArchivedDiagnosticEditor(pair.editor,controller.signal);
+           await check();
+           if(mounted.current)setEditorTrialNotice("Проверяем сохранённый WebM…");
+           await refreshDiagnosticExportSampling(pair.output,controller.signal);
+           if(allowed()){
+             const updated=readModes(history,selection.camera);
+             setPlanModes(updated);
+             const complete=selectAuditPipelineMode(updated,{cameraId:pair.editor.cameraId,size:pair.editor.width+"x"+pair.editor.height,fps:pair.editor.fps})?.chainThreePositions===true;
+             setPlanNotice(complete?"Три позиции обоих сохранённых файлов подтверждены. Новая съёмка и рендеринг не потребовались.":"Связанные результаты не подтверждены полностью. Новая съёмка не началась.");
+           }
+         }catch{if(mounted.current)setPlanNotice("Проверка сохранённых файлов не завершена. Новая съёмка и рендеринг не запускались.");}
+         finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+         return;
+       }
+     }
      // An interrupted editor/export stage must be completed before taking
      // another diagnostic recording and losing access to the last native MP4.
      // The user explicitly authorizes this continuation; no camera opens.

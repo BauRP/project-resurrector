@@ -101,7 +101,9 @@ export async function refreshArchivedDiagnosticEditor(
    decoded.durationSeconds<.5||decoded.durationSeconds>10)
    throw Error("Три позиции сохранённого MP4 не подтверждены");
  const row:DiagnosticEditorObservation={...prior,durationSeconds:decoded.durationSeconds,
-   verifiedSeekFrames:2,checkedAt:Date.now()};
+   verifiedSeekFrames:2};
+ // checkedAt identifies the original import; sampling the same persisted
+ // file must not invalidate an export linked to that earlier import.
  persistObservation(row);
  return row;
 }

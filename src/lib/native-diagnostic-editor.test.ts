@@ -51,6 +51,7 @@ describe("archived diagnostic editor continuation",()=>{
   expect(deps.read).toHaveBeenCalledWith(clip.id);
   expect(deps.decode).toHaveBeenCalledWith(clip.blob,expect.anything());
   expect(result.verifiedSeekFrames).toBe(2);
+  expect(result.checkedAt).toBe(prior.checkedAt);
   expect(readDiagnosticEditorObservations()).toEqual([result]);
  });
  it("does not certify foreign clips, incomplete seek results or cancellation",async()=>{

@@ -2070,3 +2070,31 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
     grid-row: 5;
   }
 }
+
+/* The diagnostic tools are a workspace, not a narrow Settings card.
+ * Only single-pane tablet windows span both columns; a measured fold
+ * remains within its existing pane. No new mounts or scroll containers. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace > main > .settings-advanced-tools,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace > main > .settings-advanced-tools {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+@media (min-width: 760px) {
+  :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-advanced-actions,
+  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-advanced-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace .settings-item,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace .settings-item,
+[data-fold-workspace="pane"] .settings-fold-workspace .settings-item {
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-item > span,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-item > span,
+[data-fold-workspace="pane"] .settings-item > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

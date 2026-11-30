@@ -123,3 +123,17 @@ it("keeps the large-screen editor side tools and full-width timeline in the same
  expect(editor.match(/ref=\{monRef\}/g)).toHaveLength(1);
  expect(editor.match(/ref=\{tlRef\}/g)).toHaveLength(1);
 });
+
+it("gives advanced diagnostics the full tablet Settings width without creating a second pane or mount",()=>{
+ const styles=readFileSync("src/styles.css","utf8");
+ const rule=styles.slice(styles.indexOf("/* The diagnostic tools are a workspace"));
+ expect(rule).toContain('data-tablet-layout="portrait"]:not([data-separating-fold="true"])');
+ expect(rule).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(rule).toContain("grid-column: 1 / -1;");
+ expect(rule).toContain("@media (min-width: 760px)");
+ expect(rule).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
+ expect(rule).toContain("flex-wrap: wrap;");
+ const settings=readFileSync("src/components/multicam/SettingsTab.tsx","utf8");
+ expect(settings.match(/<NativeRecordingPanel /g)).toHaveLength(1);
+ expect(settings.match(/<CameraDiagnostics /g)).toHaveLength(1);
+});
