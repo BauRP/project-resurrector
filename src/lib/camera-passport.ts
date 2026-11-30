@@ -81,15 +81,16 @@ export function loadModeEvidence(): ModeEvidence[] {
     const context = cameraPassportContext();
     const marker = localStorage.getItem(CONTEXT_KEY);
     return readStoredModeEvidence().map(row => {
+      const {highSpeedTimingVerified:_historicalMarker,...unconfirmed}=row;
       if ((row.state === "recorded" || row.state === "verified") &&
           !hasDecodedModeFileEvidence(row)) return {
-        ...row, state:"unknown" as const,
+        ...unconfirmed, state:"unknown" as const,
         message:"Нет подтверждения декодированного файла выбранного режима. Нужна повторная проверка. " +
           (row.message ?? ""),
       };
       if (marker === context && row.context === context) return row;
       return {
-        ...row,
+        ...unconfirmed,
         state: "unknown" as const,
         message: "Требуется повторная проверка после изменения WebView/механизма. " + (row.message ?? ""),
       };

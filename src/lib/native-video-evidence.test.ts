@@ -37,11 +37,12 @@ it("resumes exact untested high-speed modes before failed attempts and skips onl
  const front={...rear,key:"front",cameraId:"front"};
  const faster={...rear,key:"faster",fps:240};
  const good=evidence();
+ const {highSpeedTimingVerified:_marker,...legacy}=good;
  expect(good.highSpeedTimingVerified).toBe(true);
  expect(highSpeedDiagnosticPlan([rear,front,faster],[good]).map(x=>x.status)).toEqual(["recorded","pending","pending"]);
  expect(nextHighSpeedDiagnosticMode([rear,front,faster],[good])?.key).toBe("front");
- expect(highSpeedDiagnosticPlan([rear],[{...good,highSpeedTimingVerified:undefined}])[0]?.status).toBe("retry");
- expect(highSpeedDiagnosticPlan([rear],[good,{...good,checkedAt:124,state:"unknown",highSpeedTimingVerified:undefined}])[0]?.status).toBe("retry");
+ expect(highSpeedDiagnosticPlan([rear],[legacy])[0]?.status).toBe("retry");
+ expect(highSpeedDiagnosticPlan([rear],[good,{...legacy,checkedAt:124,state:"unknown"}])[0]?.status).toBe("retry");
  expect(nextHighSpeedDiagnosticMode([rear,front],[evidence({...base,tailSampleNearDeclaredEnd:false})])?.key).toBe("front");
  expect(nextHighSpeedDiagnosticMode([rear],[good])).toBeNull();
  expect(nextHighSpeedDiagnosticMode([],[good])).toBeNull();

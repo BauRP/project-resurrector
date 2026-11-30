@@ -15,6 +15,7 @@ import { auditFullDecodeCoverage,auditSampledCoverage } from "./initial-audit-co
 import { matchInitialAuditRecordings } from "./initial-audit-recording-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
 import type { CameraAuditCheckpoint } from "./first-run-camera-audit";
+import {encoderProbePlan,encoderProbeConfirmed,type EncoderProbeProof} from "./diagnostic-encoder-probe";
 import { highSpeedDiagnosticPlan } from "./native-video-evidence";
 import type {DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
@@ -32,6 +33,7 @@ export interface DiagnosticExportInput {
   exportObservations?: readonly DiagnosticExportObservation[];
   fullMp4Proofs?: readonly DiagnosticFrameDecodeProof[];
   fullWebmProofs?: readonly DiagnosticWebmDecodeProof[];
+  encoderProofs?: readonly EncoderProbeProof[];
 }
 
 export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
@@ -96,6 +98,7 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
     })),
     practicalPlanCoverage:input.firstRun&&input.nativeHistory?auditSampledCoverage(input.firstRun,input.nativeHistory,input.editorObservations??[],input.exportObservations??[]):null,
     fullDecoderCoverage:input.firstRun&&input.nativeHistory?auditFullDecodeCoverage(input.firstRun,input.nativeHistory,input.editorObservations??[],input.exportObservations??[],input.fullMp4Proofs??[],input.fullWebmProofs??[]):null,
+    encoderPracticalCoverage:encoderProbePlan(input.firstRun??null).map(m=>({mime:m.mime,width:m.width,height:m.height,fps:m.fps,syntheticFramesConfirmed:encoderProbeConfirmed(m,input.encoderProofs??[]),cameraRecordingVerified:false})),
     highSpeedPracticalModes:highSpeedDiagnosticPlan(highSpeedRecordingOptions(input.nativeCameras),input.modes).map(x=>({camera:camera2(x.cameraId),size:x.size,fps:x.fps,status:x.status,allFramesVerified:false})),
     editorDiagnosticObservations: (input.editorObservations??[]).slice(-64).map(row=>({
       camera:camera2(row.cameraId),width:safeNumber(row.width),height:safeNumber(row.height),fps:safeNumber(row.fps),

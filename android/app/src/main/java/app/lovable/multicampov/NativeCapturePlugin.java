@@ -50,6 +50,34 @@ public class NativeCapturePlugin extends Plugin {
    if(token!=null&&token.equals(frameDecodeToken.get()))frameDecodeToken.compareAndSet(token,null);
    call.resolve();
  }
+ @PluginMethod public void diagnosticEncoderProbe(PluginCall call){
+   final String token=call.getString("token"),name=call.getString("name"),mime=call.getString("mime");
+   final int width=call.getInt("width",0),height=call.getInt("height",0),fps=call.getInt("fps",0);
+   if(token==null||!token.matches("[a-f0-9]{32}")||!frameDecodeForeground||!frameDecodeRunning.compareAndSet(false,true)){
+     call.reject("Кодировщик занят или проба недоступна");return;
+   }
+   frameDecodeToken.set(token);
+   final android.content.Context context=getContext().getApplicationContext();
+   try{
+     frameDecodeWorker.execute(()->{
+       try{
+         final long[] lastSafety={-1000L};final boolean[] safe={true};
+         java.util.function.BooleanSupplier allowed=()->{
+           if(!frameDecodeForeground||!token.equals(frameDecodeToken.get())||Thread.currentThread().isInterrupted()||NativeCaptureService.hasActiveInstance())return false;
+           long now=android.os.SystemClock.elapsedRealtime();
+           if(now-lastSafety[0]>=500L){lastSafety[0]=now;safe[0]=CameraAuditResourceGuard.pauseReason(context)==null;}
+           return safe[0];
+         };
+         JSObject result=DiagnosticEncoderProbe.run(name,mime,width,height,fps,allowed);
+         if(!allowed.getAsBoolean())throw new IllegalStateException("Проба остановлена");
+         call.resolve(result);
+       }catch(Exception error){call.reject("Практическая проба кодировщика не подтверждена");}
+       finally{frameDecodeToken.compareAndSet(token,null);frameDecodeRunning.set(false);}
+     });
+   }catch(java.util.concurrent.RejectedExecutionException error){
+     frameDecodeToken.compareAndSet(token,null);frameDecodeRunning.set(false);call.reject("Activity закрыта");
+   }
+ }
  @PluginMethod public void diagnosticFrameDecode(PluginCall call){
    Long id=call.getLong("captureId");String token=call.getString("token");
    if(id==null||id<=0||token==null||!token.matches("[a-f0-9]{32}")||!frameDecodeForeground||

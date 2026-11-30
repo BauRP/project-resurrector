@@ -1,0 +1,58 @@
+import {registerPlugin} from "@capacitor/core";
+import {bounded} from "./async";
+import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
+export interface EncoderProbeMode {name:string;mime:string;width:number;height:number;fps:number}
+export interface EncoderProbeProof extends EncoderProbeMode {submitted:4;encoded:4;bytes:number;complete:true;inputEnded:true;outputEnded:true;formatMatches:true;checkedAt:number}
+const KEY="multicam-encoder-probe-v1";
+const mimes=["video/avc","video/hevc","video/x-vnd.on2.vp9","video/av01"];
+export const encoderProbeKey=(m:EncoderProbeMode)=>JSON.stringify([m.name,m.mime,m.width,m.height,m.fps]);
+function validMode(m:EncoderProbeMode):boolean{
+ return !!m&&typeof m.name==="string"&&m.name.length>0&&m.name.length<=256&&mimes.includes(m.mime)&&
+ Number.isSafeInteger(m.width)&&Number.isSafeInteger(m.height)&&m.width>=160&&m.height>=120&&m.width<=1920&&m.height<=1920&&m.width*m.height<=1920*1080&&m.width%2===0&&m.height%2===0&&[24,25,30,60].includes(m.fps);
+}
+export function encoderProbePlan(audit:CameraAuditCheckpoint|null):EncoderProbeMode[]{
+ const modes=new Map<string,EncoderProbeMode>();
+ if(!audit||audit.schema!==2)return [];
+ for(const id of [...new Set(audit.activeCameraIds??[])].slice(0,64)){
+  const camera=audit.cameras?.[id];
+  if(!camera||camera.cameraId!==id||camera.state!=="metadata-collected"||camera.codecState!=="complete"||!camera.codecCheckedAt)continue;
+  for(const check of (camera.codecChecks??[]).slice(0,24)){
+   if(check?.status!=="declared-compatible")continue;
+   for(const encoder of (check.encoders??[]).slice(0,4)){
+    if(encoder?.declaredOnly!==true)continue;
+    const mode={name:encoder.name,mime:encoder.mime,width:check.width,height:check.height,fps:check.fpsRequested};
+    if(validMode(mode))modes.set(encoderProbeKey(mode),mode);
+   }
+  }
+ }
+ return [...modes.values()].slice(0,256);
+}
+export function validEncoderProbeProof(value:unknown):value is EncoderProbeProof{
+ if(!value||typeof value!=="object")return false;
+ const p=value as EncoderProbeProof;
+ return validMode(p)&&p.complete===true&&p.inputEnded===true&&p.outputEnded===true&&p.formatMatches===true&&p.submitted===4&&p.encoded===4&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&Number.isSafeInteger(p.checkedAt)&&p.checkedAt>0;
+}
+export function readEncoderProbeProofs():EncoderProbeProof[]{
+ try{const raw=localStorage.getItem(KEY);if(!raw||raw.length>262144)return [];const rows:unknown=JSON.parse(raw);return Array.isArray(rows)?rows.slice(-256).filter(validEncoderProbeProof):[];}catch{return [];}
+}
+export function encoderProbeConfirmed(mode:EncoderProbeMode,proofs:readonly EncoderProbeProof[]):boolean{
+ return proofs.some(p=>validEncoderProbeProof(p)&&encoderProbeKey(p)===encoderProbeKey(mode));
+}
+const bridge=registerPlugin<{diagnosticEncoderProbe(options:EncoderProbeMode&{token:string}):Promise<unknown>;cancelDiagnosticFrameDecode(options:{token:string}):Promise<void>}>("NativeCapture");
+export async function runEncoderProbe(mode:EncoderProbeMode,signal:AbortSignal,
+ deps:{run:(options:EncoderProbeMode&{token:string})=>Promise<unknown>;cancel:(options:{token:string})=>Promise<void>;token:()=>string}={
+ run:options=>bridge.diagnosticEncoderProbe(options),cancel:options=>bridge.cancelDiagnosticFrameDecode(options),
+ token:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")
+ }):Promise<EncoderProbeProof>{
+ if(!validMode(mode)||signal.aborted)throw Error("Проба недоступна");
+ const token=deps.token();if(!/^[a-f0-9]{32}$/.test(token))throw Error("Некорректный ID");
+ const cancel=()=>{void deps.cancel({token}).catch(()=>undefined);};
+ signal.addEventListener("abort",cancel,{once:true});
+ try{
+  const reply=await bounded(deps.run({...mode,token}),18000,"Кодировщик не ответил");
+  const proof={...(reply&&typeof reply==="object"?reply:{}),checkedAt:Date.now()};
+  if(signal.aborted||!validEncoderProbeProof(proof)||encoderProbeKey(proof)!==encoderProbeKey(mode))throw Error("Проба не подтверждена");
+  const rows=readEncoderProbeProofs().filter(p=>encoderProbeKey(p)!==encoderProbeKey(mode));
+  localStorage.setItem(KEY,JSON.stringify([...rows,proof].slice(-256)));return proof;
+ }finally{signal.removeEventListener("abort",cancel);cancel();}
+}
