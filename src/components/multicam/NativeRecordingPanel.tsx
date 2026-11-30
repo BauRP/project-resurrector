@@ -8,6 +8,7 @@ import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSe
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
+import { currentDiagnosticFrameDecodeProof,runDiagnosticFrameDecode,readDiagnosticFrameDecodeProofs } from "@/lib/native-diagnostic-frame-decode";
 import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
@@ -85,6 +86,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const [planNotice,setPlanNotice]=useState("");
  const editorTrial=useRef<AbortController|null>(null);
  const [editorTrialNotice,setEditorTrialNotice]=useState("");
+ const [frameProofs,setFrameProofs]=useState(readDiagnosticFrameDecodeProofs);
  const [downloadChoice,setDownloadChoice]=useState("");
  const [planModes,setPlanModes]=useState<AuditPipelineMode[]|null>(null);
  const planRequest=useRef(false);
@@ -844,6 +846,29 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    }catch{if(mounted.current)setEditorTrialNotice("Три позиции WebM не подтверждены. Исходные файлы и прежние результаты не изменены.");}
    finally{window.clearTimeout(timer);editorTrial.current=null;lease.release();if(mounted.current)setBusy(false);}
  };
+ const decodeAllDiagnosticFrames=async()=>{
+   if(busy||planRequest.current||editorTrial.current||!status||!eligibleDiagnosticEditorClip(status)||!mounted.current||document.hidden)return;
+   const requested=status;
+   if(!window.confirm("Декодировать все видеосэмплы последнего короткого диагностического MP4 через Android? Новая съёмка и изменение файлов не требуются."))return;
+   const lease=diagnosticCaptureGate.acquire("mode-scan");
+   if(!lease)return;
+   const controller=new AbortController();editorTrial.current=controller;setBusy(true);
+   const timer=window.setTimeout(()=>controller.abort(),25000);
+   try{
+     setEditorTrialNotice("Android декодирует короткий MP4…");
+     const safety=await checkDiagnosticSafety(true);
+     const latest=await bridge.status();
+     if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||
+        !eligibleDiagnosticEditorClip(latest)||latest.captureId!==requested.captureId||latest.savedBytes!==requested.savedBytes)
+       throw Error("Проверка отложена");
+     const proof=await runDiagnosticFrameDecode(latest,controller.signal);
+     if(mounted.current){
+       setFrameProofs(readDiagnosticFrameDecodeProofs());
+       setEditorTrialNotice("Android декодировал "+proof.decoded+"/"+proof.submitted+" видеосэмплов до конца файла. Качество изображения, звук и WebM этим не подтверждены.");
+     }
+   }catch{if(mounted.current)setEditorTrialNotice("Декодирование всех кадров не подтверждено. Исходная запись и предыдущие результаты сохранены.");}
+   finally{window.clearTimeout(timer);editorTrial.current=null;lease.release();if(mounted.current)setBusy(false);}
+ };
  const retryGallery=async()=>{
    if(busy)return;
    setBusy(true);setError("");
@@ -984,10 +1009,12 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      <Button type="button" variant="outline" disabled={busy} onClick={()=>void retryGallery()}>
        Повторить сохранение готового MP4 в Галерею
      </Button>}
+   {eligibleDiagnosticEditorClip(status)&&<Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy} onClick={()=>void decodeAllDiagnosticFrames()}>Декодировать все кадры последнего диагностического MP4</Button>}
+   {currentDiagnosticFrameDecodeProof(status,frameProofs)&&<p role="status" className="break-words">Полный проход Android-декодера ранее подтверждён: {currentDiagnosticFrameDecodeProof(status,frameProofs)?.decoded} видеосэмплов. Не оценка качества изображения или звука.</p>}
    {eligibleDiagnosticEditorClip(status)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testEditorImport()}>Проверить запись в редакторе</Button>}
    {eligibleDiagnosticEditorClip(status)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testEditorImport(true)}>Продолжить цепочку сохранённой записи</Button>}
    {status?.captureServiceActive===false&&diagnosticExportCandidate(status.captureId)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testDiagnosticExport()}>Проверить реальный экспорт WebM</Button>}
-   {editorTrial.current&&<Button type="button" variant="outline" onClick={()=>editorTrial.current?.abort()}>Отменить проверку редактора / экспорта</Button>}
+   {editorTrial.current&&<Button type="button" variant="outline" onClick={()=>editorTrial.current?.abort()}>Отменить проверку видео / редактора / экспорта</Button>}
    {status?.captureServiceActive===false&&downloadRows.length>0&&<details className="min-w-0 rounded border border-border p-2">
      <summary className="min-h-11 cursor-pointer break-words">Downloads: {downloadRows.filter(row=>!!row.downloadsVerifiedAt).length}/{downloadRows.length} экспортов ранее подтверждены</summary>
      <label className="block break-words" htmlFor="diagnostic-download-choice">Выберите диагностический WebM</label>

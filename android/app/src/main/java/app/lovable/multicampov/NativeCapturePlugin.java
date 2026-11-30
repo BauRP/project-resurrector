@@ -29,6 +29,58 @@ import com.getcapacitor.annotation.Permission;
 })
 public class NativeCapturePlugin extends Plugin {
  private final DiagnosticDownloadWriter diagnosticDownloads = new DiagnosticDownloadWriter();
+ private final java.util.concurrent.ExecutorService frameDecodeWorker=
+     java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+       Thread t=new Thread(r,"multicam-diagnostic-frame-decode");t.setDaemon(true);return t;
+     });
+ private final java.util.concurrent.atomic.AtomicReference<String> frameDecodeToken=
+     new java.util.concurrent.atomic.AtomicReference<>();
+ private final java.util.concurrent.atomic.AtomicBoolean frameDecodeRunning=
+     new java.util.concurrent.atomic.AtomicBoolean(false);
+ private volatile boolean frameDecodeForeground=true;
+ @Override protected void handleOnPause(){
+   frameDecodeForeground=false;frameDecodeToken.set(null);super.handleOnPause();
+ }
+ @Override protected void handleOnResume(){
+   frameDecodeForeground=true;super.handleOnResume();
+ }
+ @PluginMethod public void cancelDiagnosticFrameDecode(PluginCall call){
+   String token=call.getString("token");
+   if(token!=null&&token.equals(frameDecodeToken.get()))frameDecodeToken.compareAndSet(token,null);
+   call.resolve();
+ }
+ @PluginMethod public void diagnosticFrameDecode(PluginCall call){
+   Long id=call.getLong("captureId");String token=call.getString("token");
+   if(id==null||id<=0||token==null||!token.matches("[a-f0-9]{32}")||!frameDecodeForeground||
+      !frameDecodeRunning.compareAndSet(false,true)){call.reject("Проверка кадров недоступна или уже выполняется");return;}
+   frameDecodeToken.set(token);
+   final android.content.Context context=getContext().getApplicationContext();
+   try{
+     frameDecodeWorker.execute(()->{
+       try{
+         final JSObject source=NativeCaptureService.diagnosticEditorSource(context,id);
+         final java.io.File file=new java.io.File(source.getString("path",""));
+         final long bytes=file.length();
+         final long[] lastSafety={-1000L};final boolean[] safe={true};
+         java.util.function.BooleanSupplier allowed=()->{
+           if(!frameDecodeForeground||!token.equals(frameDecodeToken.get())||Thread.currentThread().isInterrupted()||
+              NativeCaptureService.hasActiveInstance())return false;
+           long now=android.os.SystemClock.elapsedRealtime();
+           if(now-lastSafety[0]>=500L){lastSafety[0]=now;safe[0]=CameraAuditResourceGuard.pauseReason(context)==null;}
+           return safe[0];
+         };
+         JSObject result=NativeDiagnosticFrameDecoder.inspect(file,id,bytes,allowed);
+         JSObject latest=NativeCaptureService.diagnosticEditorSource(context,id);
+         if(!allowed.getAsBoolean()||!source.getString("path","").equals(latest.getString("path",""))||file.length()!=bytes)
+           throw new IllegalStateException("Источник изменился или проверка остановлена");
+         call.resolve(result);
+       }catch(Exception error){call.reject("Проверка кадров не подтверждена: "+error.getMessage());}
+       finally{frameDecodeToken.compareAndSet(token,null);frameDecodeRunning.set(false);}
+     });
+   }catch(java.util.concurrent.RejectedExecutionException error){
+     frameDecodeToken.compareAndSet(token,null);frameDecodeRunning.set(false);call.reject("Activity закрыта");
+   }
+ }
  @PluginMethod public void diagnosticDownload(PluginCall call) {
    if ("begin".equals(call.getString("action")) &&
        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q &&
@@ -310,6 +362,7 @@ public class NativeCapturePlugin extends Plugin {
  @Override protected void handleOnDestroy(){
    // Capacitor may have already detached its Activity at teardown.
    diagnosticDownloads.close();
+   frameDecodeForeground=false;frameDecodeToken.set(null);frameDecodeWorker.shutdownNow();
    cameraCommandWorker.shutdownNow();
    statusWorker.shutdownNow();
    new Handler(Looper.getMainLooper()).post(this::detachDirectView);
@@ -525,6 +578,7 @@ public class NativeCapturePlugin extends Plugin {
    }
  }
  @PluginMethod public void startPreview(PluginCall call) {
+  frameDecodeToken.set(null);
   dispatchCameraCommand(call, () -> {
   if(getPermissionState("camera")!=com.getcapacitor.PermissionState.GRANTED){
    call.reject("Разрешите камеру для предпросмотра");return;
@@ -544,6 +598,7 @@ public class NativeCapturePlugin extends Plugin {
   });
  }
  @PluginMethod public void start(PluginCall call){
+  frameDecodeToken.set(null);
   dispatchCameraCommand(call, () -> {
   boolean diagnosticClip=Boolean.TRUE.equals(call.getBoolean("diagnosticClip",false));
   boolean audio= !diagnosticClip && Boolean.TRUE.equals(call.getBoolean("audio",false));
