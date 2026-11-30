@@ -137,3 +137,11 @@ export function selectAuditPipelineMode(modes:readonly AuditPipelineMode[],reque
  const matches=modes.filter(m=>m.cameraId===requested.cameraId&&m.size===requested.size&&m.fps===requested.fps);
  return matches.length===1?matches[0]!:null;
 }
+
+/** Scope a requested practical chain to exactly one eligible mode, including
+ * the saved-file continuation branches. Completed modes are not repeated. */
+export function auditPipelineScope(modes:readonly AuditPipelineMode[],requested:Pick<InitialAuditMode,"cameraId"|"size"|"fps">|undefined,fullPipeline:boolean,requireThreePositions:boolean):AuditPipelineMode[]{
+ if(!requested)return [...modes];
+ const selected=selectAuditPipelineMode(modes,requested);
+ return selected?pendingAuditPipelineModes([selected],fullPipeline,requireThreePositions):[];
+}

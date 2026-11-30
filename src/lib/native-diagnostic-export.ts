@@ -1,4 +1,4 @@
-import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
+import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, recordDiagnosticExportSampling, sameDiagnosticExportFile, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 import {readPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
 import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback";
@@ -50,4 +50,26 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([...readDiagnosticExportObservations().filter(x=>x.captureId!==row.captureId),evidence].slice(-64)));
  progress(100);
  return evidence;
+}
+
+/** Re-open an already rendered diagnostic WebM and sample it without a new
+ * renderer, media write, capture, or public-file publication. */
+export async function refreshDiagnosticExportSampling(row:DiagnosticExportObservation,signal:AbortSignal,
+ deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
+ read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
+ }):Promise<DiagnosticExportObservation>{
+ active(signal);
+ if(!row.outputClipId||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Сохранённый экспорт изменился");
+ const clip=await deps.read(row.outputClipId);
+ active(signal);
+ if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||
+ clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
+ const decoded=await deps.decode(clip.blob,signal);
+ active(signal);
+ if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||decoded.width!==row.outputWidth||
+ decoded.height!==row.outputHeight||decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
+ decoded.durationSeconds<=0||decoded.durationSeconds>4)throw Error("Три позиции WebM не подтверждены");
+ const updated=recordDiagnosticExportSampling(row);
+ if(!updated)throw Error("Результат экспорта изменился");
+ return updated;
 }

@@ -86,6 +86,25 @@ export function diagnosticExportCandidate(captureId:number|undefined):Diagnostic
   r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)[0]??null;
 }
 
+/** Exact output identity must remain current throughout a read-only recheck. */
+export function sameDiagnosticExportFile(a:DiagnosticExportObservation,b:DiagnosticExportObservation):boolean{
+ return validExportObservation(a)&&validExportObservation(b)&&!!a.outputClipId&&a.outputClipId===b.outputClipId&&
+ a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps&&
+ a.outputWidth===b.outputWidth&&a.outputHeight===b.outputHeight&&a.outputBytes===b.outputBytes&&a.checkedAt===b.checkedAt;
+}
+/** Upgrade sampled evidence for the existing output, never its original export
+ * timestamp or historical Downloads receipt. Refuse a replaced observation. */
+export function recordDiagnosticExportSampling(row:DiagnosticExportObservation):DiagnosticExportObservation|null{
+ try{
+  const rows=readDiagnosticExportObservations();
+  const index=rows.findIndex(x=>sameDiagnosticExportFile(x,row));
+  if(index<0)return null;
+  const updated={...rows[index]!,verifiedSeekFrames:2};
+  rows[index]=updated;
+  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify(rows));
+  return updated;
+ }catch{return null;}
+}
 /** Historical readback evidence, not proof of current public file existence. */
 export function recordDiagnosticDownloadVerification(row:DiagnosticExportObservation,verifiedAt:number):boolean{
  if(!validExportObservation(row)||!row.outputClipId||!positive(verifiedAt)||verifiedAt<row.checkedAt)return false;

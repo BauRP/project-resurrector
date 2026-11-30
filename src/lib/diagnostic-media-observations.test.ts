@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {
  EDITOR_OBSERVATION_KEY,EXPORT_OBSERVATION_KEY,
- readDiagnosticEditorObservations,readDiagnosticExportObservations,diagnosticExportCandidate,
+ readDiagnosticEditorObservations,readDiagnosticExportObservations,diagnosticExportCandidate,recordDiagnosticExportSampling,
  type DiagnosticEditorObservation,type DiagnosticExportObservation,
 } from "./diagnostic-media-observations";
 const editor=(overrides:Partial<DiagnosticEditorObservation>={}):DiagnosticEditorObservation=>({
@@ -49,4 +49,13 @@ describe("diagnostic observation history integrity",()=>{
   installStorage({[EDITOR_OBSERVATION_KEY]:[null,{},editor({captureId:0}),editor({captureId:9}),editor({captureId:9,checkedAt:160})]});
   expect(readDiagnosticEditorObservations()).toEqual([editor({captureId:9,checkedAt:160})]);
  });
+});
+
+it("upgrades only the exact retained WebM and preserves its Downloads receipt",()=>{
+ const original=exported({outputClipId:"native-diagnostic-export-7-110",downloadsVerifiedAt:120});
+ installStorage({[EXPORT_OBSERVATION_KEY]:[original]});
+ expect(recordDiagnosticExportSampling({...original,outputBytes:1})).toBeNull();
+ expect(recordDiagnosticExportSampling({...original,checkedAt:111})).toBeNull();
+ expect(recordDiagnosticExportSampling(original)).toEqual({...original,verifiedSeekFrames:2});
+ expect(readDiagnosticExportObservations()).toEqual([{...original,verifiedSeekFrames:2}]);
 });

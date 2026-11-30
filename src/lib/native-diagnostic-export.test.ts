@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {beforeEach,describe,it,expect,vi} from "vitest";
-import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations,matchesImportedDiagnosticClip} from "./native-diagnostic-export";
+import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations,matchesImportedDiagnosticClip,refreshDiagnosticExportSampling} from "./native-diagnostic-export";
 import type {DiagnosticEditorObservation} from "./native-diagnostic-editor";
 import type {RecordedClip} from "./clip-persistence";
 const row:DiagnosticEditorObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
@@ -40,4 +40,18 @@ it("does not reuse an ordinary or foreign clip with a matching diagnostic file s
  expect(matchesImportedDiagnosticClip({...source,mode:"normal"},row)).toBe(false);
  expect(matchesImportedDiagnosticClip({...source,profile:"other"},row)).toBe(false);
  expect(matchesImportedDiagnosticClip({...source,cameraDeviceId:"front"},row)).toBe(false);
+});
+
+it("samples the existing WebM without rendering or saving it again",async()=>{
+ const d=deps();
+ const original=await runDiagnosticExport(row,new AbortController().signal,()=>{},d);
+ const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const}));
+ const checked=await refreshDiagnosticExportSampling(original,new AbortController().signal,{read:d.read,decode});
+ expect(checked).toEqual({...original,verifiedSeekFrames:2});
+ expect(d.render).toHaveBeenCalledTimes(1);
+ expect(d.save).toHaveBeenCalledTimes(1);
+ expect(readDiagnosticExportObservations()).toEqual([checked]);
+ await expect(refreshDiagnosticExportSampling(original,new AbortController().signal,{read:d.read,decode:async()=>({...await decode(),verifiedSeekFrames:1})})).rejects.toThrow("не подтверждены");
+ const controller=new AbortController();controller.abort();
+ await expect(refreshDiagnosticExportSampling(original,controller.signal,{read:d.read,decode})).rejects.toThrow("отменён");
 });
