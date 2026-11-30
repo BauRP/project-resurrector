@@ -107,3 +107,19 @@ describe("tablet and fold touch accessibility",()=>{
   expect(styles).toContain('overflow-wrap: anywhere;');
  });
 });
+
+it("keeps the large-screen editor side tools and full-width timeline in the same mounted workspace",()=>{
+ const styles=readFileSync("src/styles.css","utf8");
+ const editor=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
+ const layout=styles.slice(styles.indexOf("/* Large, single-pane landscape workspace:"));
+ expect(layout).toContain("@media (min-width: 1100px)");
+ expect(layout).toContain(':root[data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(layout).toContain("grid-template-columns: minmax(0, 1fr) minmax(320px, 36%)");
+ expect(layout).toContain("grid-column: 2; grid-row: 1 / 4;");
+ expect(layout).toContain("grid-column: 1 / -1;");
+ expect(layout).toContain("grid-row: 4;");
+ for(const cls of ["editor-adaptive-workspace","editor-monitor-block","editor-transport","editor-zoom-controls","editor-timeline-block","editor-timeline-tools","editor-side-tools"])
+  expect(editor).toContain(cls);
+ expect(editor.match(/ref=\{monRef\}/g)).toHaveLength(1);
+ expect(editor.match(/ref=\{tlRef\}/g)).toHaveLength(1);
+});

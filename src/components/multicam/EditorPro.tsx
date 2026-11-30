@@ -1159,8 +1159,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [items, zoom, hidden, muted, selected, selTr, thumbs, mediaById, validTr, vTracks, aTracks, scrollX, tlW, addTrack, attachMedia, attaching]);
 
-  return <section className="mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
-    <div ref={monRef} className={`${pinMon ? "sticky z-20 -mx-4 bg-background px-4 pb-2 pt-1" : "relative"}`} style={pinMon ? { top: headerH } : undefined}>
+  return <section className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
+    <div ref={monRef} className={`editor-monitor-block ${pinMon ? "sticky z-20 -mx-4 bg-background px-4 pb-2 pt-1" : "relative"}`} style={pinMon ? { top: headerH } : undefined}>
     <div className="studio-monitor relative w-full overflow-hidden rounded-lg bg-letterbox" style={{ aspectRatio: "16 / 9" }} onClick={() => { setEditing(null); setAspOpen(false); }}>
     <div ref={previewRef} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden bg-viewfinder" style={canvasBox}>
       {visibleVideos.filter(i => needsEditorColorFilter(i.color)).map(i=><svg key={i.id} className="absolute size-0" aria-hidden><defs><ColorFilterDef id={`cc-${i.id}`} c={colorOf(i)} /></defs></svg>)}
@@ -1198,7 +1198,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     </div>
     </div>
 
-    <div className="flex items-center justify-between gap-1">
+    <div className="editor-transport flex items-center justify-between gap-1">
       {cropDraft ? <Button size="icon" title="Применить обрезку" aria-label="Применить обрезку" onClick={applyCrop}><Check /></Button>
         : <Button size="icon" variant={selItem?.crop ? "default" : "secondary"} title="Обрезка" aria-label="Обрезка" disabled={selItem?.kind !== "video"} onClick={startCrop}><Crop /></Button>}
       {cropDraft ? <Button size="icon" variant="secondary" title="Отменить обрезку" aria-label="Отменить обрезку" onClick={cancelCrop}><X /></Button>
@@ -1207,14 +1207,14 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <Button size="icon" className="timeline-play" aria-label={playing ? "Пауза" : "Играть"} onClick={() => { if (!playing && (t >= total || t < first)) setT(first); setPlaying(!playing); }}>{playing ? <Pause /> : <Play />}</Button>
       <Button size="icon" variant="secondary" aria-label="Кадр вперёд" onClick={() => setT((v) => Math.min(total, v + FRAME))}><SkipForward /></Button>
     </div>
-    <div className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+    <div className="editor-zoom-controls flex w-full min-w-0 items-center gap-2 overflow-hidden">
       <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Уменьшить масштаб" onClick={() => { setPreferredZoom(z => Math.max(minZoom,resolveTimelineZoom(z,minZoom) / 1.5)); }}><Minus /></Button>
       <Slider aria-label="Масштаб таймлайна" className="zoom-slider min-w-0 flex-1" value={[zoomPos]} min={0} max={100} step={1} onValueChange={([v = zoomPos]) => { setPreferredZoom(minZoom * Math.pow(600 / minZoom, v / 100)); }} />
       <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Увеличить масштаб" onClick={() => { setPreferredZoom(z => Math.min(600,resolveTimelineZoom(z,minZoom) * 1.5)); }}><Plus /></Button>
     </div>
 
 
-    <div className={pinTl ? "sticky z-10 -mx-4 bg-background px-4 pb-1" : "relative"} style={pinTl ? { top: headerH + (pinMon ? monH : 0) } : undefined}>
+    <div className={`editor-timeline-block ${pinTl ? "sticky z-10 -mx-4 bg-background px-4 pb-1" : "relative"}`} style={pinTl ? { top: headerH + (pinMon ? monH : 0) } : undefined}>
     <div ref={tlRef} onScroll={(e) => {
       const left = e.currentTarget.scrollLeft;
       setScrollX(left);
@@ -1240,7 +1240,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     </div>
     </div>
 
-    <div className="grid grid-cols-5 place-items-center gap-1 px-1 pb-1" role="toolbar" aria-label="Инструменты таймлайна">
+    <div className="editor-timeline-tools grid grid-cols-5 place-items-center gap-1 px-1 pb-1" role="toolbar" aria-label="Инструменты таймлайна">
       <Button size="icon" variant={addOpen ? "default" : "outline"} title="Добавить" aria-label="Добавить" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}><Plus /></Button>
       <Button size="icon" variant="outline" title="Разрезать" aria-label="Разрезать" onClick={split}><Scissors /></Button>
       <Button size="icon" variant="outline" title="Удалить" aria-label="Удалить" disabled={!selItem && !selTr} onClick={deleteSelection}><Trash2 /></Button>
@@ -1278,7 +1278,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         <div className="flex-1"><Slider value={[editOverlay.size]} min={10} max={48} onValueChange={([size = 18]) => patchOverlay({ size })} /></div></div>
       <Button size="sm" variant="outline" className="w-full" onClick={() => { setOverlays((o) => o.filter((x) => x.id !== editOverlay.id)); setEditing(null); }}><Trash2 />Удалить</Button>
     </motion.div>}</AnimatePresence>
-    <div className="-mx-1 rounded-lg bg-card p-1.5">
+    <div className="editor-side-tools -mx-1 rounded-lg bg-card p-1.5">
       <div className="grid grid-cols-3 gap-1" role="tablist">{([["transitions", "Переходы"], ["color", "Цвет"], ["audio", "Звук"]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={panel === id} onClick={() => setPanel((p) => p === id ? null : id)} className={`editor-tab ${panel === id ? "active" : ""}`}>{label}</button>)}</div>
       {/* Avoid overlapping decoder-heavy Audio and Transition panels inside Android
        WebView: retain the exact controls, but do not animate/remount the whole

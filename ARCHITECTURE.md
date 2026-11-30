@@ -788,3 +788,6 @@ Practical diagnosis counts historical Downloads publication per exact planned ca
 
 ### 2026-11-30: package 41 — serialized camera discovery
 Native recording panel uses one shared discovery queue for initial enumeration, explicit refresh and availability/visibility events. In-flight results invalidated by newer requests cannot replace the current profile list; bursts coalesce into one trailing read. Capture status remains authoritative and new preview/record dispatch is guarded while discovery is pending. Explicit refresh is available even with an existing list. No extra availability observer. One executable queue test. CI #1918 confirmed packages 39–40, 1235 tests, required web checks and APK/AAB passed; unsigned artifacts. New CI pending.
+
+### 2026-11-30: package 42 — large landscape editor workspace
+For single-pane landscape tablet windows at least 1100 CSS px wide, the existing editor uses a two-column workspace: monitor, transport and zoom on the left, transition/color/audio tools on the right, full-width timeline and toolbar below. CSS only, same mounted controls and refs; compact windows and separating folds retain the previous arrangement. Side tools have bounded vertical scrolling. Added source contract test; pixel layout and sticky behavior not verified on a real browser/device. CI #1919 completed/success; package 42 pending.
