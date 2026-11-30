@@ -97,7 +97,7 @@ it("keeps extended diagnostic progress visible until both files have linked thre
  const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
  const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
  const basic=auditSampledCoverage(passport,history,[ed],[ex]);
- expect(basic).toEqual({total:1,recorded:1,unconfirmed:0,editor:1,exported:1,editorThreePositions:0,chainThreePositions:0});
+ expect(basic).toEqual({total:1,recorded:1,unconfirmed:0,editor:1,exported:1,editorThreePositions:0,chainThreePositions:0,downloadsPublished:0});
  expect(sampledPlanComplete(basic)).toBe(false);
  const extended=auditSampledCoverage(passport,history,[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]);
  expect(extended.chainThreePositions).toBe(1);
@@ -105,4 +105,19 @@ it("keeps extended diagnostic progress visible until both files have linked thre
  expect(sampledPlanComplete(null)).toBe(false);
  expect(sampledPlanComplete(auditSampledCoverage({...passport,activeCameraIds:[]},history,[],[]))).toBe(false);
  expect(sampledPlanComplete(auditSampledCoverage(passport,{...history,entries:[{...row,cameraId:"foreign"}]},[{...ed,verifiedSeekFrames:2}],[{...ex,verifiedSeekFrames:2}]))).toBe(false);
+});
+
+it("credits Downloads only for a historically verified linked export of the exact planned mode",()=>{
+ const history={...h,modeEntries:[{...row,diagnosticClip:true}]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120",downloadsVerifiedAt:130};
+ const count=(exports:Parameters<typeof auditSampledCoverage>[3])=>auditSampledCoverage(passport,history,[ed],exports).downloadsPublished;
+ expect(count([ex])).toBe(1);
+ expect(count([ex,ex])).toBe(1);
+ expect(count([{...ex,cameraId:"front"}])).toBe(0);
+ expect(count([{...ex,checkedAt:109}])).toBe(0);
+ expect(count([{...ex,downloadsVerifiedAt:119}])).toBe(0);
+ expect(count([{...ex,outputClipId:"native-diagnostic-export-2-120"}])).toBe(0);
+ expect(auditSampledCoverage(passport,history,[],[ex]).downloadsPublished).toBe(0);
+ expect(auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[ex])[0]).toMatchObject({downloadsPublished:true,chainThreePositions:false});
 });

@@ -67,7 +67,11 @@ describe("Camera2 preview during Android fold transitions",()=>{
  it("video survives denied microphone permission with an explicit silent capture choice",()=>{
   expect(panel).toContain('if(result["camera"]!=="granted")');
   expect(panel).toContain('if(audio&&!recordAudio)');
-  expect(panel).toContain('setAudio(false)');
+  expect(panel).toContain('if(!window.confirm("Микрофон недоступен. Записать настоящее видео без звука?"))return;');
+  expect(panel).toContain('const recordAudio=audio && result["microphone"]==="granted";');
+  const denied=panel.slice(panel.indexOf('if(audio&&!recordAudio)'),panel.indexOf('if(!window.confirm("Запустить отдельную нативную запись'));
+  expect(denied).not.toContain("setAudio(");
+  expect(denied).not.toContain("rememberNativeAudioPreference(");
   expect(panel).toContain('audio:recordAudio');
   expect(panel).not.toContain('if(result["camera"]!=="granted"||(audio&&');
  });

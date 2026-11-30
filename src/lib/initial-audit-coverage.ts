@@ -36,13 +36,13 @@ export function auditRecordingCoverage(passport:CameraAuditCheckpoint,history:Na
 }
 
 export interface AuditMediaCoverage extends AuditRecordingCoverage {editor:number;exported:number}
-export interface AuditSampledCoverage extends AuditMediaCoverage {editorThreePositions:number;chainThreePositions:number}
+export interface AuditSampledCoverage extends AuditMediaCoverage {editorThreePositions:number;chainThreePositions:number;downloadsPublished:number}
 /** Correlate retained historical proof by exact capture ID and mode. */
 function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
  const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
- const sampledEditorModes=new Set<string>(),sampledChainModes=new Set<string>();
+ const sampledEditorModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>();
  const validEditors=editors.slice(-64).filter(validObservation);
  const validExports=exports.slice(-64).filter(validExportObservation);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
@@ -71,10 +71,11 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
   for(const editor of matchingEditors){
    const linked=validExports.filter(x=>same(x)&&x.checkedAt>=editor.checkedAt);
    if(linked.length)exportModes.add(k);
+   if(linked.some(x=>typeof x.downloadsVerifiedAt==="number"))downloadModes.add(k);
    if(editor.verifiedSeekFrames===2&&linked.some(x=>x.verifiedSeekFrames===2))sampledChainModes.add(k);
   }
  }
- return {editorModes,exportModes,sampledEditorModes,sampledChainModes};
+ return {editorModes,exportModes,sampledEditorModes,sampledChainModes,downloadModes};
 }
 export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
@@ -84,9 +85,9 @@ export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:Native
 /** Expanded progress remains distinct from complete all-frame diagnosis. */
 export function auditSampledCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditSampledCoverage{
- const {editorModes,exportModes,sampledEditorModes,sampledChainModes}=auditMediaModeSets(passport,history,editors,exports);
+ const {editorModes,exportModes,sampledEditorModes,sampledChainModes,downloadModes}=auditMediaModeSets(passport,history,editors,exports);
  return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size,
-   editorThreePositions:sampledEditorModes.size,chainThreePositions:sampledChainModes.size};
+   editorThreePositions:sampledEditorModes.size,chainThreePositions:sampledChainModes.size,downloadsPublished:downloadModes.size};
 }
 export function sampledPlanComplete(coverage:AuditSampledCoverage|null):boolean{
  return !!coverage&&coverage.total>0&&coverage.recorded===coverage.total&&coverage.editor===coverage.total&&
@@ -95,6 +96,8 @@ export function sampledPlanComplete(coverage:AuditSampledCoverage|null):boolean{
 export interface AuditPipelineMode extends InitialAuditMode {
  editorVerified:boolean;exportVerified:boolean;
  editorThreePositions:boolean;chainThreePositions:boolean;
+ /** Historical publication of a linked export, not proof of current file existence. */
+ downloadsPublished?:boolean;
 }
 /** Recorded mode is not necessarily a completed media chain. */
 export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined,history:NativeAuditHistory,
@@ -106,7 +109,8 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
   return {...mode,editorVerified:mode.recorded&&sets?.editorModes.has(k)===true,
     exportVerified:mode.recorded&&sets?.exportModes.has(k)===true,
     editorThreePositions:mode.recorded&&sets?.sampledEditorModes.has(k)===true,
-    chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true};
+    chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true,
+    downloadsPublished:mode.recorded&&sets?.downloadModes.has(k)===true};
  });
 }
 export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean,requireThreePositions=false):AuditPipelineMode[]{

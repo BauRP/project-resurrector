@@ -134,7 +134,7 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
   },[complete]);
   if (!isNative()) return null;
   if(complete&&!showCompleted){
-    if(sampledPlanComplete(coverage))return null;
+    if(sampledPlanComplete(coverage)&&coverage&&coverage.downloadsPublished===coverage.total)return null;
     const percent=coverage&&coverage.total>0?Math.floor(coverage.recorded*100/coverage.total):0;
     return <section className="camera-audit-banner mx-2 my-2 shrink-0 rounded-xl border border-border bg-card/95 p-3" aria-label="Практическая диагностика камер">
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
@@ -146,6 +146,7 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
       <p className="mt-1 text-[11px] text-muted-foreground">{coverage&&coverage.total>0?"Подтверждённые пробы используются повторно, если файл доступен. Неудачных или неподтверждённых попыток по режимам: "+coverage.unconfirmed+". Это не вся диагностика.":"Характеристики сохранены. Практические результаты пока недоступны или нет подходящих AVC-кандидатов."}</p>
       {coverage&&coverage.total>0&&<p className="mt-1 break-words text-[11px] text-muted-foreground">Медиатека: {coverage.editor}/{coverage.total} · короткий экспорт: {coverage.exported}/{coverage.total}. По сохранённым совпадающим записям, не полная проверка всех кадров.</p>}
       {coverage&&coverage.total>0&&<p className="mt-1 break-words text-[11px] text-muted-foreground">Три позиции MP4: {coverage.editorThreePositions}/{coverage.total} · связанная проверка MP4 и WebM: {coverage.chainThreePositions}/{coverage.total}. Осталось цепочек: {coverage.total-coverage.chainThreePositions}.</p>}
+      {coverage&&coverage.total>0&&<p className="mt-1 break-words text-[11px] text-muted-foreground">Downloads: {coverage.downloadsPublished}/{coverage.total} режимов ранее опубликованы и прочитаны обратно. Публикация только по вашему согласию; файл мог быть удалён.</p>}
       {onOpenDiagnostics&&<button type="button" className="mt-1 min-h-11 max-w-full whitespace-normal rounded-md border border-border px-3 text-xs" onClick={onOpenDiagnostics}>Открыть практическую диагностику</button>}
     </section>;
   }
