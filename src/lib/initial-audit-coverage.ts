@@ -130,3 +130,10 @@ export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,mo
  }
  return result.sort((a,b)=>b.checkedAt-a.checkedAt).filter((row,i,all)=>all.findIndex(x=>x.captureId===row.captureId)===i);
 }
+
+/** A requested diagnostic mode must still exist exactly once in the current plan.
+ * No silent fallback to the next camera or an adjacent FPS. */
+export function selectAuditPipelineMode(modes:readonly AuditPipelineMode[],requested:Pick<InitialAuditMode,"cameraId"|"size"|"fps">):AuditPipelineMode|null{
+ const matches=modes.filter(m=>m.cameraId===requested.cameraId&&m.size===requested.size&&m.fps===requested.fps);
+ return matches.length===1?matches[0]!:null;
+}

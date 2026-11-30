@@ -1,7 +1,7 @@
 import type {NativeCaptureStatus} from "./native-capture";
 import type {NativeAuditHistory} from "./native-audit-report";
 import type {InitialAuditMode} from "./initial-audit-recording-evidence";
-import {confirmedInitialAuditRecordingRow} from "./initial-audit-recording-evidence";
+import {confirmedInitialAuditRecordingRow,conflictingAuditCaptureIds} from "./initial-audit-recording-evidence";
 
 export function validDiagnosticMode(mode:InitialAuditMode):boolean{
  if(!/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(mode.size))return false;
@@ -22,7 +22,9 @@ export function diagnosticClipDisposition(status:NativeCaptureStatus,previousId:
 }
 export function durableDiagnosticClip(history:NativeAuditHistory,id:number,mode:InitialAuditMode):boolean{
  if(!Array.isArray(history.entries))return false;
- const row=history.entries.find(r=>r&&r["captureId"]===id&&r["diagnosticClip"]===true&&
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ if(conflictingAuditCaptureIds(rows).has(id))return false;
+ const row=rows.find(r=>r&&r["captureId"]===id&&r["diagnosticClip"]===true&&r["state"]==="saved"&&
  r["cameraId"]===mode.cameraId&&r["width"]+"x"+r["height"]===mode.size&&r["fps"]===mode.fps&&
  r["evidenceVersion"]===2&&r["audioRequested"]===false);
  return !!row&&confirmedInitialAuditRecordingRow(row);

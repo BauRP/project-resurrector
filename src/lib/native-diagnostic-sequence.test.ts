@@ -37,6 +37,9 @@ it("rejects malformed mode identifiers and unverified saved timing",()=>{
  const saved={evidenceVersion:2,captureId:11,diagnosticClip:true,savedAt:100,state:"saved",cameraId:"rear",width:1280,height:720,fps:30,savedBytes:4096,audioRequested:false,mp4TracksInspected:true,mp4HasVideoTrack:true,mp4FirstFrameDecodable:true,mp4VideoWidth:1280,mp4VideoHeight:720,mp4VideoSamples:30,mp4TailNearEnd:true,mp4VideoTimestampRollbacks:0,mp4VideoTimestampDuplicates:0,mp4SampledFps:30,mp4TailSampledFps:30};
  const history=(row:Record<string,unknown>)=>({entries:[row],maxEntries:24,omittedEarlier:0});
  expect(durableDiagnosticClip(history(saved),11,mode)).toBe(true);
+ expect(durableDiagnosticClip({...history(saved),modeEntries:[{...saved,savedBytes:8192}]},11,mode)).toBe(false);
+ expect(durableDiagnosticClip({...history(saved),modeEntries:[{...saved,cameraId:"front"}]},11,mode)).toBe(false);
+ expect(durableDiagnosticClip({...history(saved),entries:[],modeEntries:[saved]},11,mode)).toBe(true);
  expect(durableDiagnosticClip(history({...saved,mp4TailSampledFps:undefined}),11,mode)).toBe(false);
 });
 it("does not certify a journal reply received beyond the diagnostic deadline",async()=>{

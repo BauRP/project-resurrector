@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -134,4 +134,13 @@ it("does not credit or resume an ambiguous finalized capture identity across arc
   expect(auditMediaCoverage(passport,history,[ed],[ex])).toMatchObject({recorded:0,editor:0,exported:0});
   expect(archivedDiagnosticExportCandidates(history,modes,[ed])).toEqual([]);
  }
+});
+
+it("selects an exact saved diagnostic mode without substituting a missing or ambiguous camera",()=>{
+ const modes=auditPipelineModes(passport,h,[{cameraId:"rear",size:"1280x720",fps:30,recorded:false}],[],[]);
+ const requested={cameraId:"rear",size:"1280x720",fps:30};
+ expect(selectAuditPipelineMode(modes,requested)).toEqual(modes[0]);
+ expect(selectAuditPipelineMode(modes,{...requested,fps:60})).toBeNull();
+ expect(selectAuditPipelineMode(modes,{...requested,cameraId:"front"})).toBeNull();
+ expect(selectAuditPipelineMode([...modes,...modes],requested)).toBeNull();
 });

@@ -11,7 +11,7 @@ const row={evidenceVersion:2,captureId:1,savedAt:100,state:"saved",cameraId:"rea
 const match=(entries:Array<Record<string,unknown>>)=>matchInitialAuditRecordings(passport,{entries,maxEntries:24,omittedEarlier:0});
 describe("reuse ordinary native recording evidence without another capture",()=>{
  it("matches only the exact camera and mode and does not certify the encoder or entire pipeline",()=>{
-  expect(match([row,{...row,cameraId:"front"},{...row,fps:60}])).toEqual([{cameraId:"rear",width:1920,height:1080,fps:30,state:"recorded",bytes:100000,source:"native-finalized-recording",exactEncoderVerified:false,fullPipelineVerified:false}]);
+  expect(match([row,{...row,captureId:2,cameraId:"front"},{...row,captureId:3,fps:60}])).toEqual([{cameraId:"rear",width:1920,height:1080,fps:30,state:"recorded",bytes:100000,source:"native-finalized-recording",exactEncoderVerified:false,fullPipelineVerified:false}]);
  });
  it("retains genuine evidence after a failed attempt, and treats older or corrupt history as unconfirmed",()=>{
   expect(match([row,{...row,captureId:2,state:"saved_interrupted"}])[0]?.state).toBe("recorded");
@@ -63,4 +63,10 @@ it("prioritizes untried lenses and modes after a failed capture without claiming
 it("does not skip modes based on unavailable FPS or missing end-of-file evidence",()=>{
  for(const invalid of [{mp4SampledFps:-1},{mp4TailSampledFps:-1},{mp4TailNearEnd:false},{mp4SampledFps:0}])
   expect(match([{...row,...invalid}])[0]?.state).toBe("interrupted-or-unconfirmed");
+});
+
+it("rejects conflicting mode IDs rather than crediting the first matching row",()=>{
+ expect(match([row,{...row,cameraId:"front"}])).toEqual([]);
+ expect(match([row,{...row,fps:60}])).toEqual([]);
+ expect(match([row,row])).toHaveLength(1);
 });
