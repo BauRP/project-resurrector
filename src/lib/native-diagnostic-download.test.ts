@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {it,expect,vi} from "vitest";
-import {publishDiagnosticDownload,latestDownloadableDiagnosticExport} from "./native-diagnostic-download";
+import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload} from "./native-diagnostic-download";
 import {EXPORT_OBSERVATION_KEY,readDiagnosticExportObservations,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import type {RecordedClip} from "./clip-persistence";
 const token="a".repeat(32),id="native-diagnostic-export-7-100";
@@ -15,7 +15,8 @@ it("requires native byte readback and transfers only the linked diagnostic expor
  expect(readDiagnosticExportObservations()[0]?.downloadsVerifiedAt).toBeGreaterThanOrEqual(row.checkedAt);
  localStorage.clear();
  expect(send.mock.calls.map(c=>c[0].action)).toEqual(["begin","append","finish"]);
- expect(latestDownloadableDiagnosticExport([{...row,outputClipId:undefined},row])).toEqual(row);
+ const {outputClipId: _oldId,...legacy}=row;
+ expect(latestDownloadableDiagnosticExport([legacy,row])).toEqual(row);
 });
 it("rejects wrong files and incomplete native confirmation",async()=>{
  const send=vi.fn(async(c:{action:string})=>c.action==="begin"?{accepted:true}:{written:1});
@@ -33,4 +34,15 @@ it("does not attach a late Downloads acknowledgement to a different saved export
   expect(readDiagnosticExportObservations()).toEqual([replacement]);
   expect(recordDiagnosticDownloadVerification(replacement,101)).toBe(false);
  }finally{localStorage.clear();}
+});
+
+it("offers every linked export and prioritizes unpublished clips without substituting an explicitly selected ID",()=>{
+ const older={...row,captureId:6,outputClipId:"native-diagnostic-export-6-99",checkedAt:99};
+ const published={...row,downloadsVerifiedAt:102};
+ const {outputClipId: _oldId,...legacy}=older;
+ expect(downloadableDiagnosticExports([published,legacy,older])).toEqual([older,published]);
+ expect(latestDownloadableDiagnosticExport([published,older])).toEqual(older);
+ expect(selectedDiagnosticDownload([published,older],id)).toEqual(published);
+ expect(selectedDiagnosticDownload([older],id)).toBeNull();
+ expect(selectedDiagnosticDownload([row,row],id)).toBeNull();
 });

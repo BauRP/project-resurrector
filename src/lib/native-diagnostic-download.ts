@@ -16,7 +16,18 @@ function readChunk(blob:Blob):Promise<ArrayBuffer>{
  });
 }
 export function latestDownloadableDiagnosticExport(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation|null{
- return [...rows].reverse().find(row=>validExportObservation(row)&&!!row.outputClipId)??null;
+ return downloadableDiagnosticExports(rows)[0]??null;
+}
+/** Prefer unfinished publications, then the most recent confirmed export.
+ * An explicit selection never silently falls back to another capture. */
+export function downloadableDiagnosticExports(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation[]{
+ return rows.filter(row=>validExportObservation(row)&&!!row.outputClipId)
+  .sort((a,b)=>Number(!!a.downloadsVerifiedAt)-Number(!!b.downloadsVerifiedAt)||b.checkedAt-a.checkedAt);
+}
+export function selectedDiagnosticDownload(rows:readonly DiagnosticExportObservation[],id:string):DiagnosticExportObservation|null{
+ if(!id)return null;
+ const matches=downloadableDiagnosticExports(rows).filter(row=>row.outputClipId===id);
+ return matches.length===1?matches[0]!:null;
 }
 export async function publishDiagnosticDownload(row:DiagnosticExportObservation,signal:AbortSignal,
  deps:{read:(id:string)=>Promise<RecordedClip>;send:(command:Command)=>Promise<Reply>;token:()=>string}={

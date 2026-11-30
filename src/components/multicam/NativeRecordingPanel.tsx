@@ -83,6 +83,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const [planNotice,setPlanNotice]=useState("");
  const editorTrial=useRef<AbortController|null>(null);
  const [editorTrialNotice,setEditorTrialNotice]=useState("");
+ const [downloadChoice,setDownloadChoice]=useState("");
  const [planModes,setPlanModes]=useState<AuditPipelineMode[]|null>(null);
  const planRequest=useRef(false);
  const planStop=useRef(false);
@@ -743,12 +744,14 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      if(mounted.current)setBusy(false);
    }
  };
- const publishDiagnosticWebm=async()=>{
+ const publishDiagnosticWebm=async(requestedId:string)=>{
    if(busy||planRequest.current||editorTrial.current||status?.captureServiceActive!==false)return;
    const rows=readDiagnosticExportObservations();
-   const {latestDownloadableDiagnosticExport,publishDiagnosticDownload}=await import("@/lib/native-diagnostic-download");
-   const row=latestDownloadableDiagnosticExport(rows);
-   if(!mounted.current||document.hidden||!row||!window.confirm("Сохранить подтверждённый диагностический WebM в общую папку Downloads? Файл будет доступен другим приложениям. Исходники не изменятся."))return;
+   const {selectedDiagnosticDownload,publishDiagnosticDownload}=await import("@/lib/native-diagnostic-download");
+   const row=selectedDiagnosticDownload(rows,requestedId);
+   if(!mounted.current||document.hidden)return;
+   if(!row){setEditorTrialNotice("Выбранный экспорт больше недоступен. Выберите другой файл.");return;}
+   if(!window.confirm("Сохранить WebM камеры "+row.cameraId+" ("+row.width+"×"+row.height+", "+row.fps+" FPS) в Downloads? Файл будет доступен другим приложениям. Исходники не изменятся."))return;
    const lease=diagnosticCaptureGate.acquire("mode-scan");
    if(!lease)return;
    const controller=new AbortController();editorTrial.current=controller;setBusy(true);
@@ -758,7 +761,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const safety=await checkDiagnosticSafety(true);
      const latest=await bridge.status();
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||latest.captureServiceActive!==false)throw Error("Сохранение отложено");
-     const result=await publishDiagnosticDownload(row,controller.signal);
+     const fresh=selectedDiagnosticDownload(readDiagnosticExportObservations(),requestedId);
+     if(!fresh||fresh.checkedAt!==row.checkedAt||fresh.outputBytes!==row.outputBytes)throw Error("Выбранный экспорт изменился");
+     const result=await publishDiagnosticDownload(fresh,controller.signal);
      if(mounted.current)setEditorTrialNotice("Downloads/MULTI-CAM POV: "+result.filename+". Android подтвердил размер и совпадение байтов."+(result.journalSaved?" Результат сохранён в диагностике.":" История диагностики не обновлена."));
      window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
    }catch(e){if(mounted.current)setEditorTrialNotice("Публикация не подтверждена. Клип в медиатеке сохранён. "+(e instanceof Error?e.message:"Проверьте Downloads перед повтором."));}
@@ -792,6 +797,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const directSurfaceVisible=directEnabled&&status?.state==="previewing"&&
    status.directPreviewActive===true;
  if(!isNative())return null;
+ const downloadRows=readDiagnosticExportObservations().filter(row=>!!row.outputClipId).sort((a,b)=>Number(!!a.downloadsVerifiedAt)-Number(!!b.downloadsVerifiedAt)||b.checkedAt-a.checkedAt);
+ const selectedDownload=downloadRows.find(row=>row.outputClipId===downloadChoice);
  return <section className="native-recording-panel mt-4 min-w-0 space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
    <h3 className="font-semibold">Отдельная нативная запись Camera2</h3>
    <p role="status">H.264-кодировщик: {encoderSupport==="declared"
@@ -903,7 +910,16 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {eligibleDiagnosticEditorClip(status)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testEditorImport(true)}>Продолжить цепочку сохранённой записи</Button>}
    {status?.captureServiceActive===false&&diagnosticExportCandidate(status.captureId)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testDiagnosticExport()}>Проверить реальный экспорт WebM</Button>}
    {editorTrial.current&&<Button type="button" variant="outline" onClick={()=>editorTrial.current?.abort()}>Отменить проверку редактора / экспорта</Button>}
-   {status?.captureServiceActive===false&&readDiagnosticExportObservations().some(row=>!!row.outputClipId)&&<Button type="button" variant="outline" disabled={busy||planBusy||active} onClick={()=>void publishDiagnosticWebm()}>Сохранить проверенный WebM в Downloads (Android 10+)</Button>}
+   {status?.captureServiceActive===false&&downloadRows.length>0&&<details className="min-w-0 rounded border border-border p-2">
+     <summary className="min-h-11 cursor-pointer break-words">Downloads: {downloadRows.filter(row=>!!row.downloadsVerifiedAt).length}/{downloadRows.length} экспортов ранее подтверждены</summary>
+     <label className="block break-words" htmlFor="diagnostic-download-choice">Выберите диагностический WebM (Android 10+)</label>
+     <select id="diagnostic-download-choice" className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-border bg-background" value={selectedDownload?.outputClipId??""} disabled={busy||planBusy||active} onChange={e=>setDownloadChoice(e.target.value)}>
+       <option value="">Выберите файл</option>
+       {downloadRows.map(row=><option key={row.outputClipId} value={row.outputClipId}>CAM {row.cameraId} · {row.width}×{row.height} · {row.fps} FPS · {row.downloadsVerifiedAt?"ранее сохранён":"не подтверждён"}</option>)}
+     </select>
+     <Button type="button" variant="outline" className="mt-2 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!selectedDownload} onClick={()=>void publishDiagnosticWebm(selectedDownload?.outputClipId??"")}>Сохранить выбранный WebM в Downloads</Button>
+     <p className="mt-1 break-words text-muted-foreground">Подтверждение относится к прошлой публикации. Файл мог быть удалён пользователем.</p>
+   </details>}
    {editorTrialNotice&&<p role="status" className="break-words">{editorTrialNotice}</p>}
    {status&&["saved","saved_interrupted"].includes(status.state)&&<p role="status">
      Декодирование MP4: {status.mp4FirstFrameDecodable

@@ -54,3 +54,11 @@ it("exports measured seek evidence without leaking capture identifiers or claimi
  expect(JSON.stringify(report)).not.toContain("SECRET-CAMERA");
  expect(JSON.stringify(report)).not.toContain("987654321");
 });
+
+it("reports historical Downloads readback without revealing the linked local clip ID",()=>{
+ const row={captureId:7,cameraId:"SECRET-ID",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:100,outputClipId:"native-diagnostic-export-7-100",downloadsVerifiedAt:101};
+ const report=buildAnonymousCameraReport({nativeCameras:[],modes:[],mp4:null,checkedAt:"2026-11-30",exportObservations:[row]});
+ expect(report.exportDiagnosticObservations[0]).toMatchObject({downloadsPublicationVerified:true,fullPipelineVerified:false});
+ expect(JSON.stringify(report)).not.toContain(row.outputClipId);
+ expect(JSON.stringify(report)).not.toContain("SECRET-ID");
+});
