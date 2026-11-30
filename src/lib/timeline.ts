@@ -25,3 +25,10 @@ export function visibleRulerTicks(total: number, zoom: number, scroll: number, v
   for (let second = first; second <= last; second += step) ticks.push(second);
   return ticks;
 }
+
+/** A temporary wider viewport may require a higher minimum, but must not
+ * erase the user's chosen scale when the original viewport returns. */
+export function resolveTimelineZoom(preferred:number|null,minZoom:number):number{
+ const minimum=Number.isFinite(minZoom)?Math.min(600,Math.max(8,minZoom)):8;
+ return preferred!==null&&Number.isFinite(preferred)?Math.max(minimum,Math.min(600,preferred)):minimum;
+}

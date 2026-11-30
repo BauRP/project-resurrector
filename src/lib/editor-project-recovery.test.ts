@@ -143,3 +143,21 @@ it("a newer successful direct save supersedes an older queued remount snapshot",
   expect(loadEditorProject().items[0]?.["id"]).toBe("new");
  }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
 });
+
+it("restores bounded manual timeline scale and the last editor tool panel with the project",()=>{
+ vi.useFakeTimers();
+ const map=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>{map.set(k,v);}});
+ try{
+  const project={items:[item],overlays:[],transitions:[],hidden:{},muted:{},timelineZoom:32,editorPanel:"color"};
+  queueEditorProjectSave(project);
+  expect(loadEditorProject()).toMatchObject({timelineZoom:32,editorPanel:"color"});
+  expect(flushQueuedEditorProject()).toBe(true);
+  expect(loadEditorProject()).toMatchObject({timelineZoom:32,editorPanel:"color"});
+  expect(sanitizeEditorProject({...project,timelineZoom:Infinity,editorPanel:"unknown"}).timelineZoom).toBeUndefined();
+  expect(sanitizeEditorProject({...project,timelineZoom:601,editorPanel:"unknown"}).editorPanel).toBeUndefined();
+  expect(saveEditorProject({...project,timelineZoom:null,editorPanel:null})).toBe(true);
+  expect(loadEditorProject().timelineZoom).toBeUndefined();
+  expect(loadEditorProject().editorPanel).toBeUndefined();
+ }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
+});

@@ -1,3 +1,4 @@
+import { resolveTimelineZoom } from "./timeline";
 import { describe, expect, it, vi } from "vitest";
 import { timelineAnchorFromScroll, scrollForTimelineAnchor, saveTimelineAnchor, readTimelineAnchor } from "./editor-timeline-anchor";
 
@@ -37,4 +38,13 @@ it("keeps the intended time when a wider tablet temporarily clamps the position"
  expect(wide).toBe(400);
  expect(scrollForTimelineAnchor(anchor,10,500,1600)).toBe(800);
  expect(scrollForTimelineAnchor(anchor,20,500,2500)).toBe(1600);
+});
+
+it("returns to the user's manual scale after a temporary wider tablet or fold viewport",()=>{
+ expect(resolveTimelineZoom(32,16)).toBe(32);
+ expect(resolveTimelineZoom(32,64)).toBe(64);
+ expect(resolveTimelineZoom(32,16)).toBe(32);
+ expect(resolveTimelineZoom(null,64)).toBe(64);
+ expect(resolveTimelineZoom(700,16)).toBe(600);
+ expect(resolveTimelineZoom(NaN,16)).toBe(16);
 });

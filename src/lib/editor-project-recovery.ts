@@ -17,6 +17,8 @@ export interface RecoverableEditorProject {
   vTracks: number;
   aTracks: number;
   selectedItemId?: string;
+  timelineZoom?: number;
+  editorPanel?: "transitions" | "color" | "audio";
 }
 const plain=(v:unknown):v is AnyRecord=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const identifier=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=128;
@@ -82,6 +84,8 @@ export function sanitizeEditorProject(value:unknown):RecoverableEditorProject {
   return {
     items,
     ...(selection !== undefined ? {selectedItemId:selection} : {}),
+    ...(finite(v["timelineZoom"],8,600)?{timelineZoom:v["timelineZoom"]}:{}),
+    ...(v["editorPanel"]==="transitions"||v["editorPanel"]==="color"||v["editorPanel"]==="audio"?{editorPanel:v["editorPanel"]}:{}),
     overlays:(Array.isArray(v["overlays"])?v["overlays"]:[]).filter(validOverlay).slice(0,250).map(cleanOverlay),
     transitions:(Array.isArray(v["transitions"])?v["transitions"]:[]).filter(validTransition).slice(0,200).map(cleanTransition),
     hidden:booleans(v["hidden"]), muted:booleans(v["muted"]),
@@ -103,7 +107,7 @@ export function flushQueuedEditorProject(): boolean {
   if (pendingProject === snapshot) pendingProject = null;
   return true;
 }
-export function queueEditorProjectSave<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null}>(project:T): void {
+export function queueEditorProjectSave<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;timelineZoom?:number|null;editorPanel?:string|null}>(project:T): void {
   pendingProject = sanitizeEditorProject(project);
   cancelPendingFlush?.();
   // A zero-delay timer runs BEFORE the new tab's first frame on some
@@ -126,7 +130,7 @@ export function loadEditorProject():RecoverableEditorProject {
     return sanitizeEditorProject(JSON.parse(legacy));
   }catch{return sanitizeEditorProject(null);}
 }
-export function saveEditorProject<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null}>(project:T):boolean {
+export function saveEditorProject<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;timelineZoom?:number|null;editorPanel?:string|null}>(project:T):boolean {
   try {
     const raw=JSON.stringify(sanitizeEditorProject(project));
     if(raw.length>MAX_BYTES)return false;

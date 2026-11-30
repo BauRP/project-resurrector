@@ -40,7 +40,7 @@ import { needsEditorColorFilter, editorVideoFilter } from "@/lib/editor-video-fi
 import { selectEditorClipDuration } from "@/lib/editor-media-duration";
 import { probeEditorImportDuration } from "@/lib/editor-import-duration";
 import { detachedAudioMediaIds, selectedVideoItemId } from "@/lib/editor-timeline-lookup";
-import { timelineMinZoom, timelineTime, visibleTiles, visibleRulerTicks } from "@/lib/timeline";
+import { timelineMinZoom, timelineTime, visibleTiles, visibleRulerTicks, resolveTimelineZoom } from "@/lib/timeline";
 import { useTimelineTracks, trackLanes, timelineContentWidth, pinnedPlayhead, type TrackKind } from "@/lib/timeline-tracks";
 import { readTimelineAnchor, saveTimelineAnchor, scrollForTimelineAnchor } from "@/lib/editor-timeline-anchor";
 
@@ -336,13 +336,14 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [muted, setMuted] = useState<Record<string, boolean>>(() => initialEditorProject.muted);
   const [hidden, setHidden] = useState<Record<string, boolean>>(() => initialEditorProject.hidden);
   const [thumbs, setThumbs] = useState<Record<string, string[]>>({});
-  const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(null);
+  const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(()=>initialEditorProject.editorPanel??null);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const urlsRef = useRef<Set<string>>(new Set());
   const rulerRef = useRef<HTMLDivElement>(null);
   const setStore = useMulticamStore((x) => x.set); const mediaOpen = useMulticamStore((x) => x.mediaOpen); const setMediaOpen = (mediaOpen: boolean) => setStore({ mediaOpen });
-  const [zoom, setZoom] = useState(8);
-  const zoomTouched = useRef(false); const [scrollX, setScrollX] = useState(0);
+  const [preferredZoom,setPreferredZoom]=useState<number|null>(()=>initialEditorProject.timelineZoom??null);
+  const [zoom, setZoom] = useState(()=>preferredZoom??8);
+  const [scrollX, setScrollX] = useState(0);
   const restoredScroll = useRef(false);
   const scrollSaveTimer = useRef<number | null>(null);
   const lastTimelineView = useRef({ left: 0, zoom: 8 });
@@ -669,8 +670,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(null);
   // Preserve the editor timeline across fold-driven Activity/WebView
   // recreation. Only local metadata; original media stays in IndexedDB.
-  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected});
-  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected};
+  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,timelineZoom:preferredZoom,editorPanel:panel});
+  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,timelineZoom:preferredZoom,editorPanel:panel};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
   const flushEditorProject = useCallback(() => {
@@ -687,7 +688,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
-  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,flushEditorProject]);
+  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,preferredZoom,panel,flushEditorProject]);
   useEffect(() => {
     const onHidden = () => { if (document.hidden) flushEditorProject(); };
     window.addEventListener("pagehide", flushEditorProject);
@@ -1083,7 +1084,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   };
   const minZoom = timelineMinZoom(tlW, total);
   const rulerTicks = useMemo(() => visibleRulerTicks(total, zoom, scrollX, tlW, HEAD), [total, zoom, scrollX, tlW]);
-  useEffect(() => { setZoom((z) => zoomTouched.current ? Math.max(z, minZoom) : minZoom); }, [minZoom]);
+  useEffect(() => { setZoom(resolveTimelineZoom(preferredZoom,minZoom)); }, [minZoom,preferredZoom]);
   useLayoutEffect(() => {
     if (loading || tlW <= 0 || zoom < minZoom || !items.length) return;
     const timeline = tlRef.current;
@@ -1117,7 +1118,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       flush();
     };
   }, []);
-  const zoomPos = Math.round((Math.log(Math.max(zoom, minZoom) / minZoom) / Math.log(600 / minZoom || 1.0001)) * 100);
+  const zoomPos = minZoom>=600 ? 0 : Math.round((Math.log(Math.max(zoom, minZoom) / minZoom) / Math.log(600 / minZoom)) * 100);
   const scrub = (e: React.PointerEvent) => {
     e.stopPropagation(); e.preventDefault(); setPlaying(false);
     const at = (x: number) => { const r = rulerRef.current?.getBoundingClientRect(); if (r) setT(timelineTime(x - r.left, zoom, total)); };
@@ -1207,9 +1208,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <Button size="icon" variant="secondary" aria-label="Кадр вперёд" onClick={() => setT((v) => Math.min(total, v + FRAME))}><SkipForward /></Button>
     </div>
     <div className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
-      <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Уменьшить масштаб" onClick={() => { zoomTouched.current = true; setZoom((z) => Math.max(minZoom, z / 1.5)); }}><Minus /></Button>
-      <Slider aria-label="Масштаб таймлайна" className="zoom-slider min-w-0 flex-1" value={[zoomPos]} min={0} max={100} step={1} onValueChange={([v = zoomPos]) => { zoomTouched.current = true; setZoom(minZoom * Math.pow(600 / minZoom, v / 100)); }} />
-      <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Увеличить масштаб" onClick={() => { zoomTouched.current = true; setZoom((z) => Math.min(600, z * 1.5)); }}><Plus /></Button>
+      <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Уменьшить масштаб" onClick={() => { setPreferredZoom(z => Math.max(minZoom,resolveTimelineZoom(z,minZoom) / 1.5)); }}><Minus /></Button>
+      <Slider aria-label="Масштаб таймлайна" className="zoom-slider min-w-0 flex-1" value={[zoomPos]} min={0} max={100} step={1} onValueChange={([v = zoomPos]) => { setPreferredZoom(minZoom * Math.pow(600 / minZoom, v / 100)); }} />
+      <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Увеличить масштаб" onClick={() => { setPreferredZoom(z => Math.min(600,resolveTimelineZoom(z,minZoom) * 1.5)); }}><Plus /></Button>
     </div>
 
 
