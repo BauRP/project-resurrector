@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
-import {selectedVideoItemId,detachedAudioMediaIds} from "./editor-timeline-lookup";
+import {selectedVideoItemId,detachedAudioMediaIds,transitionAfterSelected,timelineKeyboardTime} from "./editor-timeline-lookup";
 describe("large timeline lookups preserve selection, audio and playback",()=>{
  const video=(id:string,mediaId=id)=>({id,mediaId,kind:"video" as const});
  const audio=(id:string,mediaId=id)=>({id,mediaId,kind:"audio" as const});
@@ -31,4 +31,23 @@ describe("large timeline lookups preserve selection, audio and playback",()=>{
    expect(editor).not.toContain("!items.some((a) => a.kind === \"audio\"");
    expect(editor).not.toContain("!items.some(x=>x.id === selected");
  });
+});
+
+it("targets only the next adjoining video on the chosen lane",()=>{
+ const a={id:"a",mediaId:"a",kind:"video" as const,track:1,start:0,in:0,out:4,speed:2};
+ const b={...a,id:"b",start:2}; const c={...b,id:"c",track:2};
+ expect(transitionAfterSelected([b,c,a],"a")).toEqual([a,b]);
+ expect(transitionAfterSelected([a,c],"a")).toBeNull();
+ expect(transitionAfterSelected([a,{...b,start:2.5}],"a")).toBeNull();
+ expect(transitionAfterSelected([a,b,{...b,id:"overlap",start:2.1}],"a")).toBeNull();
+ expect(transitionAfterSelected([a,b],"b")).toBeNull();
+ expect(transitionAfterSelected([a,a,b],"a")).toBeNull();
+});
+it("keyboard seeking stays within the actual timeline and ignores unrelated keys",()=>{
+ expect(timelineKeyboardTime("ArrowRight",2,5,.04)).toBeCloseTo(2.04);
+ expect(timelineKeyboardTime("ArrowLeft",0,5,.04)).toBe(0);
+ expect(timelineKeyboardTime("Home",2,5,.04)).toBe(0);
+ expect(timelineKeyboardTime("End",2,5,.04)).toBe(5);
+ expect(timelineKeyboardTime("PageUp",4.5,5,.04)).toBe(5);
+ expect(timelineKeyboardTime("Delete",2,5,.04)).toBeNull();
 });

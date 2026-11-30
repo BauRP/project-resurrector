@@ -121,3 +121,17 @@ it("credits Downloads only for a historically verified linked export of the exac
  expect(auditSampledCoverage(passport,history,[],[ex]).downloadsPublished).toBe(0);
  expect(auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[ex])[0]).toMatchObject({downloadsPublished:true,chainThreePositions:false});
 });
+
+it("does not credit or resume an ambiguous finalized capture identity across archive and journal",()=>{
+ const clip={...row,diagnosticClip:true};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
+ const duplicate={...h,modeEntries:[clip],entries:[clip]};
+ expect(auditMediaCoverage(passport,duplicate,[ed],[ex])).toMatchObject({recorded:1,editor:1,exported:1});
+ const modes=auditPipelineModes(passport,duplicate,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[]);
+ for(const conflicting of [{...clip,savedBytes:100001},{...clip,savedAt:101},{...clip,cameraId:"front"}]){
+  const history={...duplicate,entries:[conflicting]};
+  expect(auditMediaCoverage(passport,history,[ed],[ex])).toMatchObject({recorded:0,editor:0,exported:0});
+  expect(archivedDiagnosticExportCandidates(history,modes,[ed])).toEqual([]);
+ }
+});

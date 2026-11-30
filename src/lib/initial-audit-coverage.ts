@@ -1,7 +1,7 @@
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
 import {validObservation,validExportObservation,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
-import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,type InitialAuditMode} from "./initial-audit-recording-evidence";
+import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,type InitialAuditMode} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
 /** Plan coverage, not the entire diagnosis or a declaration of current
@@ -46,15 +46,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  const validEditors=editors.slice(-64).filter(validObservation);
  const validExports=exports.slice(-64).filter(validExportObservation);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
- const identities=new Map<number,string>(),conflicted=new Set<number>();
- for(const row of rows){
-   if(!row||typeof row["captureId"]!=="number")continue;
-   const id=row["captureId"];
-   const identity=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
-   const previous=identities.get(id);
-   if(previous!==undefined&&previous!==identity)conflicted.add(id);
-   identities.set(id,identity);
- }
+ const conflicted=conflictingAuditCaptureIds(rows);
  for(const row of rows){
   if(typeof row?.["captureId"]==="number"&&conflicted.has(row["captureId"]))continue;
   if(!row||row["diagnosticClip"]!==true||row["state"]!=="saved"||!confirmedInitialAuditRecordingRow(row))continue;
@@ -123,8 +115,10 @@ export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,mo
  editors:readonly DiagnosticEditorObservation[],requireThreePositions=false,allowEditorRefresh=false):DiagnosticEditorObservation[]{
  const pending=pendingAuditPipelineModes(modes,true,requireThreePositions).filter(m=>m.recorded);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ const conflicts=conflictingAuditCaptureIds(rows);
  const result:DiagnosticEditorObservation[]=[];
  for(const editor of editors.slice(-64).filter(validObservation)){
+  if(conflicts.has(editor.captureId))continue;
   if(editor.durationSeconds===null||editor.durationSeconds<.5||editor.durationSeconds>10||
     (requireThreePositions&&!allowEditorRefresh&&editor.verifiedSeekFrames!==2))continue;
   if(!pending.some(m=>m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;

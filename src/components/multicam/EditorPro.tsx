@@ -39,7 +39,7 @@ import { visibleWaveformColumns } from "@/lib/editor-visible-waveform";
 import { needsEditorColorFilter, editorVideoFilter } from "@/lib/editor-video-filter";
 import { selectEditorClipDuration } from "@/lib/editor-media-duration";
 import { probeEditorImportDuration } from "@/lib/editor-import-duration";
-import { detachedAudioMediaIds, selectedVideoItemId } from "@/lib/editor-timeline-lookup";
+import { detachedAudioMediaIds, selectedVideoItemId, transitionAfterSelected, timelineKeyboardTime } from "@/lib/editor-timeline-lookup";
 import { timelineMinZoom, timelineTime, visibleTiles, visibleRulerTicks, resolveTimelineZoom } from "@/lib/timeline";
 import { useTimelineTracks, trackLanes, timelineContentWidth, pinnedPlayhead, type TrackKind } from "@/lib/timeline-tracks";
 import { readTimelineAnchor, saveTimelineAnchor, scrollForTimelineAnchor } from "@/lib/editor-timeline-anchor";
@@ -916,7 +916,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   };
   const deleteSelection = () => { if (selTr) { setTransitions((cur) => cur.filter((x) => x.id !== selTr)); setSelTr(null); } else rippleDelete(); };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { const tag = (e.target as HTMLElement | null)?.tagName; if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return; if (e.key === "Delete" || e.key === "Backspace") { if (selTr || selected) { e.preventDefault(); deleteSelection(); } } };
+    const onKey = (e: KeyboardEvent) => { const target=e.target; if(e.defaultPrevented||e.isComposing||!(target instanceof HTMLElement)||target.isContentEditable||target.closest("input,textarea,select,[role=dialog],[aria-modal=true]")) return; if (e.key === "Delete" || e.key === "Backspace") { if (selTr || selected) { e.preventDefault(); deleteSelection(); } } };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   });
   const detach = () => {
@@ -930,6 +930,17 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     const t2 = track;
     setItems((cur) => [...cur, { ...selItem, id: uid(), kind: "audio", track: t2 }]);
   };
+  const applyTransition = (type:string,a:Item,b:Item) => {
+    const tr: Transition = { id: uid(), track:a.track, aId:a.id, bId:b.id, type, dur:Math.min(1,len(a),len(b)) };
+    setTransitions(cur=>[...cur.filter(x=>!(x.aId===a.id&&x.bId===b.id)),tr]);
+    setDropErr(""); setSelTr(tr.id); setSelected(null);
+  };
+  const selectedTransitionTarget = useMemo(()=>transitionAfterSelected(items,selected),[items,selected]);
+  const applySelectedTransition = (type:string) => {
+    const pair=transitionAfterSelected(items,selected);
+    if(!pair){setDropErr("Выберите видеоклип, за которым сразу следует другой видеоклип на той же дорожке.");return;}
+    applyTransition(type,pair[0],pair[1]);
+  };
   const startTrDrag = (type: string) => (e: React.PointerEvent) => {
     e.preventDefault(); setDropErr(""); setGhost({ type, x: e.clientX, y: e.clientY });
     const move = (ev: PointerEvent) => setGhost({ type, x: ev.clientX, y: ev.clientY });
@@ -942,9 +953,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       let best: [Item, Item, number] | null = null;
       for (let k = 0; k < clips.length - 1; k++) { const a = clips[k]!, b = clips[k + 1]!; if (Math.abs(a.start + len(a) - b.start) >= 0.15) continue; const d = Math.abs(b.start - at); if (!best || d < best[2]) best = [a, b, d]; }
       if (!best || best[2] > Math.max(1, 30 / zoom)) { setDropErr("Отпустите переход точно между двумя соседними видеоклипами"); return; }
-      const [a, b] = best; const dur = Math.min(1, len(a), len(b));
-      const tr: Transition = { id: uid(), track, aId: a.id, bId: b.id, type, dur };
-      setTransitions((cur) => [...cur.filter((x) => !(x.aId === a.id && x.bId === b.id)), tr]); setSelTr(tr.id); setSelected(null);
+      const [a, b] = best;
+      applyTransition(type,a,b);
     };
     dragRegistry.current?.register(move, up, () => setGhost(null));
   };
@@ -1148,12 +1158,12 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         const m = mediaById.get(i.mediaId); const w = Math.max(6, len(i) * zoom);
         const tiles = visibleTiles(HEAD + i.start * zoom, w, scrollX, tlW);
         const th = lane.kind === "video" ? thumbs[i.mediaId] : undefined; const n = th?.length && m ? Math.max(1, Math.ceil(w / TILE)) : 0;
-        return <div key={i.id} onPointerDown={dragItem(i)} className={`timeline-clip absolute inset-y-1 cursor-grab overflow-hidden rounded [touch-action:none] ${lane.kind === "video" ? "bg-primary/30" : "bg-status/25"} ${selected === i.id ? "ring-2 ring-primary" : ""} ${(lane.kind === "video" ? hidden[lane.key] : muted[lane.key]) ? "opacity-40" : ""}`} style={{ left: i.start * zoom, width: w }}>
+        return <div key={i.id} role="button" tabIndex={0} aria-pressed={selected===i.id} aria-label={`${lane.label}: ${m?.name || i.mediaId}, ${i.start.toFixed(1)} с`} onKeyDown={(event)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();setSelected(i.id);setSelTr(null);}}} onPointerDown={dragItem(i)} className={`timeline-clip absolute inset-y-1 cursor-grab overflow-hidden rounded [touch-action:none] ${lane.kind === "video" ? "bg-primary/30" : "bg-status/25"} ${selected === i.id ? "ring-2 ring-primary" : ""} ${(lane.kind === "video" ? hidden[lane.key] : muted[lane.key]) ? "opacity-40" : ""}`} style={{ left: i.start * zoom, width: w }}>
           {n > 0 && th && m && <div className="pointer-events-none absolute inset-0">{Array.from({ length: Math.max(0, tiles.end - tiles.first) }, (_, offset) => { const k = tiles.first + offset; const frac = (k + 0.5) / n; const src = i.reverse ? i.out - frac * (i.out - i.in) : i.in + frac * (i.out - i.in); const idx = Math.min(th.length - 1, Math.max(0, Math.floor((src / m.duration) * th.length))); return <img key={k} src={th[idx]} alt="" draggable={false} className="absolute h-full object-cover" style={{ left: k * TILE, width: TILE }} />; })}</div>}
           <svg className={`pointer-events-none absolute inset-x-0 bottom-0 w-full ${n > 0 ? "h-1/3 opacity-70" : "h-full"}`} preserveAspectRatio="none" viewBox="0 0 100 100">{m && m.peaks.length > 0 && visibleWaveformColumns(m.peaks, m.duration, i.in, i.out, i.reverse, i.start, w, zoom, scrollX, tlW, HEAD, TILE).map(column => <rect key={column.index} x={column.x} width={column.width} y={column.y} height={column.height} className="fill-foreground/60" />)}</svg>
           <span className="relative rounded-br bg-background px-1 text-[8px] font-semibold">{i.speed !== 1 && `${i.speed}× `}{i.reverse && "⟲"}</span>
         </div>; })}
-      {lane.kind === "video" && validTr.filter((tr) => tr.track === lane.track).map((tr) => { const b = items.find((i) => i.id === tr.bId)!; return <button key={tr.id} aria-label={`Переход ${TR_NAME[tr.type]}`} title={TR_NAME[tr.type]} onPointerDown={(e) => { e.stopPropagation(); setSelTr(tr.id); setSelected(null); }} className={`absolute top-1/2 z-10 flex size-5 -translate-x-1/2 -translate-y-1/2 rotate-45 items-center justify-center rounded-sm border ${selTr === tr.id ? "border-primary bg-primary text-primary-foreground ring-2 ring-primary" : "border-foreground/60 bg-background"}`} style={{ left: b.start * zoom }}><Blend className="size-3 -rotate-45" /></button>; })}
+      {lane.kind === "video" && validTr.filter((tr) => tr.track === lane.track).map((tr) => { const b = items.find((i) => i.id === tr.bId)!; return <button key={tr.id} aria-label={`Переход ${TR_NAME[tr.type]}`} title={TR_NAME[tr.type]} onPointerDown={(e) => { e.stopPropagation(); setSelTr(tr.id); setSelected(null); }} onClick={()=>{setSelTr(tr.id);setSelected(null);}} aria-pressed={selTr===tr.id} className={`absolute top-1/2 z-10 flex size-5 -translate-x-1/2 -translate-y-1/2 rotate-45 items-center justify-center rounded-sm border ${selTr === tr.id ? "border-primary bg-primary text-primary-foreground ring-2 ring-primary" : "border-foreground/60 bg-background"}`} style={{ left: b.start * zoom }}><Blend className="size-3 -rotate-45" /></button>; })}
     </div>
   </div>),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1235,7 +1245,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         </div>
         {laneEls}
         <div ref={playheadLine} className="pointer-events-none absolute bottom-0 top-0 z-20 w-px bg-record" style={{ left: pinnedPlayhead(t, zoom, scrollX, HEAD) }} />
-        <div ref={playheadHandle} role="slider" aria-label="Курсор воспроизведения" aria-valuemin={0} aria-valuemax={Math.round(total * 100) / 100} aria-valuenow={Math.round(t * 100) / 100} onPointerDown={scrub} className="absolute top-0 z-30 -translate-x-1/2 cursor-ew-resize px-2 pb-2 [touch-action:none]" style={{ left: pinnedPlayhead(t, zoom, scrollX, HEAD) }}><div className="playhead-handle" /></div>
+        <div ref={playheadHandle} role="slider" aria-label="Курсор воспроизведения" aria-valuemin={0} aria-valuemax={Math.round(total * 100) / 100} aria-valuenow={Math.round(t * 100) / 100} tabIndex={0} onKeyDown={(event)=>{const next=timelineKeyboardTime(event.key,t,total,FRAME);if(next!==null){event.preventDefault();event.stopPropagation();setPlaying(false);setT(next);}}} onPointerDown={scrub} className="absolute top-0 z-30 -translate-x-1/2 cursor-ew-resize px-2 pb-2 [touch-action:none]" style={{ left: pinnedPlayhead(t, zoom, scrollX, HEAD) }}><div className="playhead-handle" /></div>
       </div>
     </div>
     </div>
@@ -1287,9 +1297,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         {(panel !== "color" || selItem?.kind === "video") && <div className="mb-1 flex justify-end"><HelpDot id={panel} /></div>}
         {panel === "transitions" && <><div className="flex min-h-40 gap-2">
           <div className="flex w-24 shrink-0 flex-col gap-1">{TRANSITION_CATS.map((c) => <button key={c.id} onClick={() => setTrCat(c.id)} className={`rounded-md px-2 py-2 text-start text-[11px] ${trCat === c.id ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{c.label}</button>)}</div>
-          <div className="grid flex-1 grid-cols-2 content-start gap-1.5">{TRANSITION_CATS.find((c) => c.id === trCat)!.items.map(([id, label]) => <div key={id} onPointerDown={startTrDrag(id)} className="flex cursor-grab select-none flex-col items-center gap-1 rounded-md border border-border bg-secondary px-1 py-2 text-center text-[10px] [touch-action:none]"><Blend className="size-4" />{label}</div>)}</div>
+          <div className="grid flex-1 grid-cols-2 content-start gap-1.5">{TRANSITION_CATS.find((c) => c.id === trCat)!.items.map(([id, label]) => <div key={id} onPointerDown={startTrDrag(id)} className="flex cursor-grab select-none flex-col items-center gap-1 rounded-md border border-border bg-secondary px-1 py-2 text-center text-[10px] [touch-action:none]"><Blend className="size-4" />{label}<button type="button" disabled={!selectedTransitionTarget} aria-label={`Применить переход ${label} после выбранного клипа`} onPointerDown={event=>event.stopPropagation()} onClick={()=>applySelectedTransition(id)} className="min-h-11 w-full rounded border border-border px-1 py-1 disabled:opacity-40">Применить</button></div>)}</div>
         </div>
-        <p className="mt-2 text-[10px] text-muted-foreground">Перетащите переход на стык двух видеоклипов на таймлайне.</p>
+        <p className="mt-2 text-[10px] text-muted-foreground">Перетащите переход на стык двух видеоклипов или выберите первый клип и нажмите «Применить».</p>
         {dropErr && <p role="alert" className="mt-1 text-[10px] text-warning">{dropErr}</p>}
 </>}
         {panel === "color" && <>{selItem?.kind === "video" ? <div className="space-y-3">

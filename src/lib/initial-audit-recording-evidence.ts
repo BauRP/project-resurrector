@@ -28,6 +28,23 @@ export function confirmedInitialAuditRecordingRow(row:Record<string,unknown>):bo
     const evidence=complete?nativeRecordedModeEvidence(row as unknown as NativeCaptureStatus,row["savedAt"] as number):null;
     return evidence?.state==="recorded";
 }
+/** Reused by all diagnostic stages; one capture ID must identify one mode and
+ * one finalized file. Exact duplicate archive/journal rows are harmless. */
+export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[]):Set<number>{
+ const identities=new Map<number,string>(),finalized=new Map<number,string>(),conflicts=new Set<number>();
+ for(const row of rows){
+  if(!row||!positiveInt(row["captureId"]))continue;
+  const id=row["captureId"], mode=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
+  const old=identities.get(id); if(old!==undefined&&old!==mode)conflicts.add(id);
+  identities.set(id,mode);
+  if(row["state"]==="saved"&&positiveInt(row["savedAt"])&&positiveInt(row["savedBytes"])){
+   const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true]);
+   const prior=finalized.get(id); if(prior!==undefined&&prior!==file)conflicts.add(id);
+   finalized.set(id,file);
+  }
+ }
+ return conflicts;
+}
 export function matchInitialAuditRecordings(
   passport:CameraAuditCheckpoint|null|undefined, history:NativeAuditHistory|null|undefined,
 ):InitialAuditRecordingObservation[]{
@@ -48,11 +65,14 @@ export function matchInitialAuditRecordings(
   // The journal is chronological. Prefer a genuine earlier recording to a
   // subsequent failed attempt, but retain the latest successful observation.
   const archived=Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[];
-  for(const row of [...archived,...history.entries.slice(-24)]){
+  const rows=[...archived,...history.entries.slice(-24)];
+  const conflicts=conflictingAuditCaptureIds(rows);
+  for(const row of rows){
     if(!row||typeof row!=="object"||Array.isArray(row)||
        typeof row["cameraId"]!=="string"||!positiveInt(row["width"])||
        !positiveInt(row["height"])||!positiveInt(row["fps"])||
        !positiveInt(row["captureId"])||!positiveInt(row["savedAt"]))continue;
+    if(conflicts.has(row["captureId"]))continue;
     const id=key(row["cameraId"],row["width"],row["height"],row["fps"]);
     if(!candidates.has(id))continue;
     if(!["saved","saved_interrupted","interrupted","error"].includes(typeof row["state"]==="string"?row["state"]:""))continue;
