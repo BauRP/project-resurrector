@@ -1,3 +1,4 @@
+import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
@@ -166,4 +167,13 @@ it("resumes linked saved files before another capture or render, rejecting forei
  expect(select([ex,{...ex,outputBytes:8192}])).toEqual([]);
  expect(select([{...ex,captureId:2,outputClipId:"native-diagnostic-export-2-120"}])).toEqual([]);
  expect(linkedDiagnosticRecheckCandidates(history,modes.map(m=>({...m,chainThreePositions:true})),[ed],[ex])).toEqual([]);
+});
+
+it("counts full MP4 decoding only once for the durable matching planned mode",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:110};
+ expect(auditFullMp4Modes(passport,history,[proof,proof])).toBe(1);
+ expect(auditFullMp4Modes(passport,history,[{...proof,bytes:99999}])).toBe(0);
+ expect(auditFullMp4Modes(passport,history,[proof,{...proof,cameraId:"front"}])).toBe(0);
+ expect(auditFullMp4Modes(passport,history,[{...proof,checkedAt:99}])).toBe(0);
 });

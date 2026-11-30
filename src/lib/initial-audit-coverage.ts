@@ -1,3 +1,4 @@
+import {validDiagnosticFrameDecodeProof,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
 import {validObservation,validExportObservation,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
@@ -163,4 +164,20 @@ export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,mod
   result.push({editor,output});
  }
  return result;
+}
+
+/** Count native full MP4 decoding only for exact planned, durable captures. */
+export function auditFullMp4Modes(passport:CameraAuditCheckpoint,history:NativeAuditHistory,proofs:readonly DiagnosticFrameDecodeProof[]):number{
+ const planned=plannedRecordingKeys(passport), modes=new Set<string>();
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ const conflicts=conflictingAuditCaptureIds(rows);
+ const valid=proofs.slice(-64).filter(validDiagnosticFrameDecodeProof);
+ for(const row of rows){
+  const k=key(String(row?.["cameraId"]),Number(row?.["width"]),Number(row?.["height"]),Number(row?.["fps"]));
+  const id=row?.["captureId"];
+  if(typeof id!=="number"||conflicts.has(id)||!planned.has(k)||row["diagnosticClip"]!==true||!confirmedInitialAuditRecordingRow(row))continue;
+  const matches=valid.filter(x=>x.captureId===id);
+  if(matches.length&&matches.every(x=>x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"]&&x.bytes===row["savedBytes"]&&typeof row["savedAt"]==="number"&&x.checkedAt>=row["savedAt"]&&x.submitted===matches[0]!.submitted))modes.add(k);
+ }
+ return modes.size;
 }

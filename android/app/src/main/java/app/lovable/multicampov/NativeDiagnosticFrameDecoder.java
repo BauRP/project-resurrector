@@ -19,6 +19,9 @@ final class NativeDiagnosticFrameDecoder {
     private NativeDiagnosticFrameDecoder() {}
 
     static JSObject inspect(File file, long captureId, long expectedBytes, BooleanSupplier allowed) throws Exception {
+        return inspect(file,captureId,expectedBytes,allowed,false);
+    }
+    static JSObject inspect(File file,long captureId,long expectedBytes,BooleanSupplier allowed,boolean webm) throws Exception {
         if (!allowed.getAsBoolean() || !file.isFile() || expectedBytes < 1024L ||
             expectedBytes > 32L * 1024L * 1024L || file.length() != expectedBytes)
             throw new IllegalStateException("Диагностический файл недоступен");
@@ -28,7 +31,7 @@ final class NativeDiagnosticFrameDecoder {
         MediaCodec codec = null;
         boolean started = false;
         int submitted = 0, decoded = 0, width = 0, height = 0;
-        boolean inputEnded = false, outputEnded = false;
+        boolean inputEnded = false, outputEnded = false, invalidOutput = false;
         String reason = "decoder_incomplete";
         HashSet<Long> inputs = new HashSet<>();
         HashSet<Long> pending = new HashSet<>();
@@ -45,10 +48,12 @@ final class NativeDiagnosticFrameDecoder {
                 }
             }
             if(format==null) throw new IllegalStateException("Видеодорожка отсутствует");
+            if(webm && !"video/x-vnd.on2.vp8".equals(format.getString(MediaFormat.KEY_MIME)))
+                throw new IllegalStateException("Ожидался VP8 WebM");
             width=format.getInteger(MediaFormat.KEY_WIDTH);
             height=format.getInteger(MediaFormat.KEY_HEIGHT);
             long duration=format.containsKey(MediaFormat.KEY_DURATION)?format.getLong(MediaFormat.KEY_DURATION):0L;
-            if(width<160||height<120||width>3840||height>2160||duration<500000L||duration>10000000L)
+            if(width<160||height<120||width>3840||height>2160||(!webm&&duration<500000L)||duration>10000000L)
                 throw new IllegalStateException("Предел короткой пробы");
             if(!allowed.getAsBoolean()||SystemClock.elapsedRealtime()>=deadline)
                 throw new IllegalStateException("Проверка остановлена");
@@ -66,7 +71,7 @@ final class NativeDiagnosticFrameDecoder {
                             codec.queueInputBuffer(slot,0,0,0L,MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputEnded=true;
                         }else{
-                            if(submitted>=MAX_FRAMES||!inputs.add(pts)){
+                            if(submitted>=MAX_FRAMES||!inputs.add(pts)||(webm&&pts>10000000L)){
                                 reason="sample_limit_or_duplicate"; break;
                             }
                             ByteBuffer buffer=codec.getInputBuffer(slot);
@@ -91,11 +96,11 @@ final class NativeDiagnosticFrameDecoder {
                         }
                         if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)outputEnded=true;
                     }finally{codec.releaseOutputBuffer(slot,false);}
-                    if(!valid){reason="unexpected_output_timestamp";break;}
+                    if(!valid){invalidOutput=true;reason="unexpected_output_timestamp";break;}
                 }
             }
             boolean stillCurrent=allowed.getAsBoolean()&&file.isFile()&&file.length()==expectedBytes&&file.lastModified()==modified;
-            boolean complete=stillCurrent&&inputEnded&&outputEnded&&submitted>=2&&decoded==submitted&&pending.isEmpty()&&SystemClock.elapsedRealtime()<deadline;
+            boolean complete=stillCurrent&&!invalidOutput&&inputEnded&&outputEnded&&submitted>=2&&decoded==submitted&&pending.isEmpty()&&SystemClock.elapsedRealtime()<deadline;
             if(complete)reason="completed";
             else if(!stillCurrent)reason="cancelled_or_changed";
             else if(SystemClock.elapsedRealtime()>=deadline)reason="time_limit";

@@ -21,7 +21,7 @@ export function confirmedFrameDecode(result:DiagnosticFrameDecodeResult,status:N
  result.complete===true&&result.inputEnded===true&&result.outputEnded===true&&result.reason==="completed"&&
  positive(result.submitted)&&result.submitted>=2&&result.submitted<=600&&result.decoded===result.submitted;
 }
-function validProof(x:unknown):x is DiagnosticFrameDecodeProof{
+export function validDiagnosticFrameDecodeProof(x:unknown):x is DiagnosticFrameDecodeProof{
  if(!x||typeof x!=="object")return false;
  const p=x as DiagnosticFrameDecodeProof;
  return positive(p.captureId)&&positive(p.bytes)&&p.bytes>=1024&&p.bytes<=32*1024*1024&&positive(p.width)&&positive(p.height)&&
@@ -35,7 +35,7 @@ export function readDiagnosticFrameDecodeProofs():DiagnosticFrameDecodeProof[]{
   const raw=localStorage.getItem(KEY);
   if(!raw||raw.length>65536)return [];
   const rows:unknown=JSON.parse(raw);
-  return Array.isArray(rows)?rows.slice(-64).filter(validProof):[];
+  return Array.isArray(rows)?rows.slice(-64).filter(validDiagnosticFrameDecodeProof):[];
  }catch{return [];}
 }
 export function currentDiagnosticFrameDecodeProof(status:NativeCaptureStatus|null,rows=readDiagnosticFrameDecodeProofs()):DiagnosticFrameDecodeProof|null{
@@ -59,7 +59,7 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
   const result=await bounded(deps.decode({captureId:status.captureId,token}),20000,"Android не подтвердил декодирование");
   if(signal.aborted||!confirmedFrameDecode(result,status))throw Error("Полное декодирование не подтверждено");
   const proof:DiagnosticFrameDecodeProof={...result,cameraId:status.cameraId,fps:status.fps,checkedAt:Date.now()};
-  if(!validProof(proof))throw Error("Недостоверные результаты");
+  if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");
   const rows=readDiagnosticFrameDecodeProofs().filter(p=>p.captureId!==proof.captureId);
   localStorage.setItem(KEY,JSON.stringify([...rows,proof].slice(-64)));
   return proof;

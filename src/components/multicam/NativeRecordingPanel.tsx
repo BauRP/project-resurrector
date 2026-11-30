@@ -864,9 +864,30 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const proof=await runDiagnosticFrameDecode(latest,controller.signal);
      if(mounted.current){
        setFrameProofs(readDiagnosticFrameDecodeProofs());
+       window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
        setEditorTrialNotice("Android декодировал "+proof.decoded+"/"+proof.submitted+" видеосэмплов до конца файла. Качество изображения, звук и WebM этим не подтверждены.");
      }
    }catch{if(mounted.current)setEditorTrialNotice("Декодирование всех кадров не подтверждено. Исходная запись и предыдущие результаты сохранены.");}
+   finally{window.clearTimeout(timer);editorTrial.current=null;lease.release();if(mounted.current)setBusy(false);}
+ };
+ const decodeAllWebmFrames=async(requestedId:string)=>{
+   if(busy||planRequest.current||editorTrial.current||status?.captureServiceActive!==false||!mounted.current||document.hidden)return;
+   const matches=readDiagnosticExportObservations().filter(x=>x.outputClipId===requestedId);
+   const row=matches.length===1?matches[0]:undefined;
+   if(!row||!requestedId||!window.confirm("Декодировать все видеосэмплы выбранного WebM через Android? Публичная копия не создаётся."))return;
+   const lease=diagnosticCaptureGate.acquire("mode-scan");if(!lease)return;
+   const controller=new AbortController();editorTrial.current=controller;setBusy(true);
+   const timer=window.setTimeout(()=>controller.abort(),90000);
+   try{
+     setEditorTrialNotice("Проверяем сохранённый WebM через Android…");
+     const safety=await checkDiagnosticSafety(true);
+     const latest=await bridge.status();
+     if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||
+       latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
+     const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
+     const proof=await runDiagnosticWebmDecode(row,controller.signal);
+     if(mounted.current)setEditorTrialNotice("Android декодировал все "+proof.frames+" видеосэмплов WebM. Качество изображения и звук не оценивались.");
+   }catch{if(mounted.current)setEditorTrialNotice("Полное декодирование WebM не подтверждено. Исходный файл сохранён.");}
    finally{window.clearTimeout(timer);editorTrial.current=null;lease.release();if(mounted.current)setBusy(false);}
  };
  const retryGallery=async()=>{
@@ -1024,6 +1045,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      </select>
      <Button type="button" variant="outline" className="mt-2 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!selectedDownload} onClick={()=>void publishDiagnosticWebm(selectedDownload?.outputClipId??"")}>Сохранить выбранный WebM в Downloads</Button>
      <Button type="button" variant="outline" className="mt-2 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!selectedDownload} onClick={()=>void recheckDiagnosticWebm(selectedDownload?.outputClipId??"")}>Проверить три позиции сохранённого WebM без рендеринга</Button>
+     <Button type="button" variant="outline" className="mt-2 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!selectedDownload} onClick={()=>void decodeAllWebmFrames(selectedDownload?.outputClipId??"")}>Декодировать все кадры выбранного WebM через Android</Button>
      <p className="mt-1 break-words text-muted-foreground">На Android 7–9 потребуется разрешение на сохранение. Подтверждение относится к прошлой публикации: файл мог быть удалён пользователем.</p>
    </details>}
    {editorTrialNotice&&<p role="status" className="break-words">{editorTrialNotice}</p>}

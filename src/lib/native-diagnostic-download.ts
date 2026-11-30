@@ -6,7 +6,7 @@ type Reply={accepted?:boolean;written?:number;verified?:boolean;bytes?:number;fi
 type Command={action:"begin"|"append"|"finish"|"abort";token:string;bytes?:number;offset?:number;data?:string};
 const bridge=registerPlugin<{diagnosticDownload(command:Command):Promise<Reply>}>("NativeCapture");
 const CHUNK=128*1024;
-function readChunk(blob:Blob):Promise<ArrayBuffer>{
+export function readChunk(blob:Blob):Promise<ArrayBuffer>{
  if(typeof blob.arrayBuffer==="function")return blob.arrayBuffer();
  return new Promise((resolve,reject)=>{
   const reader=new FileReader();

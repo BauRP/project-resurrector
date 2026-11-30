@@ -31,15 +31,24 @@ final class DiagnosticDownloadWriter {
     private volatile boolean closed;
     private ScheduledFuture<?> expiry;
     private File stage;
-    private String token;
+    private volatile String token;
     private int expected, written;
+    // Separate instance for private decoding. Public Downloads never uses it.
+    interface PrivateFinish { JSObject finish(File file,int bytes) throws Exception; }
+    private final java.util.concurrent.atomic.AtomicLong generation=new java.util.concurrent.atomic.AtomicLong();
+    private long stageGeneration;
+    void cancelPrivate(){generation.incrementAndGet();}
+    long privateGeneration(){return generation.get();}
+    void cancelMatchingPrivate(String id){if(id!=null&&id.equals(token))cancelPrivate();}
+
 
     DiagnosticDownloadWriter() {
         worker.setRemoveOnCancelPolicy(true);
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
 
-    void dispatch(Context context, PluginCall call) {
+    void dispatch(Context context, PluginCall call) { dispatch(context,call,null,null); }
+    void dispatch(Context context, PluginCall call,java.util.function.BooleanSupplier allowed,PrivateFinish finish) {
         if (closed || !inFlight.compareAndSet(false, true)) {
             call.reject("Передача файла уже выполняется или закрыта"); return;
         }
@@ -51,15 +60,17 @@ final class DiagnosticDownloadWriter {
                     String id = call.getString("token", "");
                     if (id == null || !id.matches("[a-f0-9]{32}"))
                         throw new IllegalArgumentException("Некорректный ID передачи");
+                    if(stage!=null&&finish!=null&&stageGeneration!=generation.get())clear();
                     if ("begin".equals(action)) {
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                        if(finish!=null&&!allowed.getAsBoolean())throw new IllegalStateException("Диагностика отложена");
+                        if (finish==null && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                             context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                             throw new IllegalStateException("Android не разрешил сохранение в Downloads");
                         if (stage != null) throw new IllegalStateException("Предыдущая передача ещё активна");
                         int size = call.getInt("bytes", 0);
                         if (size < 1024 || size > MAX_BYTES) throw new IllegalArgumentException("Недопустимый размер WebM");
                         stage = File.createTempFile("diagnostic-webm-", ".tmp", context.getCacheDir());
-                        token = id; expected = size; written = 0;
+                        token = id; expected = size; written = 0; stageGeneration=generation.get();
                         renewExpiry();
                         JSObject result = new JSObject(); result.put("accepted", true); call.resolve(result);
                         return;
@@ -68,6 +79,7 @@ final class DiagnosticDownloadWriter {
                     if ("abort".equals(action)) {
                         clear(); call.resolve(); return;
                     }
+                    if(finish!=null&&(!allowed.getAsBoolean()||stageGeneration!=generation.get()))throw new IllegalStateException("Диагностика остановлена");
                     if ("append".equals(action)) {
                         String encoded = call.getString("data", "");
                         if (encoded == null || encoded.isEmpty() || encoded.length() > ((CHUNK_BYTES + 2) / 3) * 4 ||
@@ -84,7 +96,7 @@ final class DiagnosticDownloadWriter {
                     if ("finish".equals(action)) {
                         if (written != expected || stage.length() != expected)
                             throw new IllegalStateException("WebM передан не полностью");
-                        JSObject result = publish(context);
+                        JSObject result = finish==null?publish(context):finish.finish(stage,expected);
                         clear(); call.resolve(result); return;
                     }
                     throw new IllegalArgumentException("Неизвестная команда передачи");
@@ -110,7 +122,7 @@ final class DiagnosticDownloadWriter {
         stage = null; token = null; expected = 0; written = 0;
     }
     void close() {
-        closed = true;
+        closed = true;cancelPrivate();
         try { worker.execute(this::clear); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
         worker.shutdown();
     }

@@ -29,6 +29,7 @@ import com.getcapacitor.annotation.Permission;
 })
 public class NativeCapturePlugin extends Plugin {
  private final DiagnosticDownloadWriter diagnosticDownloads = new DiagnosticDownloadWriter();
+ private final DiagnosticDownloadWriter diagnosticDecodeInput = new DiagnosticDownloadWriter();
  private final java.util.concurrent.ExecutorService frameDecodeWorker=
      java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
        Thread t=new Thread(r,"multicam-diagnostic-frame-decode");t.setDaemon(true);return t;
@@ -39,7 +40,7 @@ public class NativeCapturePlugin extends Plugin {
      new java.util.concurrent.atomic.AtomicBoolean(false);
  private volatile boolean frameDecodeForeground=true;
  @Override protected void handleOnPause(){
-   frameDecodeForeground=false;frameDecodeToken.set(null);super.handleOnPause();
+   frameDecodeForeground=false;frameDecodeToken.set(null);diagnosticDecodeInput.cancelPrivate();super.handleOnPause();
  }
  @Override protected void handleOnResume(){
    frameDecodeForeground=true;super.handleOnResume();
@@ -80,6 +81,29 @@ public class NativeCapturePlugin extends Plugin {
    }catch(java.util.concurrent.RejectedExecutionException error){
      frameDecodeToken.compareAndSet(token,null);frameDecodeRunning.set(false);call.reject("Activity закрыта");
    }
+ }
+ @PluginMethod public void diagnosticWebmDecode(PluginCall call){
+   final android.content.Context context=getContext().getApplicationContext();
+   final long generation=diagnosticDecodeInput.privateGeneration();
+   final long[] lastSafety={-1000L};final boolean[] safe={true};
+   java.util.function.BooleanSupplier allowed=()->{
+     if(!frameDecodeForeground||NativeCaptureService.hasActiveInstance()||
+        generation!=diagnosticDecodeInput.privateGeneration()||Thread.currentThread().isInterrupted())return false;
+     long now=android.os.SystemClock.elapsedRealtime();
+     if(now-lastSafety[0]>=500L){lastSafety[0]=now;safe[0]=CameraAuditResourceGuard.pauseReason(context)==null;}
+     return safe[0];
+   };
+   diagnosticDecodeInput.dispatch(context,call,allowed,(file,bytes)->{
+     Long id=call.getLong("captureId");
+     if(id==null||id<=0||!allowed.getAsBoolean()||!frameDecodeRunning.compareAndSet(false,true))
+       throw new IllegalStateException("Декодер занят или запись недоступна");
+     try{return NativeDiagnosticFrameDecoder.inspect(file,id,bytes,allowed,true);}
+     finally{frameDecodeRunning.set(false);}
+   });
+ }
+ @PluginMethod public void cancelDiagnosticWebmDecode(PluginCall call){
+   // Only the matching private transfer may be cancelled by a late JS call.
+   diagnosticDecodeInput.cancelMatchingPrivate(call.getString("token"));call.resolve();
  }
  @PluginMethod public void diagnosticDownload(PluginCall call) {
    if ("begin".equals(call.getString("action")) &&
@@ -361,7 +385,7 @@ public class NativeCapturePlugin extends Plugin {
  }
  @Override protected void handleOnDestroy(){
    // Capacitor may have already detached its Activity at teardown.
-   diagnosticDownloads.close();
+   diagnosticDownloads.close();diagnosticDecodeInput.close();
    frameDecodeForeground=false;frameDecodeToken.set(null);frameDecodeWorker.shutdownNow();
    cameraCommandWorker.shutdownNow();
    statusWorker.shutdownNow();
@@ -578,7 +602,7 @@ public class NativeCapturePlugin extends Plugin {
    }
  }
  @PluginMethod public void startPreview(PluginCall call) {
-  frameDecodeToken.set(null);
+  frameDecodeToken.set(null);diagnosticDecodeInput.cancelPrivate();
   dispatchCameraCommand(call, () -> {
   if(getPermissionState("camera")!=com.getcapacitor.PermissionState.GRANTED){
    call.reject("Разрешите камеру для предпросмотра");return;
@@ -598,7 +622,7 @@ public class NativeCapturePlugin extends Plugin {
   });
  }
  @PluginMethod public void start(PluginCall call){
-  frameDecodeToken.set(null);
+  frameDecodeToken.set(null);diagnosticDecodeInput.cancelPrivate();
   dispatchCameraCommand(call, () -> {
   boolean diagnosticClip=Boolean.TRUE.equals(call.getBoolean("diagnosticClip",false));
   boolean audio= !diagnosticClip && Boolean.TRUE.equals(call.getBoolean("audio",false));
