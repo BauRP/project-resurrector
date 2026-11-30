@@ -21,6 +21,7 @@ import { nativeCapture as bridge, nativeRecorderOwnsCamera, type NativeCaptureSt
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { isNative, MultiCamNative, type NativeCameraProfile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
+import {createCameraDiscoveryQueue} from "@/lib/camera-discovery-epoch";
 import {rememberNativeLensMode,restoreNativeLensMode,readNativeAudioPreference,rememberNativeAudioPreference} from "@/lib/native-camera-preferences";
 
 export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewIntervalMs?: number } = {}){
@@ -306,21 +307,20 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   try{setStatus(await bridge.tapToMeter(point));setError("");}
   catch(error){setError(String(error));}
  };
+ const discoveryRefresh=useRef<(()=>void)|null>(null);
+ const [discovering,setDiscovering]=useState(false);
+ const discoveryPending=useRef(false);
  const refreshCameras=async()=>{
    try{
     const permissions=await bridge.requestPermissions({permissions:["camera"]});
     if(permissions["camera"]!=="granted")throw Error("Android не разрешил доступ к камере");
-    const list=(await MultiCamNative.getCapabilities()).cameras;
-    setCameras(list);setCamera(previous=>retainNativeCameraSelection(previous,list));
-    setError("");
+    if(mounted.current)discoveryRefresh.current?.();
    }catch(e){setError(String(e));}
  };
  useEffect(()=>{
   if(!isNative())return;
   let live=true;
-  void MultiCamNative.getCapabilities().then(x=>{
-   if(live){setCameras(x.cameras);setCamera(previous=>retainNativeCameraSelection(previous,x.cameras));}
-  }).catch(e=>{if(live)setError(String(e));});
+  // Camera enumeration is owned by the availability effect below.
   // The Camera2 status worker can wait on a vendor CameraService lock.
   // One in-flight request per visible panel prevents an unbounded Android
   // bridge queue without pausing or disabling the 1700ms status feature.
@@ -351,21 +351,23 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   let live=true;
   const availabilityOwner="native-availability-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
   let listener: {remove:()=>Promise<void>}|undefined;
-  let token=0;
-  const refresh=async()=>{
-    const current=++token;
-    try{
-      const result=await MultiCamNative.getCapabilities();
-      if(!live||current!==token)return;
-      setCameras(result.cameras);
-      // A camera that vanished must not be substituted while Android records.
-      // The service itself remains authoritative about active recording.
-      const capture=await bridge.status().catch(()=>null);
-      if(!live||current!==token)return;
-      if(capture&&nativeRecorderOwnsCamera(capture.state))return;
+  const discovery=createCameraDiscoveryQueue(async()=>{
+    const result=await MultiCamNative.getCapabilities();
+    const capture=await bridge.status().catch(()=>null);
+    return {cameras:result.cameras,capture};
+  },result=>{
+    if(!live)return;
+    latestProfiles.current=result.cameras;
+    setCameras(result.cameras);
+    if(!result.capture||!nativeRecorderOwnsCamera(result.capture.state))
       setCamera(previous=>retainNativeCameraSelection(previous,result.cameras));
-    }catch{ /* Missing native availability is unknown, not zero cameras. */ }
-  };
+    discoveryPending.current=false;setDiscovering(false);setError("");
+  },()=>{
+    if(live){discoveryPending.current=false;setDiscovering(false);setError("Не удалось обновить список камер. Повторите обновление.");}
+  });
+  const refresh=()=>{if(!live)return;discoveryPending.current=true;setDiscovering(true);discovery.refresh();};
+  discoveryRefresh.current=refresh;
+  refresh();
   const onVisibility=()=>{if(!document.hidden)void refresh();};
   document.addEventListener("visibilitychange",onVisibility);
   void MultiCamNative.addListener("cameraAvailabilityChanged",()=>void refresh()).then(handle=>{
@@ -377,7 +379,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
     if(!live)void MultiCamNative.stopCameraAvailability({ownerId:availabilityOwner}).catch(()=>undefined);
   }).catch(()=>undefined);
   return ()=>{
-    live=false;token++;
+    live=false;discovery.dispose();discoveryRefresh.current=null;
     document.removeEventListener("visibilitychange",onVisibility);
     void listener?.remove();
     void MultiCamNative.stopCameraAvailability({ownerId:availabilityOwner}).catch(()=>undefined);
@@ -647,7 +649,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    setFps(mode.fps);
  };
  const ensureCurrentCaptureSelection=(requested:{camera:string;resolution:string;fps:number},recording:boolean)=>{
-   if(!mounted.current||document.hidden||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||
+   if(!mounted.current||document.hidden||discoveryPending.current||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||
       !nativeCaptureSelectionIsCurrent(requested,currentSelection.current,latestProfiles.current,recording))
      throw Error("Камера или настройки изменились. Повторите действие после проверки выбранного режима.");
  };
@@ -855,7 +857,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      </Button>}
    {(status?.tapAfSupported||status?.tapAeSupported)&&<p className="text-muted-foreground">Коснитесь изображения, чтобы выбрать точку {status.tapAfSupported?"автофокуса и ":""}экспозамера. Чёрные поля неактивны. Подтверждение команды не означает успешное наведение.</p>}
    <p className="text-muted-foreground">Нативный Android-рекордер работает независимо от интерфейса. Запускайте через режим «Нативная запись» в разделе Камера; обычный предпросмотр должен быть закрыт. Видео сохраняется в «Фильмы / MULTI-CAM POV».</p>
-   {!cameras.length&&<Button variant="outline" onClick={()=>void refreshCameras()}>Разрешить камеру и показать объективы</Button>}
+   <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal max-w-full" disabled={busy||planBusy||active||discovering} onClick={()=>void refreshCameras()}>{discovering?"Обновляем список камер…":cameras.length?"Обновить список объективов":"Разрешить камеру и показать объективы"}</Button>
+   {discovering&&<p role="status" className="break-words">Проверяем актуальный список объективов Android. Запуск новой записи временно недоступен.</p>}
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
     <label>Камера<select className="w-full bg-background p-2" value={camera} disabled={active||busy||planBusy}
       onChange={e=>{const next=e.target.value;const selected=restoreNativeLensMode(cameras.find(x=>x.cameraId===next),resolution,fps);setCamera(next);setResolution(selected.size);setFps(selected.fps);}}>

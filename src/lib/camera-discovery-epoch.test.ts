@@ -1,3 +1,4 @@
+import {createCameraDiscoveryQueue} from "./camera-discovery-epoch";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { CameraDiscoveryEpoch } from "./camera-discovery-epoch";
@@ -34,4 +35,20 @@ describe("camera discovery after fold, hotplug and permission changes", () => {
     expect(code).toContain("if (current()) setNativeCameras(result.cameras)");
     expect(code).toContain("if (current()) setDevices(all.filter");
   });
+});
+
+it("coalesces camera availability bursts and discards the older profile list",async()=>{
+ const pending:Array<(value:string[])=>void>=[];
+ const seen:string[][]=[];
+ const queue=createCameraDiscoveryQueue(()=>new Promise<string[]>(resolve=>pending.push(resolve)),value=>seen.push(value),()=>{});
+ queue.refresh();queue.refresh();queue.refresh();
+ expect(pending).toHaveLength(1);
+ pending[0]!(["old"]);await Promise.resolve();
+ expect(seen).toEqual([]);expect(pending).toHaveLength(2);
+ pending[1]!(["new"]);await Promise.resolve();
+ expect(seen).toEqual([["new"]]);
+ queue.refresh();queue.dispose();
+ pending[2]!(["stale"]);await Promise.resolve();
+ expect(seen).toEqual([["new"]]);
+ queue.refresh();expect(pending).toHaveLength(3);
 });
