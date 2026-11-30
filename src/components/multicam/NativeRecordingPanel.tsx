@@ -743,6 +743,27 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      if(mounted.current)setBusy(false);
    }
  };
+ const publishDiagnosticWebm=async()=>{
+   if(busy||planRequest.current||editorTrial.current||status?.captureServiceActive!==false)return;
+   const rows=readDiagnosticExportObservations();
+   const {latestDownloadableDiagnosticExport,publishDiagnosticDownload}=await import("@/lib/native-diagnostic-download");
+   const row=latestDownloadableDiagnosticExport(rows);
+   if(!mounted.current||document.hidden||!row||!window.confirm("Сохранить подтверждённый диагностический WebM в общую папку Downloads? Файл будет доступен другим приложениям. Исходники не изменятся."))return;
+   const lease=diagnosticCaptureGate.acquire("mode-scan");
+   if(!lease)return;
+   const controller=new AbortController();editorTrial.current=controller;setBusy(true);
+   setEditorTrialNotice("Сохранение WebM в Downloads…");
+   const timer=window.setTimeout(()=>controller.abort(),90000);
+   try{
+     const safety=await checkDiagnosticSafety(true);
+     const latest=await bridge.status();
+     if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||latest.captureServiceActive!==false)throw Error("Сохранение отложено");
+     const result=await publishDiagnosticDownload(row,controller.signal);
+     if(mounted.current)setEditorTrialNotice("Downloads/MULTI-CAM POV: "+result.filename+". Android подтвердил размер и совпадение байтов."+(result.journalSaved?" Результат сохранён в диагностике.":" История диагностики не обновлена."));
+     window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
+   }catch(e){if(mounted.current)setEditorTrialNotice("Публикация не подтверждена. Клип в медиатеке сохранён. "+(e instanceof Error?e.message:"Проверьте Downloads перед повтором."));}
+   finally{window.clearTimeout(timer);editorTrial.current=null;lease.release();if(mounted.current)setBusy(false);}
+ };
  const retryGallery=async()=>{
    if(busy)return;
    setBusy(true);setError("");
@@ -882,6 +903,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {eligibleDiagnosticEditorClip(status)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testEditorImport(true)}>Продолжить цепочку сохранённой записи</Button>}
    {status?.captureServiceActive===false&&diagnosticExportCandidate(status.captureId)&&<Button type="button" variant="outline" disabled={busy||planBusy} onClick={()=>void testDiagnosticExport()}>Проверить реальный экспорт WebM</Button>}
    {editorTrial.current&&<Button type="button" variant="outline" onClick={()=>editorTrial.current?.abort()}>Отменить проверку редактора / экспорта</Button>}
+   {status?.captureServiceActive===false&&readDiagnosticExportObservations().some(row=>!!row.outputClipId)&&<Button type="button" variant="outline" disabled={busy||planBusy||active} onClick={()=>void publishDiagnosticWebm()}>Сохранить проверенный WebM в Downloads (Android 10+)</Button>}
    {editorTrialNotice&&<p role="status" className="break-words">{editorTrialNotice}</p>}
    {status&&["saved","saved_interrupted"].includes(status.state)&&<p role="status">
      Декодирование MP4: {status.mp4FirstFrameDecodable

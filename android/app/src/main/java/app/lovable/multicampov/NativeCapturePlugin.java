@@ -27,6 +27,10 @@ import com.getcapacitor.annotation.Permission;
  @Permission(alias="microphone",strings={Manifest.permission.RECORD_AUDIO})
 })
 public class NativeCapturePlugin extends Plugin {
+ private final DiagnosticDownloadWriter diagnosticDownloads = new DiagnosticDownloadWriter();
+ @PluginMethod public void diagnosticDownload(PluginCall call) {
+   diagnosticDownloads.dispatch(getContext().getApplicationContext(),call);
+ }
  private TextureView directView;
  private String directOwner;
  // Weak owner prevents a destroyed Activity from retaining a camera overlay.
@@ -291,6 +295,7 @@ public class NativeCapturePlugin extends Plugin {
  }
  @Override protected void handleOnDestroy(){
    // Capacitor may have already detached its Activity at teardown.
+   diagnosticDownloads.close();
    cameraCommandWorker.shutdownNow();
    statusWorker.shutdownNow();
    new Handler(Looper.getMainLooper()).post(this::detachDirectView);

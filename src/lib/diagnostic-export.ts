@@ -10,6 +10,7 @@ import type { NativeCameraProfile, NativeMp4Inspection } from "./native";
 import type { StabilizationProbeResult } from "./stabilization-probe";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed } from "./preview-sensor-observation";
 import { decideStabilizationForRecordedMode } from "./stabilization-policy";
+import { validExportObservation } from "./diagnostic-media-observations";
 import { auditSampledCoverage } from "./initial-audit-coverage";
 import { matchInitialAuditRecordings } from "./initial-audit-recording-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
@@ -97,7 +98,7 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
     exportDiagnosticObservations:(input.exportObservations??[]).slice(-64).map(row=>({
       camera:camera2(row.cameraId),width:safeNumber(row.width),height:safeNumber(row.height),fps:safeNumber(row.fps),
       outputWidth:safeNumber(row.outputWidth),outputHeight:safeNumber(row.outputHeight),outputBytes:safeNumber(row.outputBytes),durationSeconds:safeNumber(row.durationSeconds),
-      verifiedSeekFrames:row.verifiedSeekFrames===1||row.verifiedSeekFrames===2?row.verifiedSeekFrames:0,source:"persisted-webm-render-first-frame",downloadsPublicationVerified:false,fullPipelineVerified:false,
+      verifiedSeekFrames:row.verifiedSeekFrames===1||row.verifiedSeekFrames===2?row.verifiedSeekFrames:0,source:"persisted-webm-render-first-frame",downloadsPublicationVerified:validExportObservation(row)&&typeof row.downloadsVerifiedAt==="number",fullPipelineVerified:false,
     })),
     stabilizationTests: (input.stabilization ?? []).slice(0,64).flatMap(probe=>{
       const decision = decideStabilizationForRecordedMode(probe,{cameraId:probe.cameraId,width:probe.width,height:probe.height,fps:probe.fpsRequested});

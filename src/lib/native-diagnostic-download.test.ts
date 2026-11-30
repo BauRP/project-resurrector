@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+import {it,expect,vi} from "vitest";
+import {publishDiagnosticDownload,latestDownloadableDiagnosticExport} from "./native-diagnostic-download";
+import {EXPORT_OBSERVATION_KEY,readDiagnosticExportObservations,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import type {RecordedClip} from "./clip-persistence";
+const token="a".repeat(32),id="native-diagnostic-export-7-100";
+const row:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:2048,durationSeconds:2,checkedAt:101,outputClipId:id};
+const blob=new Blob([new Uint8Array(2048)],{type:"video/webm"});
+Object.defineProperty(blob,"slice",{value:()=>({arrayBuffer:async()=>new Uint8Array(2048).buffer})});
+const clip:RecordedClip={id,createdAt:100,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob};
+it("requires native byte readback and transfers only the linked diagnostic export",async()=>{
+ const send=vi.fn(async(c:{action:string})=>c.action==="begin"?{accepted:true}:c.action==="append"?{written:2048}:{verified:true,bytes:2048,filename:"MULTICAM-diagnostic-"+token+".webm"});
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([row]));
+ expect(await publishDiagnosticDownload(row,new AbortController().signal,{read:async()=>clip,send,token:()=>token})).toMatchObject({bytes:2048,journalSaved:true});
+ expect(readDiagnosticExportObservations()[0]?.downloadsVerifiedAt).toBeGreaterThanOrEqual(row.checkedAt);
+ localStorage.clear();
+ expect(send.mock.calls.map(c=>c[0].action)).toEqual(["begin","append","finish"]);
+ expect(latestDownloadableDiagnosticExport([{...row,outputClipId:undefined},row])).toEqual(row);
+});
+it("rejects wrong files and incomplete native confirmation",async()=>{
+ const send=vi.fn(async(c:{action:string})=>c.action==="begin"?{accepted:true}:{written:1});
+ await expect(publishDiagnosticDownload(row,new AbortController().signal,{read:async()=>({...clip,mode:"normal"}),send,token:()=>token})).rejects.toThrow("изменён");
+ expect(send).not.toHaveBeenCalled();
+ await expect(publishDiagnosticDownload(row,new AbortController().signal,{read:async()=>clip,send,token:()=>token})).rejects.toThrow("блок");
+ expect(send.mock.calls.map(c=>c[0].action)).toEqual(["begin","append","abort"]);
+});
+
+it("does not attach a late Downloads acknowledgement to a different saved export",()=>{
+ const replacement={...row,checkedAt:102,outputClipId:"native-diagnostic-export-7-102"};
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([replacement]));
+ try{
+  expect(recordDiagnosticDownloadVerification(row,103)).toBe(false);
+  expect(readDiagnosticExportObservations()).toEqual([replacement]);
+  expect(recordDiagnosticDownloadVerification(replacement,101)).toBe(false);
+ }finally{localStorage.clear();}
+});

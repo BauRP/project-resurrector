@@ -26,6 +26,8 @@ function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObse
 export interface DiagnosticExportObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;
  outputWidth:number;outputHeight:number;outputBytes:number;durationSeconds:number|null;checkedAt:number;
+ outputClipId?:string;
+ downloadsVerifiedAt?:number;
  verifiedSeekFrames?:number;
 }
 export const EXPORT_OBSERVATION_KEY="multicam-diagnostic-export-v1";
@@ -36,6 +38,8 @@ export function validExportObservation(v:unknown):v is DiagnosticExportObservati
  return typeof x.cameraId==="string"&&!!x.cameraId&&
  [x.captureId,x.width,x.height,x.fps,x.outputWidth,x.outputHeight,x.outputBytes,x.checkedAt].every(positive)&&
  x.outputWidth===1280&&x.outputHeight===720&&x.outputBytes>=1024&&x.outputBytes<=MAX_DIAGNOSTIC_EXPORT_BYTES&&
+ (x.downloadsVerifiedAt===undefined||(positive(x.downloadsVerifiedAt)&&x.downloadsVerifiedAt>=x.checkedAt&&typeof x.outputClipId==="string"))&&
+ (x.outputClipId===undefined||(typeof x.outputClipId==="string"&&x.outputClipId.startsWith("native-diagnostic-export-"+x.captureId+"-")&&/^\d{1,16}$/.test(x.outputClipId.slice(("native-diagnostic-export-"+x.captureId+"-").length))))&&
  (x.verifiedSeekFrames===undefined||[0,1,2].includes(x.verifiedSeekFrames))&&
  (x.durationSeconds===null||(typeof x.durationSeconds==="number"&&Number.isFinite(x.durationSeconds)&&x.durationSeconds>0));
 }
@@ -80,4 +84,19 @@ export function diagnosticExportCandidate(captureId:number|undefined):Diagnostic
  // that cannot be exported. Keep the latest eligible row for this capture.
  return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity,r=>
   r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)[0]??null;
+}
+
+/** Historical readback evidence, not proof of current public file existence. */
+export function recordDiagnosticDownloadVerification(row:DiagnosticExportObservation,verifiedAt:number):boolean{
+ if(!validExportObservation(row)||!row.outputClipId||!positive(verifiedAt)||verifiedAt<row.checkedAt)return false;
+ try{
+  const rows=readDiagnosticExportObservations();
+  const index=rows.findIndex(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&
+   x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.outputClipId===row.outputClipId&&
+   x.outputBytes===row.outputBytes&&x.checkedAt===row.checkedAt);
+  if(index<0)return false;
+  rows[index]={...rows[index]!,downloadsVerifiedAt:Math.max(verifiedAt,rows[index]!.downloadsVerifiedAt??0)};
+  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify(rows));
+  return true;
+ }catch{return false;}
 }

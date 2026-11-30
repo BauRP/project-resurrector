@@ -1,0 +1,62 @@
+import {registerPlugin} from "@capacitor/core";
+import {bounded} from "./async";
+import {readPersistedClip,type RecordedClip} from "./clip-persistence";
+import {MAX_DIAGNOSTIC_EXPORT_BYTES,validExportObservation,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+type Reply={accepted?:boolean;written?:number;verified?:boolean;bytes?:number;filename?:string};
+type Command={action:"begin"|"append"|"finish"|"abort";token:string;bytes?:number;offset?:number;data?:string};
+const bridge=registerPlugin<{diagnosticDownload(command:Command):Promise<Reply>}>("NativeCapture");
+const CHUNK=128*1024;
+function readChunk(blob:Blob):Promise<ArrayBuffer>{
+ if(typeof blob.arrayBuffer==="function")return blob.arrayBuffer();
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>reader.result instanceof ArrayBuffer?resolve(reader.result):reject(Error("Блок недоступен"));
+  reader.onerror=reader.onabort=()=>reject(Error("Блок не прочитан"));
+  reader.readAsArrayBuffer(blob);
+ });
+}
+export function latestDownloadableDiagnosticExport(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation|null{
+ return [...rows].reverse().find(row=>validExportObservation(row)&&!!row.outputClipId)??null;
+}
+export async function publishDiagnosticDownload(row:DiagnosticExportObservation,signal:AbortSignal,
+ deps:{read:(id:string)=>Promise<RecordedClip>;send:(command:Command)=>Promise<Reply>;token:()=>string}={
+ read:readPersistedClip,send:command=>bridge.diagnosticDownload(command),
+ token:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),
+ }):Promise<{filename:string;bytes:number;journalSaved:boolean}>{
+ const active=()=>{if(signal.aborted)throw Error("Передача отменена");};
+ active();
+ if(!validExportObservation(row)||!row.outputClipId)throw Error("Нет связанного файла экспорта");
+ const clip=await deps.read(row.outputClipId);
+ active();
+ if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||
+    clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes||clip.blob.size>MAX_DIAGNOSTIC_EXPORT_BYTES)
+   throw Error("Сохранённый WebM изменён");
+ const token=deps.token();
+ if(!/^[a-f0-9]{32}$/.test(token))throw Error("Некорректный ID передачи");
+ const send=(command:Command)=>bounded(deps.send(command),command.action==="finish"?30000:8000,"Android не подтвердил передачу");
+ let started=false,finished=false;
+ try{
+   started=true;
+   const begin=await send({action:"begin",token,bytes:clip.blob.size});
+   active();
+   if(begin.accepted!==true)throw Error("Android не принял файл");
+   for(let offset=0;offset<clip.blob.size;offset+=CHUNK){
+     active();
+     const bytes=new Uint8Array(await bounded(readChunk(clip.blob.slice(offset,offset+CHUNK)),8000,"Чтение блока"));
+     active();
+     let text="";
+     for(let i=0;i<bytes.length;i++)text+=String.fromCharCode(bytes[i]!);
+     const ack=await send({action:"append",token,offset,data:btoa(text)});
+     active();
+     if(ack.written!==offset+bytes.length)throw Error("Android не подтвердил блок");
+   }
+   const result=await send({action:"finish",token});
+   active();
+   if(result.verified!==true||result.bytes!==clip.blob.size||result.filename!=="MULTICAM-diagnostic-"+token+".webm")
+      throw Error("Downloads не подтвердил файл");
+   finished=true;
+   return {filename:result.filename,bytes:result.bytes,journalSaved:recordDiagnosticDownloadVerification(row,Date.now())};
+ }finally{
+   if(started&&!finished)void send({action:"abort",token}).catch(()=>undefined);
+ }
+}
