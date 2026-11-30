@@ -24,11 +24,25 @@ import com.getcapacitor.annotation.Permission;
 
 @CapacitorPlugin(name="NativeCapture", permissions={
  @Permission(alias="camera",strings={Manifest.permission.CAMERA}),
- @Permission(alias="microphone",strings={Manifest.permission.RECORD_AUDIO})
+ @Permission(alias="microphone",strings={Manifest.permission.RECORD_AUDIO}),
+ @Permission(alias="legacyDownloads",strings={Manifest.permission.WRITE_EXTERNAL_STORAGE})
 })
 public class NativeCapturePlugin extends Plugin {
  private final DiagnosticDownloadWriter diagnosticDownloads = new DiagnosticDownloadWriter();
  @PluginMethod public void diagnosticDownload(PluginCall call) {
+   if ("begin".equals(call.getString("action")) &&
+       android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q &&
+       getPermissionState("legacyDownloads") != com.getcapacitor.PermissionState.GRANTED) {
+     requestPermissionForAlias("legacyDownloads",call,"diagnosticDownloadPermission");
+     return;
+   }
+   diagnosticDownloads.dispatch(getContext().getApplicationContext(),call);
+ }
+ @com.getcapacitor.annotation.PermissionCallback
+ private void diagnosticDownloadPermission(PluginCall call) {
+   if (getPermissionState("legacyDownloads") != com.getcapacitor.PermissionState.GRANTED) {
+     call.reject("Разрешение на сохранение в Downloads не предоставлено"); return;
+   }
    diagnosticDownloads.dispatch(getContext().getApplicationContext(),call);
  }
  private TextureView directView;

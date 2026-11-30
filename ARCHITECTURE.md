@@ -776,3 +776,6 @@ Explicit user consent permits a linked diagnostic WebM to be copied from Indexed
 
 ### 2026-11-30: package 37 — selectable diagnostic Downloads continuation
 All retained linked WebM export observations can be selected explicitly, with unconfirmed publications first and historical readback status visible. The selected ID is revalidated against the current observation before transfer; no automatic replacement by another recording. Responsive full-width controls and labels, no new background observers. CI #1914 passed all 1230 unit tests but failed TS2375 in a legacy test fixture assigning undefined to an exact optional property; the fixture now omits the field. Added selection and anonymous publication-evidence tests. Package 37 CI pending.
+
+### 2026-11-30: package 38 — legacy Android diagnostic Downloads
+On Android 7–9 the explicit Downloads action requests the existing legacy storage permission, checks mounted storage, creates a unique new file and verifies the entire copied content with SHA-256 readback. Android 10+ retains MediaStore. Existing files and private originals are not overwritten. Failed new copies are removed. The begin deadline accommodates Android permission UI. Prior CI #1915: completed/success. New CI pending.

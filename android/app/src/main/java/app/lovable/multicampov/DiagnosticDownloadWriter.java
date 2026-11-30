@@ -52,8 +52,9 @@ final class DiagnosticDownloadWriter {
                     if (id == null || !id.matches("[a-f0-9]{32}"))
                         throw new IllegalArgumentException("Некорректный ID передачи");
                     if ("begin".equals(action)) {
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
-                            throw new IllegalStateException("Подтверждённая публикация Downloads доступна с Android 10");
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            throw new IllegalStateException("Android не разрешил сохранение в Downloads");
                         if (stage != null) throw new IllegalStateException("Предыдущая передача ещё активна");
                         int size = call.getInt("bytes", 0);
                         if (size < 1024 || size > MAX_BYTES) throw new IllegalArgumentException("Недопустимый размер WebM");
@@ -115,7 +116,7 @@ final class DiagnosticDownloadWriter {
     }
 
     private JSObject publish(Context context) throws Exception {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw new IllegalStateException("Android 10 required");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return publishLegacy(context);
         android.content.ContentResolver resolver = context.getContentResolver();
         String filename = "MULTICAM-diagnostic-" + token + ".webm";
         ContentValues values = new ContentValues();
@@ -159,6 +160,55 @@ final class DiagnosticDownloadWriter {
             return result;
         } finally {
             if (!confirmed) try { resolver.delete(uri, null, null); } catch (Exception ignored) {}
+        }
+    }
+
+    /** Android 7–9: the existing legacy write permission is requested only
+     * for this explicit save. Never open an existing public file for writing. */
+    private JSObject publishLegacy(Context context) throws Exception {
+        if (context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
+            throw new IllegalStateException("Downloads недоступна или разрешение отозвано");
+        File root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getCanonicalFile();
+        File dir = new File(root, "MULTI-CAM POV");
+        if ((!dir.isDirectory() && !dir.mkdirs()) || !dir.getCanonicalFile().equals(dir))
+            throw new IllegalStateException("Не удалось открыть папку Downloads");
+        String filename = "MULTICAM-diagnostic-" + token + ".webm";
+        File target = new File(dir, filename);
+        if (closed || !target.createNewFile())
+            throw new IllegalStateException("Новый файл Downloads не создан; существующие файлы не изменены");
+        boolean confirmed = false;
+        try {
+            byte[] buffer = new byte[64 * 1024];
+            MessageDigest sourceDigest = MessageDigest.getInstance("SHA-256");
+            int copied = 0;
+            try (InputStream in = new FileInputStream(stage); FileOutputStream out = new FileOutputStream(target)) {
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (closed || copied + n > expected) throw new IllegalStateException("Передача остановлена");
+                    out.write(buffer, 0, n); sourceDigest.update(buffer, 0, n); copied += n;
+                }
+                out.getFD().sync();
+            }
+            if (closed || copied != expected || target.length() != expected)
+                throw new IllegalStateException("Неполная запись");
+            MessageDigest readDigest = MessageDigest.getInstance("SHA-256");
+            int read = 0;
+            try (InputStream in = new FileInputStream(target)) {
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (closed || read + n > expected) throw new IllegalStateException("Неверный размер файла");
+                    readDigest.update(buffer, 0, n); read += n;
+                }
+            }
+            if (closed || read != expected || !MessageDigest.isEqual(sourceDigest.digest(), readDigest.digest()))
+                throw new IllegalStateException("Байты опубликованного WebM отличаются");
+            JSObject result = new JSObject();
+            result.put("verified", true); result.put("bytes", read); result.put("filename", filename);
+            confirmed = true;
+            return result;
+        } finally {
+            if (!confirmed) target.delete();
         }
     }
 }

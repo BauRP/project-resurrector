@@ -912,13 +912,13 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {editorTrial.current&&<Button type="button" variant="outline" onClick={()=>editorTrial.current?.abort()}>Отменить проверку редактора / экспорта</Button>}
    {status?.captureServiceActive===false&&downloadRows.length>0&&<details className="min-w-0 rounded border border-border p-2">
      <summary className="min-h-11 cursor-pointer break-words">Downloads: {downloadRows.filter(row=>!!row.downloadsVerifiedAt).length}/{downloadRows.length} экспортов ранее подтверждены</summary>
-     <label className="block break-words" htmlFor="diagnostic-download-choice">Выберите диагностический WebM (Android 10+)</label>
+     <label className="block break-words" htmlFor="diagnostic-download-choice">Выберите диагностический WebM</label>
      <select id="diagnostic-download-choice" className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-border bg-background" value={selectedDownload?.outputClipId??""} disabled={busy||planBusy||active} onChange={e=>setDownloadChoice(e.target.value)}>
        <option value="">Выберите файл</option>
        {downloadRows.map(row=><option key={row.outputClipId} value={row.outputClipId}>CAM {row.cameraId} · {row.width}×{row.height} · {row.fps} FPS · {row.downloadsVerifiedAt?"ранее сохранён":"не подтверждён"}</option>)}
      </select>
      <Button type="button" variant="outline" className="mt-2 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!selectedDownload} onClick={()=>void publishDiagnosticWebm(selectedDownload?.outputClipId??"")}>Сохранить выбранный WebM в Downloads</Button>
-     <p className="mt-1 break-words text-muted-foreground">Подтверждение относится к прошлой публикации. Файл мог быть удалён пользователем.</p>
+     <p className="mt-1 break-words text-muted-foreground">На Android 7–9 потребуется разрешение на сохранение. Подтверждение относится к прошлой публикации: файл мог быть удалён пользователем.</p>
    </details>}
    {editorTrialNotice&&<p role="status" className="break-words">{editorTrialNotice}</p>}
    {status&&["saved","saved_interrupted"].includes(status.state)&&<p role="status">

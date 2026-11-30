@@ -44,7 +44,7 @@ export async function publishDiagnosticDownload(row:DiagnosticExportObservation,
    throw Error("Сохранённый WebM изменён");
  const token=deps.token();
  if(!/^[a-f0-9]{32}$/.test(token))throw Error("Некорректный ID передачи");
- const send=(command:Command)=>bounded(deps.send(command),command.action==="finish"?30000:8000,"Android не подтвердил передачу");
+ const send=(command:Command)=>bounded(deps.send(command),command.action==="finish"||command.action==="begin"?30000:8000,"Android не подтвердил передачу");
  let started=false,finished=false;
  try{
    started=true;
