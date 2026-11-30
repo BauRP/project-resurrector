@@ -6,16 +6,9 @@ import {validExportObservation,readDiagnosticExportObservations,sameDiagnosticEx
 import type {DiagnosticFrameDecodeResult} from "./native-diagnostic-frame-decode";
 type Command={action:"begin"|"append"|"finish"|"abort";token:string;captureId?:number;bytes?:number;offset?:number;data?:string};
 type Reply=Partial<DiagnosticFrameDecodeResult>&{accepted?:boolean;written?:number};
-export interface DiagnosticWebmDecodeProof {output:DiagnosticExportObservation;frames:number;checkedAt:number}
-const KEY="multicam-diagnostic-webm-decode-v1";
+import {WEBM_DECODE_KEY,readDiagnosticWebmDecodeProofs,type DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
+export {readDiagnosticWebmDecodeProofs,type DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
 const bridge=registerPlugin<{diagnosticWebmDecode(command:Command):Promise<Reply>;cancelDiagnosticWebmDecode(command:{token:string}):Promise<void>}>("NativeCapture");
-export function readDiagnosticWebmDecodeProofs():DiagnosticWebmDecodeProof[]{
- try{
-  const raw=localStorage.getItem(KEY);if(!raw||raw.length>65536)return [];
-  const rows:unknown=JSON.parse(raw);
-  return Array.isArray(rows)?rows.slice(-64).filter((x):x is DiagnosticWebmDecodeProof=>!!x&&validExportObservation(x.output)&&!!x.output.outputClipId&&Number.isSafeInteger(x.frames)&&x.frames>=2&&x.frames<=600&&Number.isSafeInteger(x.checkedAt)&&x.checkedAt>=x.output.checkedAt):[];
- }catch{return [];}
-}
 export function confirmedWebmDecode(row:DiagnosticExportObservation,result:Reply):boolean{
  return validExportObservation(row)&&!!row.outputClipId&&result.captureId===row.captureId&&result.bytes===row.outputBytes&&
  result.width===row.outputWidth&&result.height===row.outputHeight&&result.complete===true&&result.inputEnded===true&&
@@ -49,7 +42,7 @@ export async function runDiagnosticWebmDecode(row:DiagnosticExportObservation,si
   const result=await send({action:"finish",token,captureId:row.captureId});active();
   if(!confirmedWebmDecode(row,result)||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Полное декодирование WebM не подтверждено");
   const proof={output:row,frames:result.decoded!,checkedAt:Date.now()};
-  localStorage.setItem(KEY,JSON.stringify([...readDiagnosticWebmDecodeProofs().filter(x=>x.output.outputClipId!==row.outputClipId),proof].slice(-64)));
+  localStorage.setItem(WEBM_DECODE_KEY,JSON.stringify([...readDiagnosticWebmDecodeProofs().filter(x=>x.output.outputClipId!==row.outputClipId),proof].slice(-64)));
   return proof;
  }finally{
   signal.removeEventListener("abort",cancel);cancel();

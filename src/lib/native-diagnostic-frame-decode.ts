@@ -9,6 +9,11 @@ export interface DiagnosticFrameDecodeProof extends DiagnosticFrameDecodeResult 
  cameraId:string;fps:number;checkedAt:number;
 }
 const KEY="multicam-diagnostic-frame-decode-v1";
+export function persistDiagnosticFrameDecodeProof(proof:DiagnosticFrameDecodeProof):void{
+ if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");
+ const rows=readDiagnosticFrameDecodeProofs().filter(p=>p.captureId!==proof.captureId);
+ localStorage.setItem(KEY,JSON.stringify([...rows,proof].slice(-64)));
+}
 const bridge=registerPlugin<{
  diagnosticFrameDecode(options:{captureId:number;token:string}):Promise<DiagnosticFrameDecodeResult>;
  cancelDiagnosticFrameDecode(options:{token:string}):Promise<void>;
@@ -60,8 +65,7 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
   if(signal.aborted||!confirmedFrameDecode(result,status))throw Error("Полное декодирование не подтверждено");
   const proof:DiagnosticFrameDecodeProof={...result,cameraId:status.cameraId,fps:status.fps,checkedAt:Date.now()};
   if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");
-  const rows=readDiagnosticFrameDecodeProofs().filter(p=>p.captureId!==proof.captureId);
-  localStorage.setItem(KEY,JSON.stringify([...rows,proof].slice(-64)));
+  persistDiagnosticFrameDecodeProof(proof);
   return proof;
  }finally{signal.removeEventListener("abort",cancel);cancel();}
 }

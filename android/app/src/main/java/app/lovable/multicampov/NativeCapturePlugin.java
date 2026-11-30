@@ -97,7 +97,11 @@ public class NativeCapturePlugin extends Plugin {
      Long id=call.getLong("captureId");
      if(id==null||id<=0||!allowed.getAsBoolean()||!frameDecodeRunning.compareAndSet(false,true))
        throw new IllegalStateException("Декодер занят или запись недоступна");
-     try{return NativeDiagnosticFrameDecoder.inspect(file,id,bytes,allowed,true);}
+     try{
+       boolean mp4="mp4".equals(call.getString("format"));
+       if(!mp4 && bytes>16*1024*1024)throw new IllegalStateException("Предел WebM");
+       return NativeDiagnosticFrameDecoder.inspect(file,id,bytes,allowed,!mp4);
+     }
      finally{frameDecodeRunning.set(false);}
    });
  }

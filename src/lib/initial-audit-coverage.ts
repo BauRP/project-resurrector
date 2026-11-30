@@ -1,3 +1,4 @@
+import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
 import {validDiagnosticFrameDecodeProof,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
@@ -180,4 +181,33 @@ export function auditFullMp4Modes(passport:CameraAuditCheckpoint,history:NativeA
   if(matches.length&&matches.every(x=>x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"]&&x.bytes===row["savedBytes"]&&typeof row["savedAt"]==="number"&&x.checkedAt>=row["savedAt"]&&x.submitted===matches[0]!.submitted))modes.add(k);
  }
  return modes.size;
+}
+
+export interface AuditFullDecodeCandidate {editor:DiagnosticEditorObservation;output:DiagnosticExportObservation;mp4Done:boolean;webmDone:boolean}
+export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):AuditFullDecodeCandidate[]{
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ const conflicted=conflictingAuditCaptureIds(rows);
+ const result:AuditFullDecodeCandidate[]=[];
+ for(const editor of editors.slice(-64).filter(validObservation)){
+  if(conflicted.has(editor.captureId)||!modes.some(m=>m.recorded&&m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
+  const same=(x:{captureId:number;cameraId:string;width:number;height:number;fps:number})=>x.captureId===editor.captureId&&x.cameraId===editor.cameraId&&x.width===editor.width&&x.height===editor.height&&x.fps===editor.fps;
+  const original=rows.find(row=>row?.["captureId"]===editor.captureId&&row["cameraId"]===editor.cameraId&&row["width"]===editor.width&&row["height"]===editor.height&&row["fps"]===editor.fps&&row["diagnosticClip"]===true&&row["state"]==="saved"&&row["audioRequested"]===false&&row["savedBytes"]===editor.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row));
+  if(!original)continue;
+  const related=exports.slice(-64).filter(validExportObservation).filter(x=>x.captureId===editor.captureId);
+  if(related.some(x=>!same(x)))continue;
+  const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt).sort((a,b)=>b.checkedAt-a.checkedAt);
+  const output=outputs[0];
+  if(!output||outputs.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
+  const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
+  const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted);
+  result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
+ }
+ return result.sort((a,b)=>b.editor.checkedAt-a.editor.checkedAt).filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId)===i);
+}
+export function auditFullDecodeCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):{fullMp4:number;fullWebm:number;fullChain:number}{
+ const modes=[...plannedRecordingKeys(passport)].map(k=>{const [cameraId,w,h,fps]=JSON.parse(k) as [string,number,number,number];return {cameraId,size:w+"x"+h,fps,recorded:true,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false};});
+ const pairs=fullDecodeCandidates(history,modes,editors,exports,mp4,webm);
+ const keys=(predicate:(x:AuditFullDecodeCandidate)=>boolean)=>new Set(pairs.filter(predicate).map(x=>key(x.editor.cameraId,x.editor.width,x.editor.height,x.editor.fps))).size;
+ return {fullMp4:auditFullMp4Modes(passport,history,mp4),fullWebm:keys(x=>x.webmDone),fullChain:keys(x=>x.mp4Done&&x.webmDone)};
 }

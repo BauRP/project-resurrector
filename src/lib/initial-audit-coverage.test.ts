@@ -1,3 +1,4 @@
+import {auditFullDecodeCoverage,fullDecodeCandidates} from "./initial-audit-coverage";
 import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates} from "./initial-audit-coverage";
@@ -176,4 +177,23 @@ it("counts full MP4 decoding only once for the durable matching planned mode",()
  expect(auditFullMp4Modes(passport,history,[{...proof,bytes:99999}])).toBe(0);
  expect(auditFullMp4Modes(passport,history,[proof,{...proof,cameraId:"front"}])).toBe(0);
  expect(auditFullMp4Modes(passport,history,[{...proof,checkedAt:99}])).toBe(0);
+});
+
+it("counts a full chain only when both decoder proofs match the same durable capture and current export",()=>{
+ const original={...row,diagnosticClip:true};
+ const history={...h,entries:[original]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const mp4={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ const webm={output,frames:60,checkedAt:140};
+ const coverage=(m:typeof mp4[],w:typeof webm[],exports=[output])=>auditFullDecodeCoverage(passport,history,[editor],exports,m,w);
+ expect(coverage([mp4],[webm])).toEqual({fullMp4:1,fullWebm:1,fullChain:1});
+ expect(coverage([mp4,mp4],[webm,webm]).fullChain).toBe(1);
+ expect(coverage([],[webm]).fullChain).toBe(0);
+ expect(coverage([mp4],[{...webm,output:{...output,outputBytes:4097}}]).fullChain).toBe(0);
+ expect(coverage([mp4],[webm,{...webm,frames:59}]).fullChain).toBe(0);
+ expect(coverage([mp4],[webm],[{...output,outputClipId:"native-diagnostic-export-1-121",checkedAt:121}]).fullChain).toBe(0);
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[output]);
+ expect(fullDecodeCandidates(history,modes,[editor],[output],[mp4],[])[0]).toMatchObject({mp4Done:true,webmDone:false});
+ expect(fullDecodeCandidates({...history,entries:[original,{...original,cameraId:"front"}]},modes,[editor],[output],[mp4],[webm])).toEqual([]);
 });

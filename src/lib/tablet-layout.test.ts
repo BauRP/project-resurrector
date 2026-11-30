@@ -137,3 +137,12 @@ it("gives advanced diagnostics the full tablet Settings width without creating a
  expect(settings.match(/<NativeRecordingPanel /g)).toHaveLength(1);
  expect(settings.match(/<CameraDiagnostics /g)).toHaveLength(1);
 });
+
+it("keeps the long diagnostic mode plan two-column only in single-pane tablets",()=>{
+ const css=readFileSync("src/styles.css","utf8");
+ const rule=css.slice(css.indexOf("/* Long diagnostic mode plans"));
+ expect(rule).toContain('data-tablet-layout="portrait"]:not([data-separating-fold="true"])');
+ expect(rule).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(rule).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+ expect(readFileSync("src/components/multicam/NativeRecordingPanel.tsx","utf8")).toContain('className="diagnostic-plan-grid"');
+});

@@ -68,7 +68,7 @@ final class DiagnosticDownloadWriter {
                             throw new IllegalStateException("Android не разрешил сохранение в Downloads");
                         if (stage != null) throw new IllegalStateException("Предыдущая передача ещё активна");
                         int size = call.getInt("bytes", 0);
-                        if (size < 1024 || size > MAX_BYTES) throw new IllegalArgumentException("Недопустимый размер WebM");
+                        if (size < 1024 || size > (finish==null?MAX_BYTES:32*1024*1024)) throw new IllegalArgumentException("Недопустимый размер WebM");
                         stage = File.createTempFile("diagnostic-webm-", ".tmp", context.getCacheDir());
                         token = id; expected = size; written = 0; stageGeneration=generation.get();
                         renewExpiry();

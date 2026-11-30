@@ -2098,3 +2098,14 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+/* Long diagnostic mode plans use the full available tablet workspace.
+ * Separating folds and compact windows retain a single column. */
+.diagnostic-plan-grid { min-width:0; }
+.diagnostic-plan-grid > * { min-width:0; overflow-wrap:anywhere; }
+@media (min-width: 760px) {
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .diagnostic-plan-grid,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .diagnostic-plan-grid {
+   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;align-items:start;
+ }
+}

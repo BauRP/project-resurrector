@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+import {beforeEach,it,expect,vi} from "vitest";
+import {decodeArchivedDiagnosticMp4} from "./native-diagnostic-archived-decode";
+import {EDITOR_OBSERVATION_KEY} from "./diagnostic-media-observations";
+import {readDiagnosticFrameDecodeProofs} from "./native-diagnostic-frame-decode";
+import type {RecordedClip} from "./clip-persistence";
+const row={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:4096,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(4096)],{type:"video/mp4"})};
+beforeEach(()=>{localStorage.clear();localStorage.setItem(EDITOR_OBSERVATION_KEY,JSON.stringify([row]));});
+function deps(){
+ const send=vi.fn(async(command:Parameters<NonNullable<Parameters<typeof decodeArchivedDiagnosticMp4>[2]>["send"]>[0])=>{
+  if(command.action==="begin")return {accepted:true};
+  if(command.action==="append")return {written:4096};
+  if(command.action==="finish")return {captureId:7,bytes:4096,width:1280,height:720,submitted:120,decoded:120,complete:true,inputEnded:true,outputEnded:true,reason:"completed"};
+  return {};
+ });
+ return {read:vi.fn(async()=>clip),send,cancel:vi.fn(async()=>{}),token:()=>"a".repeat(32)};
+}
+it("streams the existing exact archived MP4 and persists only completed native output",async()=>{
+ const d=deps();
+ const result=await decodeArchivedDiagnosticMp4(row,new AbortController().signal,d);
+ expect(result.decoded).toBe(120);
+ expect(d.send).toHaveBeenCalledWith({action:"finish",token:"a".repeat(32),captureId:7,format:"mp4"});
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([result]);
+});
+it("rejects a changed archive or incomplete transfer without saving evidence",async()=>{
+ const d=deps();d.read.mockResolvedValueOnce({...clip,cameraDeviceId:"front"});
+ await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,d)).rejects.toThrow("изменена");
+ expect(d.send).not.toHaveBeenCalled();
+ d.send.mockResolvedValueOnce({accepted:true}).mockResolvedValueOnce({written:1});
+ await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,d)).rejects.toThrow("Неполная");
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([]);
+});

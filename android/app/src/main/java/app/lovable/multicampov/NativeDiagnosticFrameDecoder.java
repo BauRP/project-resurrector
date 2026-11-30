@@ -48,6 +48,8 @@ final class NativeDiagnosticFrameDecoder {
                 }
             }
             if(format==null) throw new IllegalStateException("Видеодорожка отсутствует");
+            if(!webm && !"video/avc".equals(format.getString(MediaFormat.KEY_MIME)))
+                throw new IllegalStateException("Ожидался AVC MP4");
             if(webm && !"video/x-vnd.on2.vp8".equals(format.getString(MediaFormat.KEY_MIME)))
                 throw new IllegalStateException("Ожидался VP8 WebM");
             width=format.getInteger(MediaFormat.KEY_WIDTH);
