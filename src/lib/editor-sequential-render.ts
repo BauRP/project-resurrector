@@ -101,7 +101,7 @@ export function planSequentialVideoRender(
       const start=boundaries[i]!,end=boundaries[i+1]!;
       const active=originalParts.filter(p=>p.timelineStart<=start+1e-6&&p.timelineEnd>=end-1e-6).sort((a,b)=>track(a)-track(b));
       if(preserveGaps&&!active.length)continue;
-      if(end-start<.25||!active.length||active.length>2||(active.length===2&&track(active[0]!)===track(active[1]!)))
+      if((!preserveGaps&&end-start<.25)||!active.length||active.length>2||(active.length===2&&track(active[0]!)===track(active[1]!)))
         throw Error("Наложение поддерживает две разные дорожки, без пропусков и участков короче 0,25 секунды.");
       const slice=(p:SequentialPart):SequentialPart=>({
         ...p,segment:{...p.segment,start,in:p.segment.in+(start-p.timelineStart)*p.segment.speed,

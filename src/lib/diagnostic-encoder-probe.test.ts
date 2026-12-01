@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -125,4 +125,19 @@ it("distinguishes removed encoder declarations from mismatched or incomplete met
  expect(encoderCandidateStillDeclared(mode,{...response,encoders:[]})).toBe(false);
  expect(encoderCandidateStillDeclared(mode,{...response,fps:60})).toBeNull();
  expect(encoderCandidateStillDeclared(mode,{...response,encoders:undefined} as unknown as typeof response)).toBeNull();
+});
+
+
+it("queries four exact declarations sequentially, keeps empty valid replies, and never accepts a different mode",async()=>{
+ const modes=encoderQueryModes([]).slice(0,5);
+ const accepted=vi.fn();
+ const query=vi.fn(async(m:typeof modes[number])=>({...m,source:"test",encoders:[],...(m===modes[1]?{fps:25}:{})}));
+ const result=await queryEncoderDeclarationsBatch(modes,new AbortController().signal,{query,active:()=>true,accepted});
+ expect(query).toHaveBeenCalledTimes(4);expect(result).toEqual({completed:3,failed:1});
+ expect(accepted.mock.calls.map(c=>c[0])).toEqual([modes[0],modes[2],modes[3]]);
+ const ctrl=new AbortController();
+ const stopped=vi.fn(async(m:typeof modes[number])=>{ctrl.abort();return {...m,source:"test",encoders:[]};});
+ accepted.mockClear();
+ expect(await queryEncoderDeclarationsBatch(modes,ctrl.signal,{query:stopped,active:()=>true,accepted})).toEqual({completed:0,failed:0});
+ expect(stopped).toHaveBeenCalledTimes(1);expect(accepted).not.toHaveBeenCalled();
 });

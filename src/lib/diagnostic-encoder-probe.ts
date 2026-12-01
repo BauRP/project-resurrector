@@ -170,3 +170,25 @@ export function encoderCandidateStillDeclared(mode:EncoderProbeMode,response:imp
  if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return null;
  return encoderModesFromQuery(request,response).some(m=>encoderProbeKey(m)===encoderProbeKey(mode));
 }
+
+
+/** Metadata-only scan. A successful exact empty response is a completed
+ * query, never evidence that a camera/encoder recording works. */
+export async function queryEncoderDeclarationsBatch(
+ modes:readonly EncoderQueryMode[],signal:AbortSignal,
+ deps:{query:(mode:EncoderQueryMode)=>Promise<import("./native").NativeEncoderSupport>;active:()=>boolean;accepted:(mode:EncoderQueryMode,response:import("./native").NativeEncoderSupport)=>void}
+):Promise<{completed:number;failed:number}>{
+ let completed=0,failed=0;const seen=new Set<string>();
+ for(const mode of modes.slice(0,4)){
+  if(signal.aborted||!deps.active())break;
+  const key=encoderQueryKey(mode);
+  if(seen.has(key))continue;seen.add(key);
+  try{
+   const response=await bounded(deps.query(mode),5000,"MediaCodec declaration");
+   if(signal.aborted||!deps.active())break;
+   if(!encoderQueryMatches(mode,response)||!Array.isArray(response.encoders)){failed++;continue;}
+   deps.accepted(mode,response);completed++;
+  }catch{if(signal.aborted||!deps.active())break;failed++;}
+ }
+ return {completed,failed};
+}

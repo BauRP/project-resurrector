@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -145,4 +145,21 @@ it("exports forward-only timelines with real leading/interior black intervals an
  expect(reverseTimelineSample(plan,48).sourceTime).toBeCloseTo(1/48);
  expect(plan.audioParts.map(x=>[x.start,!!x.reverse])).toEqual([[.5,false],[2,false]]);
  expect(()=>planReverseTimeline([{...a,start:0}],[],[],{}, {},cfg)).toThrow();
+});
+
+
+it("renders short intersections of two different forward or reverse layers without shifting cuts or audio",()=>{
+ const a={...item,id:"a",track:1,start:0,in:0,out:1,speed:1,reverse:false};
+ const b={...a,id:"b",mediaId:"b",track:2,start:.875,in:2,out:3};
+ expect(hasShortVideoInterval([a,b])).toBe(true);
+ expect(hasShortVideoInterval([a,{...b,start:.5}])).toBe(false);
+ expect(hasShortVideoInterval([a,{...b,start:1}])).toBe(false);
+ const plan=planReverseTimeline([a,b],[],[],{}, {},cfg);
+ expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd,!!p.layer])).toEqual([[0,.875,false],[.875,1,true],[1,1.875,false]]);
+ expect(reverseTimelineSample(plan,21).layerSourceTime).toBeCloseTo(2+1/48);
+ expect(plan.audioParts.map(p=>p.start)).toEqual([0,.875]);
+ const reversed=planReverseTimeline([a,{...b,reverse:true}],[],[],{}, {},cfg);
+ expect(reverseTimelineSample(reversed,21).layerSourceTime).toBeCloseTo(3-1/48);
+ expect(()=>planReverseTimeline([a,{...b,track:1}],[],[],{}, {},cfg)).toThrow();
+ expect(()=>planReverseTimeline([a,b,{...b,id:"c",track:3}],[],[],{}, {},cfg)).toThrow();
 });

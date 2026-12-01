@@ -561,3 +561,12 @@ it("positions fixed dialogs relative to the actual centered application shell",(
  expect(shellRelativeDialogBounds(shell,{left:0,top:0,width:900,height:900})).toEqual({left:0,top:0,width:400,height:700});
  expect(shellRelativeDialogBounds(shell,{left:700,top:0,width:100,height:100}).width).toBe(0);
 });
+
+
+it("uses the actual shell origin for fixed fold dialogs without changing measured pane coordinates",()=>{
+ const code=readFileSync("src/lib/display-topology.ts","utf8");
+ expect(code).toContain('(workspace?.top??contentBounds.top)-shellTop');
+ const pane={left:240,top:320,width:300,height:250};
+ expect(shellRelativeDialogBounds({left:80,top:100,width:600,height:640},pane)).toEqual({left:160,top:220,width:300,height:250});
+ expect(pane.top).toBe(320);
+});

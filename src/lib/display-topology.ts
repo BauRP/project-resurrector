@@ -578,10 +578,11 @@ export function startDisplayAdaptation(): () => void {
     writeCss("--fold-work-left",Math.max(0,(workspace?.left??shellLeft)-shellLeft)+"px");
     writeCss("--fold-work-width",(workspace?.width??shellWidth)+"px");
     writeCss("--fold-work-height",(workspace?.height??contentBounds.height)+"px");
-    // Fixed-position modal siblings need the pane's absolute viewport top.
-    // --fold-work-y-offset is relative to scroll content and is NOT suitable
-    // for fixed dialogs. A horizontal hinge may otherwise hide the close/QR.
-    writeCss("--fold-work-top",Math.max(0,workspace?.top??contentBounds.top)+"px");
+    // Fixed descendants of the transformed app shell use shell-relative
+    // coordinates. The measured workspace remains in viewport coordinates
+    // for pane selection and recording evidence.
+    const shellTop=Number.isFinite(shell?.top)?shell!.top:0;
+    writeCss("--fold-work-top",Math.max(0,(workspace?.top??contentBounds.top)-shellTop)+"px");
     const target=document.querySelector(".editor-fold-workspace, .settings-fold-workspace, .native-camera-fold-workspace");
     if(target!==workspaceTarget){workspaceTarget=target;workspaceYOffset=0;}
     // position:relative top offsets can be measured without accumulating

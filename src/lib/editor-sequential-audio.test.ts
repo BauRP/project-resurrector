@@ -72,7 +72,7 @@ it("reverses actual PCM channels without modifying the original and maps trimmed
 
 it("reverses only the trimmed PCM range, retains fractional offsets and avoids duplicating a long source",()=>{
  const original=new Float32Array([0,1,2,3,4,5,6,7,8,9]);
- const source={numberOfChannels:1,length:10,sampleRate:10,getChannelData:()=>original} as AudioBuffer;
+ const source={numberOfChannels:1,length:10,sampleRate:10,getChannelData:()=>original} as unknown as AudioBuffer;
  const dest=new Float32Array(5);
  const createBuffer=vi.fn(()=>({getChannelData:()=>dest} as unknown as AudioBuffer));
  const audio={createBuffer} as unknown as AudioContext;
