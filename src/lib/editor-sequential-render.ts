@@ -1,10 +1,10 @@
 /** A deliberately limited but REAL multi-clip exporter: one video lane,
- * contiguous hard cuts, original per-clip audio, no transitions/overlap.
+ * contiguous hard cuts, per-clip speed and supported visual edits, original audio, no transitions/overlap.
  * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
 import type { EditorExportConfig } from "./editor-render-bridge";
-import { webmOutputSize, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
+import { webmOutputSize, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
@@ -62,26 +62,63 @@ export function planSequentialVideoRender(
   let expected=0;
   const parts:SequentialPart[]=[];
   for(const item of ordered) {
-    if(!item.mediaId || !Number.isFinite(item.start) || !Number.isFinite(item.in) ||
-       !Number.isFinite(item.out) || item.in<0 || item.out<=item.in ||
-       item.reverse || item.speed!==1 || item.look!=="Без цвета" ||
-       item.opacity!==100 || item.scale!==100 || item.posX!==0 ||
-       item.crop!=null || (item.color!=null && Object.values(item.color).some(v=>v!==0)))
-      throw Error("Склейка пока поддерживает только обычные клипы без индивидуальных эффектов, ускорения или обрезки кадра.");
+    if(!item.mediaId || !Number.isFinite(item.start)||item.start<0)
+      throw Error("Неверная позиция или источник клипа.");
+    // Reuse the same validated subset as the existing single-clip renderer.
+    // Do not silently accept reverse, custom color adjustment or broken crop.
+    const validated=planSimpleVideoRender([{...item,start:0}],[],0,false,false);
     if(Math.abs(item.start-expected)>.08)
       throw Error("На таймлайне есть пропуск или наложение: простая склейка не изменяет монтаж.");
-    const duration=item.out-item.in;
+    const duration=validated.duration;
     if(duration<.25 || duration>120)
       throw Error("Недопустимая длина одного клипа.");
-    parts.push({segment:item,timelineStart:expected,timelineEnd:expected+duration});
+    parts.push({segment:{...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})},timelineStart:expected,timelineEnd:expected+duration});
     expected+=duration;
   }
   if(expected>120)
     throw Error("Для этой локальной склейки максимум 120 секунд видео.");
   if(overlays.length>30 || overlays.some(o=>!Number.isFinite(o.start)||!Number.isFinite(o.end)||
-     o.start<0||o.end<=o.start||o.end>expected+.15||o.text.length>1000))
+     o.start<0||o.end<=o.start||o.end>expected+.15||o.text.length>1000||
+     ![o.x,o.y,o.size].every(Number.isFinite)||o.text.split("\n").length>6||o.text.split("\n").some(line=>line.length>160)))
     throw Error("Некорректные титры монтажного проекта.");
   return {parts,overlays:overlays.map(x=>({...x})),duration:expected};
+}
+
+/** Paint the exact supported segment and titles on the single existing canvas.
+ * Unedited hard cuts keep their previous contain-fit; edited geometry uses
+ * the same cover/crop semantics as the single-clip renderer. */
+export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,
+ part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,timelineTime:number):void{
+ const item=part.segment;
+ ctx.save();
+ try{
+  ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);
+  const edited=!!item.crop||item.scale!==100||item.posX!==0;
+  const crop=item.crop??{x:0,y:0,w:100,h:100};
+  const sx=video.videoWidth*crop.x/100,sy=video.videoHeight*crop.y/100;
+  const sw=video.videoWidth*crop.w/100,sh=video.videoHeight*crop.h/100;
+  const scale=(edited?Math.max(w/sw,h/sh):Math.min(w/sw,h/sh))*item.scale/100;
+  const dw=sw*scale,dh=sh*scale;
+  const filter=LOOK_FILTER[item.look]??"none";
+  if(filter!=="none"&&typeof ctx.filter!=="string")throw Error("Цветовой эффект Canvas недоступен");
+  ctx.filter=filter;ctx.globalAlpha=item.opacity/100;
+  ctx.drawImage(video,sx,sy,sw,sh,(w-dw)/2+item.posX/100*w,(h-dh)/2,dw,dh);
+ }finally{ctx.restore();}
+ for(const overlay of overlays){
+  if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;
+  ctx.save();
+  try{
+   const size=Math.max(8,Math.min(70,overlay.size));
+   const x=w*overlay.x/100,y=h*overlay.y/100;
+   ctx.font=`600 ${size}px ${overlay.font||"sans-serif"}`;ctx.textAlign="center";
+   overlay.text.split("\n").forEach((line,i)=>{
+    const top=y+i*size*1.25;
+    if(overlay.bg){ctx.fillStyle="rgba(0,0,0,0.7)";const width=ctx.measureText(line).width;ctx.fillRect(x-width/2-6,top-size,width+12,size*1.25);}
+    ctx.fillStyle=/^#[a-fA-F0-9]{6}$/.test(overlay.color)?overlay.color:"#ffffff";
+    ctx.fillText(line,x,top);
+   });
+  }finally{ctx.restore();}
+ }
 }
 
 /** Uses real video/audio decoders and the device WebM encoder. The pause between
@@ -164,6 +201,21 @@ export async function renderSequentialVideoWebm(
       }),5500,"Клип не удалось перемотать.");
     }
     video.onloadedmetadata=null;video.onseeked=null;video.onerror=null;
+    // A newly loaded clip must deliver a decoded frame before recorder
+    // resumes. Metadata and seeked alone can leave the preceding image.
+    if(!isEditorDecodedFrameReady(video)){
+      await bounded(new Promise<void>((resolve,reject)=>{
+        video.onloadeddata=()=>resolve();
+        video.oncanplay=()=>resolve();
+        video.onerror=()=>reject(Error("Кадр клипа не декодирован"));
+        if(isEditorDecodedFrameReady(video))resolve();
+      }),6500,"Истекло время декодирования кадра.");
+    }
+    video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
+    if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
+    video.playbackRate=current.segment.speed;
+    if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
+    paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,current.timelineStart);
   };
   const finishCurrentPart=()=>{
     if(stopped||completed||switching)return;
@@ -191,7 +243,7 @@ export async function renderSequentialVideoWebm(
   const draw=(nowMs:number)=>{
     if(stopped||completed||switching)return;
     const part=plan.parts[partIndex]!;
-    const position=video.currentTime-part.segment.in;
+    const position=(video.currentTime-part.segment.in)/part.segment.speed;
     // Switching and finalization are checked before render throttling.
     if(position>=part.timelineEnd-part.timelineStart-.025){
       finishCurrentPart();
@@ -204,26 +256,9 @@ export async function renderSequentialVideoWebm(
       frame=requestAnimationFrame(draw);return;
     }
     lastPaintMs=nowMs;
-    const w=output.width,h=output.height;
-    try{
-      ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);
-      const scale=Math.min(w/video.videoWidth,h/video.videoHeight);
-      const dw=video.videoWidth*scale,dh=video.videoHeight*scale;
-      ctx.drawImage(video,(w-dw)/2,(h-dh)/2,dw,dh);
-    }catch(error){
-      stop("Декодер видео перестал отдавать кадры: "+String(error));
-      return;
-    }
     const timelineTime=part.timelineStart+Math.max(0,position);
-    for(const overlay of plan.overlays){
-      if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;
-      ctx.save();
-      const size=Math.max(8,Math.min(70,overlay.size));
-      const x=w*overlay.x/100,y=h*overlay.y/100;
-      ctx.font=`bold ${size}px sans-serif`;ctx.textAlign="center";
-      ctx.fillStyle=/^#[a-fA-F0-9]{6}$/.test(overlay.color)?overlay.color:"#ffffff";
-      ctx.fillText(overlay.text.slice(0,160),x,y);ctx.restore();
-    }
+    try{paintSequentialFrame(ctx,video,part,plan.overlays,output.width,output.height,timelineTime);}
+    catch(error){stop("Декодер видео перестал отдавать кадры: "+String(error));return;}
     progressOnce(Math.max(0,Math.min(95,Math.floor(timelineTime/plan.duration*95))));
     frame=requestAnimationFrame(draw);
   };
@@ -240,6 +275,7 @@ export async function renderSequentialVideoWebm(
     const audioDest=audio.createMediaStreamDestination();
     audioSource.connect(audioDest);
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
+    if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
     stream=canvas.captureStream(30);
     for(const t of audioDest.stream.getAudioTracks())stream.addTrack(t);
     if(!stream.getAudioTracks().length||!stream.getVideoTracks().length)
@@ -256,15 +292,8 @@ export async function renderSequentialVideoWebm(
         result.size>=1024?resolve(result):reject(Error("Видеофайл получился пустым"));
       };
     });
-    // Metadata is not proof of a decoded first frame. Never throw from
-    // drawImage before the decoder delivers current video data.
-    ctx.fillStyle="#000000";ctx.fillRect(0,0,output.width,output.height);
-    if(isEditorDecodedFrameReady(video)){
-      // The initial frame is optional; the guarded RAF loop will detect a
-      // persistent codec fault and end the export with an actionable error.
-      try{ctx.drawImage(video,0,0,output.width,output.height);}
-      catch{/* Decoder may still be switching surfaces after metadata. */}
-    }
+    // Observe early recorder errors even while video.play is pending.
+    void finished.catch(()=>undefined);
     video.onended=()=>{
       if(switching||completed||stopped)return;
       const current=plan.parts[partIndex];
@@ -277,7 +306,7 @@ export async function renderSequentialVideoWebm(
     await bounded(video.play(),4500,"Не удалось начать первый клип");
     frame=requestAnimationFrame(draw);
     watchdog=setTimeout(()=>stop("Локальная склейка превысила ограничение времени"),
-      plan.duration*1700+30000);
+      plan.duration*1700+plan.parts.length*22000+15000);
     const blob=await finished;
     if(stopped||signal.aborted)throw Error("Склейка отменена");
     progressOnce(100);
@@ -292,7 +321,7 @@ export async function renderSequentialVideoWebm(
     window.removeEventListener("pagehide",abort);
     try{video.pause();if(recorder&&recorder.state!=="inactive")recorder.stop();}catch{/*cleanup*/}
     stream?.getTracks().forEach(t=>t.stop());
-    video.onended=null;video.onloadedmetadata=null;video.onseeked=null;video.onerror=null;
+    video.onended=null;video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     video.removeAttribute("src");video.load();video.remove();
     if(currentUrl)URL.revokeObjectURL(currentUrl);
     if(audio)void audio.close().catch(()=>undefined);

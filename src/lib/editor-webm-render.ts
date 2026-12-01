@@ -66,7 +66,7 @@ export function webmOutputSize(config: EditorExportConfig): {width:number;height
   return {width:output[0],height:output[1],
     bitrate:Math.round(config.bitrate*1000000)};
 }
-const LOOK_FILTER:Record<string,string>={
+export const LOOK_FILTER:Record<string,string>={
   "Без цвета":"none","Тёплый":"sepia(.25) saturate(1.2)",
   "Холодный":"hue-rotate(190deg) saturate(.9)","Ч/Б":"grayscale(1) contrast(1.1)",
   "Кино":"contrast(1.15) saturate(.85) brightness(.95)",

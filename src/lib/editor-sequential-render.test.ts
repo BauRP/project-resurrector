@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
-import {describe,expect,it} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo} from "./editor-sequential-render";
+import {describe,expect,it,vi} from "vitest";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -18,7 +18,8 @@ describe("sequential local WebM rendering",()=>{
   expect(()=>planSequentialVideoRender([one,two],[],1,{},{})).toThrow();
  });
  it("rejects edits that would silently disappear and excessive workload",()=>{
-  expect(()=>planSequentialVideoRender([one,{...two,look:"Кино"}],[],0,{},{})).toThrow();
+  expect(()=>planSequentialVideoRender([one,{...two,reverse:true}],[],0,{},{})).toThrow();
+  expect(()=>planSequentialVideoRender([one,{...two,color:{contrast:10}}],[],0,{},{})).toThrow();
   expect(()=>planSequentialVideoRender([one,two],[],0,{v1:true},{})).toThrow();
   expect(()=>planSequentialVideoRender([one,{...two,out:180}],[],0,{},{})).toThrow();
  });
@@ -86,4 +87,40 @@ describe("sequential export preserves Android-recorded duration metadata",()=>{
    expect(renderer).toContain("const finishCurrentPart=()=>");
    expect(renderer).toContain("finishCurrentPart();");
  });
+});
+
+it("exports consecutive clips with actual speed-adjusted lengths and independent visual settings",()=>{
+ const fast={...one,speed:2,look:"Кино",scale:125,crop:{x:10,y:10,w:80,h:80}};
+ const slow={...two,start:1.5,speed:.5,opacity:75,posX:12};
+ const plan=planSequentialVideoRender([slow,fast],[],0,{},{});
+ expect(plan.duration).toBe(9.5);
+ expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd])).toEqual([[0,1.5],[1.5,9.5]]);
+ expect(plan.parts[0]?.segment.crop).toEqual(fast.crop);
+ expect(plan.parts[0]?.segment.crop).not.toBe(fast.crop);
+ expect(()=>planSequentialVideoRender([fast,two],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([fast,{...slow,crop:{x:90,y:0,w:40,h:100}}],[],0,{},{})).toThrow();
+});
+it("paints actual cropped video, opacity, color and all validated title lines at the correct timeline position",()=>{
+ const part=planSequentialVideoRender([one,{...two,crop:{x:25,y:0,w:50,h:100},opacity:50,look:"Кино",posX:10}],[],0,{},{}).parts[1]!;
+ const video={videoWidth:1920,videoHeight:1080} as HTMLVideoElement;
+ const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(),fillText:vi.fn(),measureText:vi.fn(()=>({width:80})),filter:"none",globalAlpha:1,fillStyle:"",font:"",textAlign:""};
+ const title={text:"Первый\nВторой",x:50,y:50,size:20,color:"#ffffff",font:"Arial, sans-serif",bg:true,start:3,end:5};
+ paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,part,[title],1280,720,4);
+ expect(ctx.drawImage).toHaveBeenCalledWith(video,480,0,960,1080,128,-360,1280,1440);
+ expect(ctx.globalAlpha).toBe(.5);
+ expect(ctx.filter).toContain("contrast");
+ expect(ctx.font).toContain("Arial");
+ expect(ctx.fillText.mock.calls).toEqual([["Первый",640,360],["Второй",640,385]]);
+ expect(ctx.save).toHaveBeenCalledTimes(2);expect(ctx.restore).toHaveBeenCalledTimes(2);
+ ctx.fillText.mockClear();paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,part,[title],1280,720,6);
+ expect(ctx.fillText).not.toHaveBeenCalled();
+});
+it("does not silently truncate unsupported long titles or claim an unavailable Canvas effect",()=>{
+ const title={text:"x".repeat(161),x:50,y:50,size:20,color:"#ffffff",font:"Arial",bg:false,start:0,end:1};
+ expect(()=>planSequentialVideoRender([one,two],[title],0,{},{})).toThrow();
+ const code=readFileSync("src/lib/editor-sequential-render.ts","utf8");
+ expect(code).toContain("video.playbackRate=current.segment.speed");
+ expect(code).toContain("paintSequentialFrame(ctx,video,current");
+ expect(code).toContain("video.onloadeddata=null");
+ expect(code).toContain("void finished.catch");
 });
