@@ -20,7 +20,7 @@ describe("sequential local WebM rendering",()=>{
  it("rejects edits that would silently disappear and excessive workload",()=>{
   expect(()=>planSequentialVideoRender([one,{...two,reverse:true}],[],0,{},{})).toThrow();
   expect(()=>planSequentialVideoRender([one,{...two,color:{contrast:10}}],[],0,{},{})).toThrow();
-  expect(()=>planSequentialVideoRender([one,two],[],0,{v1:true},{})).toThrow();
+  expect(planSequentialVideoRender([one,two],[],0,{v1:true},{}).parts.every(p=>p.muteSource)).toBe(true);
   expect(()=>planSequentialVideoRender([one,{...two,out:180}],[],0,{},{})).toThrow();
  });
 });
@@ -165,4 +165,16 @@ it("combines transition opacity and filter with clip edits while leaving titles 
  expect(ctx.filter).toContain("brightness(4)");
  const editor=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
  expect(editor).toContain("planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden)");
+});
+
+it("routes detached and explicitly muted audio without silently discarding separate clips",()=>{
+ const audio={...one,kind:"audio" as const,mediaId:"a",track:1,start:1,in:0,out:2};
+ const plan=planSequentialVideoRender([one,two,audio],[],0,{},{});
+ expect(plan.parts.map(p=>p.muteSource)).toEqual([true,false]);
+ expect(plan.audioParts).toEqual([{mediaId:"a",start:1,in:0,out:2}]);
+ const muted=planSequentialVideoRender([one,two,audio],[],0,{a1:true},{});
+ expect(muted.parts.map(p=>p.muteSource)).toEqual([true,false]);
+ expect(muted.audioParts).toEqual([]);
+ expect(planSequentialVideoRender([one],[],0,{v1:true},{}).parts[0]?.muteSource).toBe(true);
+ expect(()=>planSequentialVideoRender([one,two,{...audio,start:6}],[],0,{},{})).toThrow();
 });

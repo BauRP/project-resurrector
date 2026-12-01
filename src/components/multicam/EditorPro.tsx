@@ -1030,7 +1030,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const source=entry && mediaById.get(entry.mediaId);
       const choice=canExportOriginalClip(items,overlays.length,transitions.length,
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
-      if (!choice.allowed && items.length>=2) {
+      if (!choice.allowed && (items.length>=2 || (entry?.kind==="video"&&muted[`v${entry.track}`]))) {
         if(config.videoCodec!=="VP8"||config.audioCodec!=="Opus"||
           config.resolution!=="720p"||config.fps!=="30")
           throw Error("Для склейки выберите VP8 / Opus, 720p и 30 FPS.");
@@ -1042,7 +1042,11 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
           const file=await readPersistedClip(part.segment.mediaId);
           if(signal.aborted)throw Error("Экспорт отменён");
           return {blob:file.blob,duration:file.duration};
-        },config,signal,progress);
+        },config,signal,progress,async mediaId=>{
+          const source=await readPersistedClip(mediaId);
+          if(signal.aborted)throw Error("Экспорт отменён");
+          return {blob:source.blob,duration:source.duration??mediaById.get(mediaId)?.duration??0};
+        });
       }
       if (!choice.allowed) {
         const plan=planSimpleVideoRender(renderItems,overlays,transitions.length,

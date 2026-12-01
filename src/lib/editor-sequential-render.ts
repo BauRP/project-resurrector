@@ -1,6 +1,6 @@
 /** A deliberately limited but REAL multi-clip exporter: one video lane,
  * contiguous clips, per-clip speed and supported visual edits, original audio,
- * six centered basic transition effects, no overlapping source clips.
+ * centered 2D transition effects and bounded separate audio, no overlapping video clips.
  * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
@@ -10,20 +10,24 @@ import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-exp
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
+import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
+import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
   timelineStart: number;
   timelineEnd: number;
+  muteSource?:boolean;
 }
 export interface SequentialTransition {id:string;track:number;aId:string;bId:string;type:string;dur:number}
 export interface SequentialTransitionWindow {type:string;center:number;duration:number}
-export const SEQUENTIAL_TRANSITION_TYPES=new Set(["dissolve","fade","flash","white","desat","dim"]);
+export const SEQUENTIAL_TRANSITION_TYPES=new Set<string>(["dissolve","fade","flash","white","desat","dim",...EXTRA_SEQUENTIAL_TRANSITIONS]);
 export interface SequentialRenderPlan {
   parts: SequentialPart[];
   overlays: SimpleOverlay[];
   duration: number;
   transitions?: SequentialTransitionWindow[];
+  audioParts?:SequentialAudioPart[];
 }
 
 /** Older callers still pass Blob[] or a Blob-producing loader. Newer
@@ -58,12 +62,12 @@ export function planSequentialVideoRender(
   transitions: number|readonly SequentialTransition[],
   muted:Record<string,boolean>, hidden:Record<string,boolean>,
 ): SequentialRenderPlan {
-  if(items.length<2 || items.length>8 || (typeof transitions==="number"&&transitions!==0))
-    throw Error("Последовательный экспорт поддерживает 2–8 клипов и точные данные базовых переходов.");
-  const ordered=[...items].sort((a,b)=>a.start-b.start);
-  if(ordered.some(x=>x.kind!=="video"||x.track!==ordered[0]!.track ||
-      muted[`v${x.track}`]||hidden[`v${x.track}`]))
-    throw Error("Для объединения нужна одна видимая видеодорожка без выключенного звука.");
+  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start);
+  if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
+    throw Error("Последовательный экспорт поддерживает до восьми видеоклипов и точные данные переходов.");
+  if(ordered.some(x=>x.track!==ordered[0]!.track||hidden[`v${x.track}`]))
+    throw Error("Для объединения нужна одна видимая видеодорожка.");
+  const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
   let expected=0;
   const parts:SequentialPart[]=[];
   for(const item of ordered) {
@@ -77,7 +81,7 @@ export function planSequentialVideoRender(
     const duration=validated.duration;
     if(duration<.25 || duration>120)
       throw Error("Недопустимая длина одного клипа.");
-    parts.push({segment:{...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})},timelineStart:expected,timelineEnd:expected+duration});
+    parts.push({segment:{...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})},timelineStart:expected,timelineEnd:expected+duration,muteSource:!!muted[`v${item.track}`]||detached.has(item.mediaId)});
     expected+=duration;
   }
   if(expected>120)
@@ -105,7 +109,7 @@ export function planSequentialVideoRender(
       windows.push({type:tr.type,center:right.timelineStart,duration:tr.dur});
     }
   }
-  return {parts,overlays:overlays.map(x=>({...x})),duration:expected,transitions:windows};
+  return {parts,overlays:overlays.map(x=>({...x})),duration:expected,transitions:windows,audioParts:planSequentialAudio(items,muted,expected)};
 }
 
 /** Matches the existing editor's centered dip/flash/filter transition model:
@@ -126,7 +130,6 @@ export function sequentialTransitionVisual(windows:readonly SequentialTransition
  }
  return {opacity:1,filter:"none"};
 }
-}
 
 /** Paint the exact supported segment and titles on the single existing canvas.
  * Unedited hard cuts keep their previous contain-fit; edited geometry uses
@@ -145,10 +148,20 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
   const scale=(edited?Math.max(w/sw,h/sh):Math.min(w/sw,h/sh))*item.scale/100;
   const dw=sw*scale,dh=sh*scale;
   const transition=sequentialTransitionVisual(transitions,timelineTime);
-  const filter=[LOOK_FILTER[item.look]??"none",transition.filter].filter(x=>x!=="none").join(" ")||"none";
+  const window=transitions.find(x=>timelineTime>=x.center-x.duration/2&&timelineTime<=x.center+x.duration/2);
+  const geometry=transitionGeometry(window?.type??"",window?(timelineTime-window.center+window.duration/2)/window.duration:-1,timelineTime);
+  const filter=[LOOK_FILTER[item.look]??"none",transition.filter,geometry.filter].filter(x=>x!=="none").join(" ")||"none";
   if(filter!=="none"&&typeof ctx.filter!=="string")throw Error("Цветовой эффект Canvas недоступен");
   ctx.filter=filter;ctx.globalAlpha=item.opacity/100*transition.opacity;
-  ctx.drawImage(video,sx,sy,sw,sh,(w-dw)/2+item.posX/100*w,(h-dh)/2,dw,dh);
+  const x=(w-dw)/2+item.posX/100*w,y=(h-dh)/2;
+  if(geometry.dx||geometry.dy||geometry.sx!==1||geometry.sy!==1||geometry.rotation){
+    ctx.translate(x+dw/2+geometry.dx*dw,y+dh/2+geometry.dy*dh);
+    if(geometry.rotation)ctx.rotate(geometry.rotation);
+    ctx.scale(geometry.sx,geometry.sy);
+    ctx.translate(-x-dw/2,-y-dh/2);
+  }
+  clipTransitionGeometry(ctx,geometry,x,y,dw,dh);
+  ctx.drawImage(video,sx,sy,sw,sh,x,y,dw,dh);
  }finally{ctx.restore();}
  for(const overlay of overlays){
   if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;
@@ -173,7 +186,7 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
  */
 export async function renderSequentialVideoWebm(
   plan:SequentialRenderPlan, sources:SequentialSources, config:EditorExportConfig,
-  signal:AbortSignal, report:(percent:number)=>void,
+  signal:AbortSignal, report:(percent:number)=>void, audioLoader?:SequentialAudioLoader,
 ):Promise<{blob:Blob;filename:string}> {
   const output=webmOutputSize(config);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
@@ -192,6 +205,9 @@ export async function renderSequentialVideoWebm(
     throw Error("Кодирование из Canvas недоступно.");
   let currentUrl:string|null=null;
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
+  let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
+  let preparedAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
+  let audioClock=0,videoClock=0;
   let frame=0, watchdog:ReturnType<typeof setTimeout>|null=null;
   let stopped=false,completed=false,partIndex=0,switching=false;
   const pendingWork=new AbortController();
@@ -202,6 +218,7 @@ export async function renderSequentialVideoWebm(
     if(stopped)return;
     stopped=true;
     pendingWork.abort();
+    stopSequentialAudio(scheduled);scheduled=[];
     rejectFinish?.(Error(reason));
     try { video.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
     catch {/* cleanup in finally */}
@@ -261,10 +278,19 @@ export async function renderSequentialVideoWebm(
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
+    if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
     paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
+  };
+  const scheduleCurrentAudio=()=>{
+    if(!audio||!audioDest||!preparedAudio.length)return;
+    const part=plan.parts[partIndex]!;
+    videoClock=part.timelineStart+Math.max(0,(video.currentTime-part.segment.in)/part.segment.speed);
+    audioClock=audio.currentTime;
+    scheduled=scheduleSequentialAudio(preparedAudio,audio,audioDest,videoClock,part.timelineEnd);
   };
   const finishCurrentPart=()=>{
     if(stopped||completed||switching)return;
+    stopSequentialAudio(scheduled);scheduled=[];
     if(partIndex===plan.parts.length-1){
       completed=true;
       try {recorder!.stop();}catch{stop("Не удалось завершить запись WebM");}
@@ -281,6 +307,7 @@ export async function renderSequentialVideoWebm(
         if(stopped)return;
         if(recorder?.state==="paused")recorder.resume();
         await bounded(video.play(),4500,"Следующий клип не запускается");
+        scheduleCurrentAudio();
         switching=false;
         frame=requestAnimationFrame(draw);
       }catch(err){stop(err instanceof Error?err.message:"Ошибка соединения видеоклипов");}
@@ -290,6 +317,9 @@ export async function renderSequentialVideoWebm(
     if(stopped||completed||switching)return;
     const part=plan.parts[partIndex]!;
     const position=(video.currentTime-part.segment.in)/part.segment.speed;
+    if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
+      stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
+    }
     // Switching and finalization are checked before render throttling.
     if(position>=part.timelineEnd-part.timelineStart-.025){
       finishCurrentPart();
@@ -318,8 +348,15 @@ export async function renderSequentialVideoWebm(
     await loadPart(0);
     audio=new AudioContext();
     const audioSource=audio.createMediaElementSource(video);
-    const audioDest=audio.createMediaStreamDestination();
-    audioSource.connect(audioDest);
+    audioDest=audio.createMediaStreamDestination();
+    if(plan.parts.some(p=>p.muteSource)){
+      sourceGain=audio.createGain();sourceGain.gain.value=plan.parts[0]?.muteSource?0:1;
+      audioSource.connect(sourceGain);sourceGain.connect(audioDest);
+    }else audioSource.connect(audioDest);
+    if(plan.audioParts?.length){
+      if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
+      preparedAudio=await prepareSequentialAudio(plan.audioParts,audioLoader,audio,bounded);
+    }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
     stream=canvas.captureStream(30);
@@ -350,6 +387,7 @@ export async function renderSequentialVideoWebm(
     };
     recorder.start(1000);
     await bounded(video.play(),4500,"Не удалось начать первый клип");
+    scheduleCurrentAudio();
     frame=requestAnimationFrame(draw);
     watchdog=setTimeout(()=>stop("Локальная склейка превысила ограничение времени"),
       plan.duration*1700+plan.parts.length*22000+15000);
@@ -360,6 +398,7 @@ export async function renderSequentialVideoWebm(
   }finally{
     stopped=true;
     pendingWork.abort();
+    stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];
     if(watchdog!==null)clearTimeout(watchdog);
     cancelAnimationFrame(frame);
     signal.removeEventListener("abort",abort);
@@ -367,6 +406,7 @@ export async function renderSequentialVideoWebm(
     window.removeEventListener("pagehide",abort);
     try{video.pause();if(recorder&&recorder.state!=="inactive")recorder.stop();}catch{/*cleanup*/}
     stream?.getTracks().forEach(t=>t.stop());
+    audioDest?.stream.getTracks().forEach(t=>t.stop());
     video.onended=null;video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     video.removeAttribute("src");video.load();video.remove();
     if(currentUrl)URL.revokeObjectURL(currentUrl);
