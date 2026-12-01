@@ -64,3 +64,13 @@ export function currentPreviewPhysicalObservation(result:StabilizationProbeResul
  const current=new Set(declared),members=p.members.filter(m=>current.has(m.id));
  return {members,unknownFrames:p.unknownFrames+p.members.filter(m=>!current.has(m.id)).reduce((n,m)=>n+m.frames,0)};
 }
+
+/** A CaptureResult alone is not proof of an actual ImageReader buffer. */
+export function previewImageObservation(result:StabilizationProbeResult):NonNullable<StabilizationProbeResult["imageObservation"]>|undefined{
+ if(!previewFramesConfirmed(result))return undefined;
+ const image=result.imageObservation;
+ if(!image||!Number.isSafeInteger(image.received)||image.received<0||image.received>24||
+    !Number.isSafeInteger(image.matched)||image.matched<0||image.matched>image.received||
+    image.matched>(result.confirmations??0))return undefined;
+ return {received:image.received,matched:image.matched};
+}

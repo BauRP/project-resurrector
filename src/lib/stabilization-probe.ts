@@ -16,6 +16,8 @@ export interface StabilizationProbeResult {
   sensorObservation?: {iso?:number;exposureNs?:number;focusDiopters?:number;afState?:number;aeState?:number;awbState?:number;frameDurationNs?:number;sensorIntervals?:number;sensorSpanNs?:number};
   /** Local Camera2 IDs observed only in matching CaptureResult frames. */
   physicalObservation?: {members:{id:string;frames:number}[];unknownFrames:number};
+  /** Nonempty YUV planes and exact matching sensor timestamps, no pixels retained. */
+  imageObservation?: {received:number;matched:number};
   recordedFileVerified: false;
   message: string;
 }

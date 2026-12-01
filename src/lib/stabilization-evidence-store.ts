@@ -1,6 +1,6 @@
 import type { StabilizationProbeResult } from "./stabilization-probe";
 import { decideStabilizationForRecordedMode } from "./stabilization-policy";
-import { previewSensorObservation, previewFramesConfirmed, previewPhysicalObservation } from "./preview-sensor-observation";
+import { previewSensorObservation, previewFramesConfirmed, previewPhysicalObservation, previewImageObservation } from "./preview-sensor-observation";
 import { cameraPassportContext } from "./camera-passport";
 
 const KEY = "multicam-stabilization-evidence-v1";
@@ -44,6 +44,7 @@ export function saveStabilizationEvidence(result:StabilizationProbeResult, check
     const {cameraId,width,height,fpsRequested,source,selected,state,eisDeclared,previewDeclared,oisDeclared,framesObserved,confirmations,captureResultEis,captureResultOis,fpsRangeApplied,fpsRangeMin,fpsRangeMax}=result;
     const sensorObservation=previewSensorObservation(result);
     const physicalObservation=previewPhysicalObservation(result);
+    const imageObservation=previewImageObservation(result);
     const clean:StabilizationProbeResult={
       cameraId,width,height,fpsRequested,source,selected,state,eisDeclared,previewDeclared,oisDeclared,
       ...(framesObserved!==undefined?{framesObserved}:{}),
@@ -55,6 +56,7 @@ export function saveStabilizationEvidence(result:StabilizationProbeResult, check
       ...(fpsRangeMax!==undefined?{fpsRangeMax}:{}),
       ...(sensorObservation!==undefined?{sensorObservation}:{}),
       ...(physicalObservation!==undefined?{physicalObservation}:{}),
+      ...(imageObservation!==undefined?{imageObservation}:{}),
       recordedFileVerified:false,message:"Сохранён результат тестовой Camera2-сессии; видеофайл не проверен."
     };
     localStorage.setItem(KEY,JSON.stringify([...current.filter(p=>p.context!==row.context||identity(p.result)!==key).slice(-(LIMIT-1)),{...row,result:clean}]));

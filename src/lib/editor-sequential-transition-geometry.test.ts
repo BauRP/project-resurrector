@@ -2,14 +2,15 @@ import {describe,it,expect,vi} from "vitest";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {planSequentialVideoRender,SEQUENTIAL_TRANSITION_TYPES} from "./editor-sequential-render";
 describe("existing 2D transition geometry",()=>{
- it("supports every added effect without quietly accepting a perspective transition",()=>{
-  expect(EXTRA_SEQUENTIAL_TRANSITIONS).toHaveLength(20);
-  expect(SEQUENTIAL_TRANSITION_TYPES.size).toBe(26);
+ it("supports every existing transition including the bounded perspective effects",()=>{
+  expect(EXTRA_SEQUENTIAL_TRANSITIONS).toHaveLength(24);
+  expect(SEQUENTIAL_TRANSITION_TYPES.size).toBe(30);
   for(const type of EXTRA_SEQUENTIAL_TRANSITIONS){
    const state=transitionGeometry(type,.5,3);
    expect([state.dx,state.dy,state.sx,state.sy,state.rotation,state.amount].every(Number.isFinite)).toBe(true);
   }
-  for(const type of ["flip","flipV","cube","swing"])expect(SEQUENTIAL_TRANSITION_TYPES.has(type)).toBe(false);
+  for(const type of ["flip","flipV","cube","swing"])expect(SEQUENTIAL_TRANSITION_TYPES.has(type)).toBe(true);
+  expect(SEQUENTIAL_TRANSITION_TYPES.has("unknown-effect")).toBe(false);
   expect(typeof planSequentialVideoRender).toBe("function");
  });
  it("uses directional movement, rotation, scale and filters at the centered cut",()=>{

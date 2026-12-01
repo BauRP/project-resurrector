@@ -196,6 +196,19 @@ public class StabilizationProbePlugin extends Plugin {
         final java.util.Set<String> physicalIds;
         final java.util.LinkedHashMap<String,Integer> activePhysicalCounts = new java.util.LinkedHashMap<>();
         int physicalUnknownFrames = 0;
+        final java.util.HashSet<Long> matchingSensorTimestamps = new java.util.HashSet<>();
+        final java.util.HashSet<Long> receivedImageTimestamps = new java.util.HashSet<>();
+        int validImageFrames = 0;
+        int matchedImageFrames() {
+            int count = 0;
+            for (Long timestamp : matchingSensorTimestamps) if (receivedImageTimestamps.contains(timestamp)) count++;
+            return count;
+        }
+        void finishConfirmed() {
+            finish("none".equals(choice) ? "declared-unavailable" : "capture-result-confirmed",
+                "none".equals(choice) ? "Получены ответы сенсора; системная стабилизация не объявлена. Видео не записывалось." :
+                    "Camera2 подтвердил выбранный режим на нескольких кадрах; запись и качество стабилизации не проверены");
+        }
 
         Probe(PluginCall call, CameraManager manager, String id, int width, int height, int fps,
               String choice, boolean eis, boolean preview, boolean ois, Range<Integer> targetFps, java.util.Set<String> physicalIds) {
@@ -213,8 +226,18 @@ public class StabilizationProbePlugin extends Plugin {
             reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2);
             reader.setOnImageAvailableListener(images -> {
                 Image frame = null;
-                try { frame = images.acquireLatestImage(); } catch (Exception ignored) { }
+                try {
+                    frame = images.acquireLatestImage();
+                    if (!finished.get() && frame != null && frame.getWidth() == width && frame.getHeight() == height &&
+                        frame.getFormat() == ImageFormat.YUV_420_888 && frame.getTimestamp() > 0 && receivedImageTimestamps.size() < 24) {
+                        Image.Plane[] planes = frame.getPlanes();
+                        if (planes.length == 3 && planes[0].getBuffer().hasRemaining() &&
+                            planes[1].getBuffer().hasRemaining() && planes[2].getBuffer().hasRemaining() &&
+                            receivedImageTimestamps.add(frame.getTimestamp())) validImageFrames++;
+                    }
+                } catch (Exception ignored) { }
                 finally { if (frame != null) frame.close(); }
+                if (!finished.get() && confirmed >= 3 && matchedImageFrames() > 0) finishConfirmed();
             }, handler);
             deadlineWorker.schedule(this::onDeadline, 7000, TimeUnit.MILLISECONDS);
             manager.openCamera(id, new CameraDevice.StateCallback() {
@@ -277,6 +300,7 @@ public class StabilizationProbePlugin extends Plugin {
                                                     measuredExposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                                                     measuredFrameDurationNs = result.get(CaptureResult.SENSOR_FRAME_DURATION);
                                                     Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+                                                    if (timestamp != null && timestamp > 0 && matchingSensorTimestamps.size() < 12) matchingSensorTimestamps.add(timestamp);
                                                     long frameNumber = result.getFrameNumber();
                                                     if (timestamp == null || timestamp <= 0) {
                                                         sensorTimingValid = false;
@@ -293,10 +317,7 @@ public class StabilizationProbePlugin extends Plugin {
                                                     measuredAeState = result.get(CaptureResult.CONTROL_AE_STATE);
                                                     measuredAwbState = result.get(CaptureResult.CONTROL_AWB_STATE);
                                                 }
-                                                if (confirmed >= 3) finish("none".equals(choice) ? "declared-unavailable" : "capture-result-confirmed",
-                                                    "none".equals(choice) ?
-                                                    "Получены кадры сенсора; системная стабилизация не объявлена. Видео не записывалось." :
-                                                    "Camera2 подтвердил выбранный режим на нескольких кадрах; запись и качество стабилизации не проверены");
+                                                if (confirmed >= 3 && (matchedImageFrames() > 0 || frames >= 12)) finishConfirmed();
                                                 else if (frames >= 12) finish(hasResults ? "not-confirmed" : "unknown",
                                                     "Режим не подтверждён текущим CaptureResult; функция не объявляется отсутствующей");
                                             }
@@ -350,6 +371,10 @@ public class StabilizationProbePlugin extends Plugin {
                 if (measuredAeState != null) observation.put("aeState", measuredAeState);
                 if (measuredAwbState != null) observation.put("awbState", measuredAwbState);
                 obj.put("sensorObservation", observation);
+                JSObject images = new JSObject();
+                images.put("received", validImageFrames);
+                images.put("matched", matchedImageFrames());
+                obj.put("imageObservation", images);
                 if (Build.VERSION.SDK_INT >= 29 && !physicalIds.isEmpty()) {
                     com.getcapacitor.JSArray members = new com.getcapacitor.JSArray();
                     for (java.util.Map.Entry<String,Integer> entry : activePhysicalCounts.entrySet()) {

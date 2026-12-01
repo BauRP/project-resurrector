@@ -3,7 +3,7 @@ import { highSpeedRecordingOptions,uniquePublicCameraProfiles,cameraCatalogSumma
 import { highSpeedRecordedModeEvidence,highSpeedDiagnosticPlan,nextHighSpeedDiagnosticMode } from "@/lib/native-video-evidence";
 import { buildAnonymousCameraReport } from "@/lib/diagnostic-export";
 import { loadStabilizationEvidence, saveStabilizationEvidence } from "@/lib/stabilization-evidence-store";
-import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation } from "@/lib/preview-sensor-observation";
+import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "@/lib/preview-sensor-observation";
 import { stabilizationTrialPlan } from "@/lib/stabilization-trial-plan";
 import { decideStabilizationForRecordedMode } from "@/lib/stabilization-policy";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -645,7 +645,9 @@ export function CameraDiagnostics() {
           const sensor=previewSensorObservation(x);
           const sampleFps=previewSensorSampleFps(x);
           const physical=currentPreviewPhysicalObservation(x,c.physicalCameraIds);
+          const images=previewImageObservation(x);
           return <div key={x.cameraId+"|"+x.width+"|"+x.height+"|"+x.fpsRequested} className="min-w-0 break-words"><p className="mt-1 text-muted-foreground">{x.selected}: {x.state === "capture-result-confirmed" ? "подтверждено CaptureResult тестовой сессии" : x.state === "declared-unavailable" ? (previewFramesConfirmed(x) ? "стабилизация не объявлена; кадры сенсора получены" : "не объявлено Camera2") : "состояние неизвестно / не подтверждено"} · {x.framesObserved ?? 0} кадров · сохранённая проба {x.width}×{x.height}/{x.fpsRequested} FPS · файл не проверялся. {decideStabilizationForRecordedMode(x,{cameraId:c.cameraId,width:x.width,height:x.height,fps:x.fpsRequested}).message}</p>
+          {images&&<p className="preview-image-evidence mt-1 break-words text-muted-foreground" role="status">Получено YUV-буферов: {images.received}; совпали с ответами сенсора: {images.matched}. {images.matched>0?"Изображение получено, качество не проверялось.":"Получение изображения этого режима не подтверждено."}</p>}
           {physical&&<div className="physical-member-observation mt-1 rounded-md border border-border p-2"><p className="font-medium">Фактически наблюдались физические участники Camera2</p>{physical.members.map(m=><p key={m.id} className="break-words">ID {m.id}: {m.frames} кадров</p>)}<p className="text-muted-foreground">Не раскрыты системой: {physical.unknownFrames} кадров. Это короткая проба текущего режима, не проверка всех объективов или их переключения.</p></div>}
           {sensor&&<p className="mt-1 text-muted-foreground">Наблюдение сенсора в тестовой сессии: ISO {sensor.iso??"—"}, выдержка {sensor.exposureNs===undefined?"—":(sensor.exposureNs/1000000).toFixed(2)+" мс"}, фокус {sensor.focusDiopters??"—"} дптр. {sampleFps!==null&&<> Измеренный темп сенсора: {sampleFps} FPS ({sensor.sensorIntervals} интервалов).</>} Это фактический снимок параметров, не проверка ручного управления или FPS видеофайла.</p>}</div>;
         })}

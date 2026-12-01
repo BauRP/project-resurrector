@@ -29,3 +29,10 @@ it("retains local active physical member evidence but rejects inconsistent obser
  expect(saveStabilizationEvidence(bad,200)).toBe(true);
  expect(loadStabilizationEvidence().find(x=>x.cameraId==="front")?.physicalObservation).toBeUndefined();
 });
+
+it("saves bounded actual image evidence separately from sensor metadata",()=>{
+ expect(saveStabilizationEvidence({...proof,imageObservation:{received:5,matched:4}},100)).toBe(true);
+ expect(loadStabilizationEvidence()[0]?.imageObservation).toEqual({received:5,matched:4});
+ expect(saveStabilizationEvidence({...proof,cameraId:"front",imageObservation:{received:2,matched:4}},200)).toBe(true);
+ expect(loadStabilizationEvidence().find(x=>x.cameraId==="front")?.imageObservation).toBeUndefined();
+});

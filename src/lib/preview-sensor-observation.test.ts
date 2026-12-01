@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {previewSensorObservation,previewSensorSampleFps,previewPhysicalObservation,currentPreviewPhysicalObservation} from "./preview-sensor-observation";
+import {previewSensorObservation,previewSensorSampleFps,previewPhysicalObservation,currentPreviewPhysicalObservation,previewImageObservation} from "./preview-sensor-observation";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const proof:StabilizationProbeResult={cameraId:"rear",width:1280,height:720,fpsRequested:30,source:"camera2-capture-result",selected:"eis",state:"capture-result-confirmed",eisDeclared:true,oisDeclared:false,previewDeclared:false,recordedFileVerified:false,message:"",framesObserved:3,confirmations:3,captureResultEis:1,fpsRangeApplied:true,fpsRangeMin:15,fpsRangeMax:30,sensorObservation:{iso:200,exposureNs:10000000,focusDiopters:0,afState:2,aeState:2,awbState:2}};
 describe("actual Camera2 preview sensor metadata",()=>{
@@ -39,4 +39,13 @@ it("keeps only exact real matching physical-member frame counts, including missi
  expect(previewPhysicalObservation({...value,physicalObservation:{members:[{id:"rear",frames:3}],unknownFrames:0}})).toBeUndefined();
  expect(previewPhysicalObservation({...value,fpsRangeApplied:false})).toBeUndefined();
  expect(previewPhysicalObservation({...value,physicalObservation:{members:[],unknownFrames:3}})).toEqual({members:[],unknownFrames:3});
+});
+
+it("distinguishes actual YUV image buffers from CaptureResult-only evidence",()=>{
+ expect(previewImageObservation(proof)).toBeUndefined();
+ expect(previewImageObservation({...proof,imageObservation:{received:4,matched:3}})).toEqual({received:4,matched:3});
+ expect(previewImageObservation({...proof,imageObservation:{received:2,matched:0}})).toEqual({received:2,matched:0});
+ for(const imageObservation of [{received:1,matched:2},{received:4,matched:4},{received:25,matched:1},{received:-1,matched:0}])
+  expect(previewImageObservation({...proof,imageObservation})).toBeUndefined();
+ expect(previewImageObservation({...proof,fpsRangeApplied:false,imageObservation:{received:3,matched:3}})).toBeUndefined();
 });

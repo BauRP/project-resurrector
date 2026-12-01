@@ -8,7 +8,7 @@ import type { DiagnosticEditorObservation } from "./native-diagnostic-editor";
 import type { ModeEvidence } from "./camera-passport";
 import type { NativeCameraProfile, NativeMp4Inspection } from "./native";
 import type { StabilizationProbeResult } from "./stabilization-probe";
-import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation } from "./preview-sensor-observation";
+import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "./preview-sensor-observation";
 import { decideStabilizationForRecordedMode } from "./stabilization-policy";
 import { validExportObservation } from "./diagnostic-media-observations";
 import { auditFullDecodeCoverage,auditSampledCoverage } from "./initial-audit-coverage";
@@ -121,6 +121,7 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
         fpsRequested:safeNumber(probe.fpsRequested),fpsRangeApplied:probe.fpsRangeApplied===true,fpsRangeMin:safeNumber(probe.fpsRangeMin),fpsRangeMax:safeNumber(probe.fpsRangeMax),selected:probe.selected,state:decision.systemState,
         framesObserved:safeNumber(probe.framesObserved),confirmations:safeNumber(probe.confirmations),
         sensorObservation:previewSensorObservation(probe)??null,
+        imageObservation:previewImageObservation(probe)??null,
         physicalObservation:physical?{observedMemberCount:physical.members.length,memberFrameCounts:physical.members.map(m=>m.frames).sort((a,b)=>b-a),unknownFrames:physical.unknownFrames,recordingVerified:false}:null,
         sensorSampleFps:previewSensorSampleFps(probe),previewFramesConfirmed:previewFramesConfirmed(probe),encodedFileFpsVerified:false,
         source:"camera2-capture-result",recordedFileVerified:false}];

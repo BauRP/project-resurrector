@@ -1,6 +1,6 @@
 /** A deliberately limited but REAL multi-clip exporter: non-overlapping video lanes,
  * contiguous clips, per-clip speed and supported visual edits, original audio,
- * centered 2D transition effects and bounded separate audio, no overlapping video clips.
+ * centered transition effects and bounded separate audio, no overlapping video clips.
  * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
@@ -11,6 +11,7 @@ import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
+import {drawPerspectiveVideo} from "./editor-perspective-mesh";
 import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
@@ -161,7 +162,8 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
     ctx.translate(-x-dw/2,-y-dh/2);
   }
   clipTransitionGeometry(ctx,geometry,x,y,dw,dh);
-  ctx.drawImage(video,sx,sy,sw,sh,x,y,dw,dh);
+  if(geometry.perspective)drawPerspectiveVideo(ctx,video,sx,sy,sw,sh,x,y,dw,dh,geometry.perspective.axis,geometry.perspective.angle);
+  else ctx.drawImage(video,sx,sy,sw,sh,x,y,dw,dh);
  }finally{ctx.restore();}
  for(const overlay of overlays){
   if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;

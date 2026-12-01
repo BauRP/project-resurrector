@@ -1,0 +1,30 @@
+import {it,expect,vi} from "vitest";
+import {perspectiveStrips,drawPerspectiveVideo} from "./editor-perspective-mesh";
+import {transitionGeometry} from "./editor-sequential-transition-geometry";
+it("projects eight bounded strips with real perspective and stable neutral geometry",()=>{
+ const flat=perspectiveStrips(0,0,800,400,"y",0);
+ expect(flat).toHaveLength(8);
+ expect(flat[0]?.corners).toEqual([{x:0,y:0},{x:100,y:0},{x:0,y:400},{x:100,y:400}]);
+ const rotated=perspectiveStrips(0,0,800,400,"y",Math.PI/3);
+ expect(rotated[0]!.corners[0]!.y).not.toBeCloseTo(rotated[7]!.corners[1]!.y);
+ expect(rotated.flatMap(s=>s.corners).every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))).toBe(true);
+ expect(perspectiveStrips(0,0,800,400,"y",Math.PI/2)).toEqual([]);
+ expect(perspectiveStrips(0,0,0,400,"x",.2)).toEqual([]);
+ expect(transitionGeometry("flipV",.25,0).perspective).toEqual({axis:"x",angle:-Math.PI/4});
+ expect(transitionGeometry("cube",.5,0).perspective?.angle).toBeCloseTo(Math.PI/3);
+ expect(transitionGeometry("swing",.5,0).rotation).toBeCloseTo(Math.PI/30);
+});
+it("draws real source slices with bounded triangle count, restores state, and avoids edge-on draws",()=>{
+ const ctx={save:vi.fn(),restore:vi.fn(),beginPath:vi.fn(),moveTo:vi.fn(),lineTo:vi.fn(),closePath:vi.fn(),clip:vi.fn(),transform:vi.fn(),drawImage:vi.fn()};
+ const video={} as HTMLVideoElement;
+ drawPerspectiveVideo(ctx as unknown as CanvasRenderingContext2D,video,10,20,800,400,0,0,800,400,"y",.4);
+ expect(ctx.drawImage).toHaveBeenCalledTimes(16);
+ expect(ctx.drawImage).toHaveBeenNthCalledWith(1,video,10,20,100,400,0,0,1,1);
+ expect(ctx.drawImage).toHaveBeenNthCalledWith(16,video,710,20,100,400,0,0,1,1);
+ expect(ctx.save).toHaveBeenCalledTimes(16);expect(ctx.restore).toHaveBeenCalledTimes(16);
+ ctx.drawImage.mockClear();
+ drawPerspectiveVideo(ctx as unknown as CanvasRenderingContext2D,video,10,20,800,400,0,0,800,400,"x",Math.PI/2);
+ expect(ctx.drawImage).not.toHaveBeenCalled();
+ drawPerspectiveVideo(ctx as unknown as CanvasRenderingContext2D,video,10,20,800,400,0,0,800,400,"x",0);
+ expect(ctx.drawImage).toHaveBeenCalledWith(video,10,20,800,400,0,0,800,400);
+});

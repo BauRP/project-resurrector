@@ -2152,3 +2152,6 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 
 /* Real physical member evidence wraps without moving the fold workspace. */
 .physical-member-observation {min-width:0;overflow-wrap:anywhere;}
+
+/* Keep actual image evidence readable inside the existing fold/tablet cards. */
+.preview-image-evidence {min-width:0;overflow-wrap:anywhere;}

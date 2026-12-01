@@ -1,10 +1,10 @@
-/** Canvas approximation of the editor's existing single-source 2D transitions.
- * Perspective/3D effects require a different compositor and remain unsupported. */
-export const EXTRA_SEQUENTIAL_TRANSITIONS=["slide","wipe","zoom","slideV","wipeV","zoomOut","blur","glitch","spin","shake","invert","rainbow","iris","diamond","doors","doorsV","corner","diagonal","tilt","fold"] as const;
+/** Canvas implementation of existing single-source transitions; perspective uses a bounded affine mesh. */
+export const EXTRA_SEQUENTIAL_TRANSITIONS=["slide","wipe","zoom","slideV","wipeV","zoomOut","blur","glitch","spin","shake","invert","rainbow","iris","diamond","doors","doorsV","corner","diagonal","tilt","fold","flip","flipV","cube","swing"] as const;
 export interface TransitionGeometry{
  filter:string;dx:number;dy:number;sx:number;sy:number;rotation:number;
  mask?:"wipe"|"wipeV"|"iris"|"diamond"|"doors"|"doorsV"|"corner"|"diagonal";
  amount:number;incoming:boolean;
+ perspective?:{axis:"x"|"y";angle:number};
 }
 export function transitionGeometry(type:string,p:number,time:number):TransitionGeometry{
  const v:TransitionGeometry={filter:"none",dx:0,dy:0,sx:1,sy:1,rotation:0,amount:0,incoming:false};
@@ -24,6 +24,10 @@ export function transitionGeometry(type:string,p:number,time:number):TransitionG
   case "rainbow":v.filter=`hue-rotate(${k*360}deg) saturate(${1+k})`;break;
   case "tilt":v.rotation=dir*k*Math.PI/12;v.sx=v.sy=1+k*.25;break;
   case "fold":v.sx=1-k*.95;break;
+  case "flip":v.perspective={axis:"y",angle:dir*k*Math.PI/2};break;
+  case "flipV":v.perspective={axis:"x",angle:dir*k*Math.PI/2};break;
+  case "cube":v.dx=dir*k*.3;v.perspective={axis:"y",angle:dir*k*Math.PI/3};break;
+  case "swing":v.rotation=dir*k*Math.PI/30;v.perspective={axis:"y",angle:dir*k*Math.PI/4};break;
   case "wipe":case "wipeV":case "iris":case "diamond":case "doors":case "doorsV":case "corner":case "diagonal":v.mask=type;break;
  }
  return v;

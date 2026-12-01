@@ -134,7 +134,7 @@ it("plans exact basic transition windows without altering clip duration and reje
  const plan=planSequentialVideoRender([b,a],[],[fade],{},{});
  expect(plan.duration).toBe(7);
  expect(plan.transitions).toEqual([{type:"fade",center:3,duration:1}]);
- for(const tr of [{...fade,type:"cube"},{...fade,aId:"missing"},{...fade,bId:"a"},{...fade,track:2},{...fade,dur:4},{...fade,dur:0}]){
+ for(const tr of [{...fade,type:"unknown-effect"},{...fade,aId:"missing"},{...fade,bId:"a"},{...fade,track:2},{...fade,dur:4},{...fade,dur:0}]){
   expect(()=>planSequentialVideoRender([a,b],[],[tr],{},{})).toThrow();
  }
  expect(()=>planSequentialVideoRender([a,b],[],[fade,{...fade,id:"t2"}],{},{})).toThrow();
