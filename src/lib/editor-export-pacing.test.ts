@@ -32,9 +32,9 @@ describe("professional 30fps output pacing on 30-120Hz Android WebViews",()=>{
    const seq=readFileSync("src/lib/editor-sequential-render.ts","utf8");
    const simple=readFileSync("src/lib/editor-webm-render.ts","utf8");
    for(const code of [seq,simple]){
-     expect(code).toContain("shouldPaintExportFrame(nowMs,lastPaintMs)");
+     expect(code).toContain("shouldPaintExportFrame(nowMs,lastPaintMs,encoding.fps)");
      expect(code).toContain("makeExportProgressReporter(");
-     expect(code).toContain("canvas.captureStream(30)");
+     expect(code).toContain("canvas.captureStream(encoding.fps)");
      expect(code).toContain("new AudioContext()");
      expect(code).toContain("progressOnce(100)");
    }
@@ -42,4 +42,11 @@ describe("professional 30fps output pacing on 30-120Hz Android WebViews",()=>{
    expect(simple.indexOf("if(at>=plan.segment.out")).toBeLessThan(simple.indexOf("if(!shouldPaintExportFrame"));
    expect(seq).toContain("lastPaintMs=Number.NEGATIVE_INFINITY;\n        await loadPart(partIndex)");
  });
+});
+
+it("scales the draw threshold to 24 and 60 fps while retaining the old 30 fps tolerance",()=>{
+ expect(shouldPaintExportFrame(20,0,24)).toBe(false);
+ expect(shouldPaintExportFrame(40,0,24)).toBe(true);
+ expect(shouldPaintExportFrame(16.5,0,60)).toBe(true);
+ expect(shouldPaintExportFrame(8,0,60)).toBe(false);
 });

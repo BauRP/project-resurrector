@@ -2176,3 +2176,12 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .preview-diagnostic-mode-choice,
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .preview-diagnostic-mode-choice {grid-column:auto;}
 }
+
+/* Export choices remain inside a measured fold pane; wide single-pane
+   tablets use two columns without changing the phone layout. */
+.export-settings-grid > * {min-width:0;overflow-wrap:anywhere;}
+.export-settings-grid select {min-width:0;max-width:100%;}
+@media (min-width:720px) {
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .export-settings-grid,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .export-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}

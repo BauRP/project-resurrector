@@ -36,8 +36,8 @@ describe("WebView export survives decoder readiness and surface loss",()=>{
     expect(single).toContain('window.removeEventListener("pagehide",abort)');
     expect(multi).toContain('window.addEventListener("pagehide",abort)');
     expect(single).toContain('video.onloadedmetadata=null;video.onseeked=null;video.onerror=null;');
-    expect(single).toContain('canvas.captureStream(30)');
-    expect(multi).toContain('canvas.captureStream(30)');
+    expect(single).toContain('canvas.captureStream(encoding.fps)');
+    expect(multi).toContain('canvas.captureStream(encoding.fps)');
     expect(multi).toContain('audioSource.connect(audioDest)');
   });
 });

@@ -1030,7 +1030,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const source=entry && mediaById.get(entry.mediaId);
       const choice=canExportOriginalClip(items,overlays.length,transitions.length,
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
-      if (!choice.allowed && (items.length>=2 || (entry?.kind==="video"&&muted[`v${entry.track}`]))) {
+      if(config.outputMode==="original"&&!choice.allowed)throw Error(choice.reason);
+      const renderRequested=config.outputMode==="render"||!choice.allowed;
+      if (renderRequested && (items.length>=2 || (entry?.kind==="video"&&muted[`v${entry.track}`]))) {
         webmOutputSize(config);
         const plan=planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden);
         if(signal.aborted)throw Error("Экспорт отменён");
@@ -1046,7 +1048,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
           return {blob:source.blob,duration:source.duration??mediaById.get(mediaId)?.duration??0};
         });
       }
-      if (!choice.allowed) {
+      if (renderRequested) {
         const plan=planSimpleVideoRender(renderItems,overlays,transitions.length,
           !!muted[`v${entry?.track}`],!!hidden[`v${entry?.track}`]);
         if(!entry)throw Error("Исходный клип не найден");

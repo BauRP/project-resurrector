@@ -50,3 +50,10 @@ it("selects only the exact declared camera and preview configuration, never subs
  expect(selectStabilizationTrials(stabilizationTrialPlan([c],[]),key)).toEqual([]);
  expect(selectStabilizationTrials(all,"")).toEqual(all);
 });
+
+it("adds genuine lower-resolution preview modes even when HD is also declared",()=>{
+ const lens={...c,previewYuvSizes:["1280x720","640x480","960x540"],fpsRanges:["15-30","30-60"]};
+ const trials=stabilizationTrialPlan([lens],[]);
+ expect(trials.map(t=>[t.width,t.height,t.fps])).toEqual([[1280,720,30],[1280,720,60],[640,480,30],[640,480,60],[960,540,30],[960,540,60]]);
+ expect(stabilizationTrialPlan([lens],[{...saved,width:640,height:480}]).some(t=>t.width===640&&t.fps===30)).toBe(false);
+});

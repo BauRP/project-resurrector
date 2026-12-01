@@ -5,6 +5,8 @@
 export interface EditorExportConfig {
   resolution: string; fps: string; aspect: string; videoCodec: string;
   audioCodec: string; bitrate: number;
+  audioBitrate?: number; sampleRate?: string;
+  outputMode?: "original" | "render";
 }
 export type EditorRenderResult = { blob: Blob; filename: string };
 export type EditorRenderHandler = (

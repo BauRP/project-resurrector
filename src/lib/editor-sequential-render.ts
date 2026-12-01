@@ -4,7 +4,7 @@
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
 import type { EditorExportConfig } from "./editor-render-bridge";
-import { webmOutputSize, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
+import { webmOutputSize, webmEncodingOptions, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
@@ -240,10 +240,10 @@ export async function renderSequentialVideoWebm(
   plan:SequentialRenderPlan, sources:SequentialSources, config:EditorExportConfig,
   signal:AbortSignal, report:(percent:number)=>void, audioLoader?:SequentialAudioLoader,
 ):Promise<{blob:Blob;filename:string}> {
-  const output=webmOutputSize(config);
+  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
     throw Error("Неверная последовательность клипов или экспорт отменён.");
-  const mime="video/webm;codecs=vp8,opus";
+  const mime=encoding.mime;
   if(typeof MediaRecorder==="undefined"||!MediaRecorder.isTypeSupported(mime)||
      typeof AudioContext==="undefined")
     throw Error("Устройство не поддерживает локальный WebM/Opus энкодер.");
@@ -425,7 +425,7 @@ export async function renderSequentialVideoWebm(
       finishCurrentPart();
       return;
     }
-    if(!shouldPaintExportFrame(nowMs,lastPaintMs)){
+    if(!shouldPaintExportFrame(nowMs,lastPaintMs,encoding.fps)){
       frame=requestAnimationFrame(draw);return;
     }
     if(!isEditorDecodedFrameReady(video)||(part.layer&&(!layerVideo||!isEditorDecodedFrameReady(layerVideo)))){
@@ -447,7 +447,8 @@ export async function renderSequentialVideoWebm(
     document.body.appendChild(video);
     if(layerVideo)document.body.appendChild(layerVideo);
     await loadPart(0);
-    audio=new AudioContext();
+    audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
+    if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Выбранная частота микшера недоступна.");
     const audioSource=audio.createMediaElementSource(video);
     audioDest=audio.createMediaStreamDestination();
     if(plan.parts.some(p=>p.muteSource)){
@@ -464,11 +465,11 @@ export async function renderSequentialVideoWebm(
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
-    stream=canvas.captureStream(30);
+    stream=canvas.captureStream(encoding.fps);
     for(const t of audioDest.stream.getAudioTracks())stream.addTrack(t);
     if(!stream.getAudioTracks().length||!stream.getVideoTracks().length)
       throw Error("Энкодер не создал аудио- и видеодорожки.");
-    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:output.bitrate});
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:output.bitrate,...(encoding.audioBitrate!==undefined?{audioBitsPerSecond:encoding.audioBitrate}:{})});
     const blobs:Blob[]=[];
     const finished=new Promise<Blob>((resolve,reject)=>{
       rejectFinish=reject;

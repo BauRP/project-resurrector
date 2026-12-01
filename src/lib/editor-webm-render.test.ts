@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {planSimpleVideoRender,webmOutputSize} from "./editor-webm-render";
+import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions} from "./editor-webm-render";
 const base={kind:"video" as const,mediaId:"clip",start:0,in:2,out:9,speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 describe("real offline one-clip render planning",()=>{
  it("accepts a trimmed video with actual duration",()=>{
@@ -37,4 +37,14 @@ it("renders bounded Full HD and both additional editor aspect ratios without sil
  expect(webmOutputSize({...config,resolution:"720p",aspect:"4:5"})).toMatchObject({width:720,height:900});
  expect(()=>webmOutputSize({...config,resolution:"4K"})).toThrow();
  expect(()=>webmOutputSize({...config,aspect:"constructor"})).toThrow();
+});
+
+it("selects real VP9/Opus settings and higher frame targets within the canvas budget",()=>{
+ const cfg={videoCodec:"VP9",audioCodec:"Opus",resolution:"720p",fps:"60",aspect:"16:9",bitrate:8,audioBitrate:192,sampleRate:"48kHz"};
+ expect(webmEncodingOptions(cfg)).toEqual({mime:"video/webm;codecs=vp9,opus",fps:60,audioBitrate:192000,sampleRate:48000});
+ expect(webmOutputSize({...cfg,resolution:"360p"})).toEqual({width:640,height:360,bitrate:8000000});
+ expect(webmEncodingOptions({...cfg,resolution:"1080p",fps:"24"}).fps).toBe(24);
+ expect(()=>webmOutputSize({...cfg,resolution:"1080p"})).toThrow();
+ expect(()=>webmEncodingOptions({...cfg,sampleRate:"96kHz"})).toThrow();
+ expect(()=>webmEncodingOptions({...cfg,audioBitrate:Infinity})).toThrow();
 });

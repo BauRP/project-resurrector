@@ -6,10 +6,11 @@
  * frames due to jitter just below 33.33ms.
  */
 export const MIN_EXPORT_FRAME_GAP_MS = 26;
-export function shouldPaintExportFrame(nowMs:number,lastPaintMs:number):boolean {
+export function shouldPaintExportFrame(nowMs:number,lastPaintMs:number,fps=30):boolean {
+  const gap=Number.isFinite(fps)&&fps>=24&&fps<=60?MIN_EXPORT_FRAME_GAP_MS*30/fps:MIN_EXPORT_FRAME_GAP_MS;
   return Number.isFinite(nowMs) && (
     nowMs < lastPaintMs ||
-    nowMs-lastPaintMs>=MIN_EXPORT_FRAME_GAP_MS
+    nowMs-lastPaintMs>=gap
   );
 }
 
