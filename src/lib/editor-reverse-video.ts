@@ -57,11 +57,23 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts,windows};
 }
 export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
-/** A bounded mixed-direction timeline shares the same existing
+/** Detect uncovered time, including a leading gap, without treating overlap
+ * on another track as empty space. Normal contiguous exports stay unchanged. */
+export function hasVideoTimelineGap(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[]):boolean{
+ const videos=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start);
+ if(videos.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||i.speed<=0))return false;
+ let end=0;
+ for(const clip of videos){
+  if(clip.start>end+.001)return true;
+  end=Math.max(end,clip.start+(clip.out-clip.in)/clip.speed);
+ }
+ return false;
+}
+/** A bounded timeline with gaps or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||!ordered.some(i=>i.reverse))throw Error("Нужен хотя бы один обратный видеоклип.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)))throw Error("Для оконного монтажа нужен обратный клип или пустой промежуток.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
  const count=Math.ceil(base.duration*encoding.fps);
@@ -265,7 +277,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   const blob=await guard(finished,10000,"Обратный экспорт не завершён.");
   await verifyEditorOutputContainer(blob,encoding.mime,recorder.mimeType,controller.signal);
   if(controller.signal.aborted)throw Error("Экспорт отменён.");
-  progress(100);return {blob,filename:`multicam-reverse-${Date.now()}.${container.extension}`};
+  progress(100);return {blob,filename:`multicam-${plan.parts.some(p=>p.segment.reverse||p.layer?.segment.reverse)?"reverse":"timeline"}-${Date.now()}.${container.extension}`};
  }finally{
   abort();if(timer!==undefined)clearTimeout(timer);cancelAnimationFrame(raf);
   signal.removeEventListener("abort",abort);window.removeEventListener("pagehide",abort);document.removeEventListener("visibilitychange",hidden);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { validFoldRegionGeometry } from "./fold-recording-evidence";
-import { calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
+import { calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
 
 const topology = (features: DisplayTopology["foldingFeatures"]): DisplayTopology => ({
   widthPx: 1200, heightPx: 900, widthDp: 600, heightDp: 450,
@@ -552,4 +552,12 @@ it("keeps valid horizontal and vertical viewport restrictions independently duri
  expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:200,width:300,offsetTop:0,height:0})).toEqual({left:200,top:40,width:300,height:640});
  expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:700,width:0,offsetTop:200,height:300})).toEqual({left:80,top:200,width:600,height:300});
  expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:200,width:300,offsetTop:NaN,height:500})).toEqual({left:200,top:40,width:300,height:640});
+});
+
+
+it("positions fixed dialogs relative to the actual centered application shell",()=>{
+ const shell={left:200,top:40,width:400,height:700};
+ expect(shellRelativeDialogBounds(shell,{left:300,top:100,width:350,height:400})).toEqual({left:100,top:60,width:300,height:400});
+ expect(shellRelativeDialogBounds(shell,{left:0,top:0,width:900,height:900})).toEqual({left:0,top:0,width:400,height:700});
+ expect(shellRelativeDialogBounds(shell,{left:700,top:0,width:100,height:100}).width).toBe(0);
 });

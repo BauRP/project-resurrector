@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -129,4 +129,20 @@ it("extends reverse timelines using bounded windows while rejecting excess predi
  }
  expect(()=>planReverseVideo([{...item,in:0,out:24,speed:1}],[],0,true,false,{...cfg,bitrate:12})).toThrow("объём файла");
  expect(()=>reverseFrameWindows(640,360,24,24.01)).toThrow();
+});
+
+
+it("exports forward-only timelines with real leading/interior black intervals and retains their exact audio positions",()=>{
+ const a={...item,reverse:false,track:1,start:.5,in:0,out:1,speed:1};
+ const b={...a,mediaId:"b",start:2};
+ expect(hasVideoTimelineGap([b,a])).toBe(true);
+ expect(hasVideoTimelineGap([{...a,start:0},{...b,start:1}])).toBe(false);
+ expect(hasVideoTimelineGap([{...a,start:0,out:3},{...b,start:1}])).toBe(false);
+ const plan=planReverseTimeline([b,a],[],[],{}, {},cfg);
+ expect(plan.duration).toBe(3);
+ expect(reverseTimelineSample(plan,0).gap).toBe(true);
+ expect(reverseTimelineSample(plan,40).gap).toBe(true);
+ expect(reverseTimelineSample(plan,48).sourceTime).toBeCloseTo(1/48);
+ expect(plan.audioParts.map(x=>[x.start,!!x.reverse])).toEqual([[.5,false],[2,false]]);
+ expect(()=>planReverseTimeline([{...a,start:0}],[],[],{}, {},cfg)).toThrow();
 });

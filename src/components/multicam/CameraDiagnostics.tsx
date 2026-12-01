@@ -21,7 +21,7 @@ import { probeStabilization, type StabilizationProbeResult } from "@/lib/stabili
 import { verifyDualCameraRecording, type DualCameraEvidence } from "@/lib/dual-camera-verification";
 import { diagnosticProbeLimit, checkDiagnosticSafety } from "@/lib/diagnostic-safety";
 import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-capture-gate";
-import { CameraDiscoveryEpoch } from "@/lib/camera-discovery-epoch";
+import { createCameraDiscoveryQueue, uniqueWebViewVideoDevices } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
 import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
@@ -101,19 +101,19 @@ export function CameraDiagnostics() {
   };
   useEffect(() => {
     mounted.current = true;
-    const discovery = new CameraDiscoveryEpoch();
-    const refresh = () => {
-      const revision = discovery.begin();
-      const current = () => mounted.current && discovery.valid(revision);
-      void navigator.mediaDevices?.enumerateDevices?.()
-        .then(all => {
-          if (current()) setDevices(all.filter(d => d.kind === "videoinput" && !!d.deviceId));
-        })
-        .catch(() => { if (current()) setError("Камеры WebView недоступны"); });
-      if (isNative()) void MultiCamNative.getCapabilities()
-        .then(result => { if (current()) setNativeCameras(result.cameras); })
-        .catch(() => { if (current()) setError("Информация Camera2 недоступна"); });
-    };
+    // Independent serialized queues prevent an Android availability burst
+    // from creating many simultaneous enumeration calls or blocking WebView.
+    const webDiscovery = createCameraDiscoveryQueue(
+      async()=>{if(!navigator.mediaDevices?.enumerateDevices)throw Error("WebView camera catalogue unavailable");return navigator.mediaDevices.enumerateDevices();},
+      all=>{if(mounted.current)setDevices(uniqueWebViewVideoDevices(all));},
+      ()=>{if(mounted.current){setDevices([]);setError("Камеры WebView недоступны");}},
+    );
+    const nativeDiscovery = createCameraDiscoveryQueue(
+      ()=>MultiCamNative.getCapabilities(),
+      result=>{if(mounted.current)setNativeCameras(result.cameras);},
+      ()=>{if(mounted.current){setNativeCameras([]);setError("Информация Camera2 недоступна");}},
+    );
+    const refresh = () => {webDiscovery.refresh();if(isNative())nativeDiscovery.refresh();};
     refresh();
     const deviceChanged=()=>{
       // A camera hotplug or WebView identity change invalidates old mode plans,
@@ -156,7 +156,7 @@ export function CameraDiagnostics() {
       }).catch(() => { if (mounted.current) setError("События доступности Camera2 недоступны"); });
     }
     return () => {
-      mounted.current = false; discovery.invalidate(); stabilizationStop.current=true;encoderJob.current?.abort();encoderCatalogueRevision.current++;
+      mounted.current = false; webDiscovery.dispose(); nativeDiscovery.dispose(); stabilizationStop.current=true;encoderJob.current?.abort();encoderCatalogueRevision.current++;
       job.current?.abort(); dualJob.current?.abort();
       // If a stop is already in flight, its own finally must release the
       // lease. Clearing it here would leak the shared gate indefinitely.

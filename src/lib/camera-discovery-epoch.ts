@@ -34,3 +34,13 @@ export function createCameraDiscoveryQueue<T>(read:()=>Promise<T>,apply:(value:T
  };
  return {refresh,dispose:()=>{disposed=true;dirty=false;epoch.invalidate();}};
 }
+
+
+/** Browser IDs must be nonempty and unambiguous. Audio devices and conflicting
+ * duplicate camera IDs cannot become independent camera choices. */
+export function uniqueWebViewVideoDevices<T extends {kind:string;deviceId:string}>(devices:readonly T[]):T[]{
+ const counts=new Map<string,number>();
+ for(const d of devices)if(d?.kind==="videoinput"&&typeof d.deviceId==="string"&&d.deviceId.length>0&&d.deviceId.length<=512)
+  counts.set(d.deviceId,(counts.get(d.deviceId)??0)+1);
+ return devices.filter(d=>d?.kind==="videoinput"&&counts.get(d.deviceId)===1).slice(0,64);
+}
