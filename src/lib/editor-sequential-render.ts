@@ -1,5 +1,6 @@
 /** A deliberately limited but REAL multi-clip exporter: one video lane,
- * contiguous hard cuts, per-clip speed and supported visual edits, original audio, no transitions/overlap.
+ * contiguous clips, per-clip speed and supported visual edits, original audio,
+ * six centered basic transition effects, no overlapping source clips.
  * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
@@ -15,10 +16,14 @@ export interface SequentialPart {
   timelineStart: number;
   timelineEnd: number;
 }
+export interface SequentialTransition {id:string;track:number;aId:string;bId:string;type:string;dur:number}
+export interface SequentialTransitionWindow {type:string;center:number;duration:number}
+export const SEQUENTIAL_TRANSITION_TYPES=new Set(["dissolve","fade","flash","white","desat","dim"]);
 export interface SequentialRenderPlan {
   parts: SequentialPart[];
   overlays: SimpleOverlay[];
   duration: number;
+  transitions?: SequentialTransitionWindow[];
 }
 
 /** Older callers still pass Blob[] or a Blob-producing loader. Newer
@@ -48,13 +53,13 @@ export async function loadSequentialSource(
   return (await loadSequentialSourceInfo(sources,index,partCount,signal)).blob;
 }
 export function planSequentialVideoRender(
-  items: readonly (SimpleVideoSegment & {track:number})[],
+  items: readonly (SimpleVideoSegment & {track:number;id?:string})[],
   overlays: readonly SimpleOverlay[],
-  transitions: number,
+  transitions: number|readonly SequentialTransition[],
   muted:Record<string,boolean>, hidden:Record<string,boolean>,
 ): SequentialRenderPlan {
-  if(items.length<2 || items.length>8 || transitions!==0)
-    throw Error("Последовательный экспорт поддерживает 2–8 клипов без переходов.");
+  if(items.length<2 || items.length>8 || (typeof transitions==="number"&&transitions!==0))
+    throw Error("Последовательный экспорт поддерживает 2–8 клипов и точные данные базовых переходов.");
   const ordered=[...items].sort((a,b)=>a.start-b.start);
   if(ordered.some(x=>x.kind!=="video"||x.track!==ordered[0]!.track ||
       muted[`v${x.track}`]||hidden[`v${x.track}`]))
@@ -81,14 +86,54 @@ export function planSequentialVideoRender(
      o.start<0||o.end<=o.start||o.end>expected+.15||o.text.length>1000||
      ![o.x,o.y,o.size].every(Number.isFinite)||o.text.split("\n").length>6||o.text.split("\n").some(line=>line.length>160)))
     throw Error("Некорректные титры монтажного проекта.");
-  return {parts,overlays:overlays.map(x=>({...x})),duration:expected};
+  const windows:SequentialTransitionWindow[]=[];
+  if(typeof transitions!=="number"){
+    if(transitions.length>ordered.length-1)throw Error("Слишком много переходов для склейки.");
+    const ids=new Set<string>(),boundaries=new Set<number>();
+    for(const tr of transitions){
+      if(!tr.id||ids.has(tr.id)||!SEQUENTIAL_TRANSITION_TYPES.has(tr.type)||
+         !Number.isFinite(tr.dur)||tr.dur<.1)
+        throw Error("Этот переход пока не поддерживается локальным экспортом.");
+      const index=ordered.findIndex(x=>x.id===tr.aId);
+      const a=ordered[index],b=ordered[index+1],left=parts[index],right=parts[index+1];
+      if(index<0||!a||!b||!left||!right||!tr.aId||!tr.bId||tr.aId===tr.bId||
+         b.id!==tr.bId||a.track!==tr.track||b.track!==tr.track||
+         ordered.filter(x=>x.id===tr.aId).length!==1||ordered.filter(x=>x.id===tr.bId).length!==1||
+         boundaries.has(index)||tr.dur>Math.min(left.timelineEnd-left.timelineStart,right.timelineEnd-right.timelineStart)+1e-8)
+        throw Error("Переход не связан с двумя соседними клипами или имеет недопустимую длительность.");
+      ids.add(tr.id);boundaries.add(index);
+      windows.push({type:tr.type,center:right.timelineStart,duration:tr.dur});
+    }
+  }
+  return {parts,overlays:overlays.map(x=>({...x})),duration:expected,transitions:windows};
+}
+
+/** Matches the existing editor's centered dip/flash/filter transition model:
+ * one video source at a time, no simultaneous crossfade or extra decoder. */
+export function sequentialTransitionVisual(windows:readonly SequentialTransitionWindow[],time:number):{opacity:number;filter:string}{
+ for(const window of windows){
+  const p=(time-(window.center-window.duration/2))/window.duration;
+  if(!Number.isFinite(p)||p<0||p>1)continue;
+  const k=Math.max(0,1-Math.abs(2*p-1));
+  switch(window.type){
+   case "dissolve":return {opacity:1-k*.7,filter:"none"};
+   case "fade":return {opacity:1-k,filter:"none"};
+   case "flash":return {opacity:1,filter:`brightness(${1+k*3})`};
+   case "white":return {opacity:1,filter:`brightness(${1+k*2.5}) saturate(${1-k})`};
+   case "desat":return {opacity:1,filter:`grayscale(${k})`};
+   case "dim":return {opacity:1,filter:`brightness(${1-k*.65}) contrast(${1+k*.3})`};
+  }
+ }
+ return {opacity:1,filter:"none"};
+}
 }
 
 /** Paint the exact supported segment and titles on the single existing canvas.
  * Unedited hard cuts keep their previous contain-fit; edited geometry uses
  * the same cover/crop semantics as the single-clip renderer. */
 export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,
- part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,timelineTime:number):void{
+ part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,timelineTime:number,
+ transitions:readonly SequentialTransitionWindow[]=[]):void{
  const item=part.segment;
  ctx.save();
  try{
@@ -99,9 +144,10 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
   const sw=video.videoWidth*crop.w/100,sh=video.videoHeight*crop.h/100;
   const scale=(edited?Math.max(w/sw,h/sh):Math.min(w/sw,h/sh))*item.scale/100;
   const dw=sw*scale,dh=sh*scale;
-  const filter=LOOK_FILTER[item.look]??"none";
+  const transition=sequentialTransitionVisual(transitions,timelineTime);
+  const filter=[LOOK_FILTER[item.look]??"none",transition.filter].filter(x=>x!=="none").join(" ")||"none";
   if(filter!=="none"&&typeof ctx.filter!=="string")throw Error("Цветовой эффект Canvas недоступен");
-  ctx.filter=filter;ctx.globalAlpha=item.opacity/100;
+  ctx.filter=filter;ctx.globalAlpha=item.opacity/100*transition.opacity;
   ctx.drawImage(video,sx,sy,sw,sh,(w-dw)/2+item.posX/100*w,(h-dh)/2,dw,dh);
  }finally{ctx.restore();}
  for(const overlay of overlays){
@@ -215,7 +261,7 @@ export async function renderSequentialVideoWebm(
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
-    paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,current.timelineStart);
+    paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
   };
   const finishCurrentPart=()=>{
     if(stopped||completed||switching)return;
@@ -257,7 +303,7 @@ export async function renderSequentialVideoWebm(
     }
     lastPaintMs=nowMs;
     const timelineTime=part.timelineStart+Math.max(0,position);
-    try{paintSequentialFrame(ctx,video,part,plan.overlays,output.width,output.height,timelineTime);}
+    try{paintSequentialFrame(ctx,video,part,plan.overlays,output.width,output.height,timelineTime,plan.transitions);}
     catch(error){stop("Декодер видео перестал отдавать кадры: "+String(error));return;}
     progressOnce(Math.max(0,Math.min(95,Math.floor(timelineTime/plan.duration*95))));
     frame=requestAnimationFrame(draw);

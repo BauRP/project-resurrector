@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it,vi} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame} from "./editor-sequential-render";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -103,10 +103,13 @@ it("exports consecutive clips with actual speed-adjusted lengths and independent
 it("paints actual cropped video, opacity, color and all validated title lines at the correct timeline position",()=>{
  const part=planSequentialVideoRender([one,{...two,crop:{x:25,y:0,w:50,h:100},opacity:50,look:"Кино",posX:10}],[],0,{},{}).parts[1]!;
  const video={videoWidth:1920,videoHeight:1080} as HTMLVideoElement;
- const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(),fillText:vi.fn(),measureText:vi.fn(()=>({width:80})),filter:"none",globalAlpha:1,fillStyle:"",font:"",textAlign:""};
+ const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn((..._args:unknown[])=>{}),fillText:vi.fn(),measureText:vi.fn(()=>({width:80})),filter:"none",globalAlpha:1,fillStyle:"",font:"",textAlign:""};
  const title={text:"Первый\nВторой",x:50,y:50,size:20,color:"#ffffff",font:"Arial, sans-serif",bg:true,start:3,end:5};
  paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,part,[title],1280,720,4);
- expect(ctx.drawImage).toHaveBeenCalledWith(video,480,0,960,1080,128,-360,1280,1440);
+ expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+ const args=ctx.drawImage.mock.calls[0]!;
+ expect(args.slice(0,5)).toEqual([video,480,0,960,1080]);
+ [128,-360,1280,1440].forEach((value,i)=>expect(args[i+5]).toBeCloseTo(value,8));
  expect(ctx.globalAlpha).toBe(.5);
  expect(ctx.filter).toContain("contrast");
  expect(ctx.font).toContain("Arial");
@@ -123,4 +126,43 @@ it("does not silently truncate unsupported long titles or claim an unavailable C
  expect(code).toContain("paintSequentialFrame(ctx,video,current");
  expect(code).toContain("video.onloadeddata=null");
  expect(code).toContain("void finished.catch");
+});
+
+it("plans exact basic transition windows without altering clip duration and rejects stale, duplicate or unsupported transitions",()=>{
+ const a={...one,id:"a"},b={...two,id:"b"};
+ const fade={id:"t",aId:"a",bId:"b",track:1,type:"fade",dur:1};
+ const plan=planSequentialVideoRender([b,a],[],[fade],{},{});
+ expect(plan.duration).toBe(7);
+ expect(plan.transitions).toEqual([{type:"fade",center:3,duration:1}]);
+ for(const tr of [{...fade,type:"cube"},{...fade,aId:"missing"},{...fade,bId:"a"},{...fade,track:2},{...fade,dur:4},{...fade,dur:0}]){
+  expect(()=>planSequentialVideoRender([a,b],[],[tr],{},{})).toThrow();
+ }
+ expect(()=>planSequentialVideoRender([a,b],[],[fade,{...fade,id:"t2"}],{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([a,{...b,id:"a"}],[],[fade],{},{})).toThrow();
+});
+it("renders the six supported centered basic transition curves at the correct timeline time",()=>{
+ const visual=(type:string,t:number)=>sequentialTransitionVisual([{type,center:3,duration:1}],t);
+ expect(visual("fade",2)).toEqual({opacity:1,filter:"none"});
+ expect(visual("fade",2.75).opacity).toBeCloseTo(.5);
+ expect(visual("fade",3).opacity).toBe(0);
+ expect(visual("fade",3.25).opacity).toBeCloseTo(.5);
+ expect(visual("dissolve",3).opacity).toBeCloseTo(.3);
+ expect(visual("flash",3).filter).toBe("brightness(4)");
+ expect(visual("white",3).filter).toBe("brightness(3.5) saturate(0)");
+ expect(visual("desat",3).filter).toBe("grayscale(1)");
+ expect(visual("dim",3).filter).toBe("brightness(0.35) contrast(1.3)");
+ expect(visual("fade",3.51)).toEqual({opacity:1,filter:"none"});
+});
+it("combines transition opacity and filter with clip edits while leaving titles outside the transition",()=>{
+ const part=planSequentialVideoRender([one,{...two,opacity:50,look:"Кино"}],[],0,{},{}).parts[1]!;
+ const video={videoWidth:1280,videoHeight:720} as HTMLVideoElement;
+ const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(),fillText:vi.fn(),filter:"none",globalAlpha:1,fillStyle:"",font:"",textAlign:""};
+ paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,part,[],1280,720,3,[{type:"fade",center:3,duration:1}]);
+ expect(ctx.globalAlpha).toBe(0);
+ paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,part,[],1280,720,3,[{type:"flash",center:3,duration:1}]);
+ expect(ctx.globalAlpha).toBe(.5);
+ expect(ctx.filter).toContain("contrast(1.15)");
+ expect(ctx.filter).toContain("brightness(4)");
+ const editor=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
+ expect(editor).toContain("planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden)");
 });

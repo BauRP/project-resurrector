@@ -1034,7 +1034,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         if(config.videoCodec!=="VP8"||config.audioCodec!=="Opus"||
           config.resolution!=="720p"||config.fps!=="30")
           throw Error("Для склейки выберите VP8 / Opus, 720p и 30 FPS.");
-        const plan=planSequentialVideoRender(renderItems,overlays,transitions.length,muted,hidden);
+        const plan=planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderSequentialVideoWebm(plan,async index=>{
           const part=plan.parts[index];
