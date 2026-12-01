@@ -1,5 +1,5 @@
 import {createCameraDiscoveryQueue,uniqueWebViewVideoDevices} from "./camera-discovery-epoch";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { CameraDiscoveryEpoch } from "./camera-discovery-epoch";
 
@@ -57,4 +57,20 @@ it("coalesces camera availability bursts and discards the older profile list",as
 it("does not offer hidden, repeated or audio device IDs as separate WebView cameras",()=>{
  const rear={kind:"videoinput",deviceId:"rear",label:"Rear"},front={kind:"videoinput",deviceId:"front",label:"Front"};
  expect(uniqueWebViewVideoDevices([rear,front,{...rear,label:"conflicting"},{kind:"audioinput",deviceId:"front",label:"Microphone"},{...rear,deviceId:""}])).toEqual([front]);
+});
+
+
+it("recovers from a silent catalogue request without publishing its late result",async()=>{
+ vi.useFakeTimers();
+ try{
+  const pending:Array<(value:string[])=>void>=[],seen:string[][]=[],failed=vi.fn();
+  const queue=createCameraDiscoveryQueue(()=>new Promise<string[]>(resolve=>pending.push(resolve)),value=>seen.push(value),failed,100);
+  queue.refresh();
+  await vi.advanceTimersByTimeAsync(101);
+  expect(failed).toHaveBeenCalledTimes(1);
+  queue.refresh();
+  pending[1]!(["fresh"]);await vi.advanceTimersByTimeAsync(0);
+  pending[0]!(["obsolete"]);await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual([["fresh"]]);queue.dispose();
+ }finally{vi.useRealTimers();}
 });

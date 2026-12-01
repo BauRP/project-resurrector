@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -115,4 +115,14 @@ it("resumes different pending encoders fairly after failed attempts without chan
  store.set(key,JSON.stringify({...JSON.parse(store.get(key)!),context:"obsolete"}));
  expect(readEncoderAttempts().size).toBe(0);
  recordEncoderAttempt(c);clearEncoderAttempts();expect(readEncoderAttempts().size).toBe(0);
+});
+
+
+it("distinguishes removed encoder declarations from mismatched or incomplete metadata",()=>{
+ const request={width:mode.width,height:mode.height,fps:mode.fps};
+ const response={...request,encoders:[{encoderName:mode.name,mime:mode.mime,declaredSizeRate:true}]} as import("./native").NativeEncoderSupport;
+ expect(encoderCandidateStillDeclared(mode,response)).toBe(true);
+ expect(encoderCandidateStillDeclared(mode,{...response,encoders:[]})).toBe(false);
+ expect(encoderCandidateStillDeclared(mode,{...response,fps:60})).toBeNull();
+ expect(encoderCandidateStillDeclared(mode,{...response,encoders:undefined} as unknown as typeof response)).toBeNull();
 });

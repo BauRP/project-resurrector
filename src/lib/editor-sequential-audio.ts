@@ -35,14 +35,27 @@ export interface SequentialAudioSource{blob:Blob;duration:number}
 export type SequentialAudioLoader=(mediaId:string)=>Promise<SequentialAudioSource>;
 export interface PreparedSequentialAudio{part:SequentialAudioPart;buffer:AudioBuffer}
 export const MAX_SEQUENTIAL_PCM_BYTES=24*1024*1024;
-/** Reverse a COPY, never the original decoded buffer shared by forward clips. */
-export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer):AudioBuffer{
- const result=audio.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
+/** Reverse only the selected sample window into a COPY, never mutate the
+ * original decoded buffer shared by forward clips. */
+export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer,first=0,end=source.length):AudioBuffer{
+ if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first<0||end>source.length||end<=first)
+  throw Error("Неверные границы обратного звука.");
+ const result=audio.createBuffer(source.numberOfChannels,end-first,source.sampleRate);
  for(let c=0;c<source.numberOfChannels;c++){
   const from=source.getChannelData(c),to=result.getChannelData(c);
-  for(let i=0;i<from.length;i++)to[i]=from[from.length-1-i]!;
+  for(let i=0;i<to.length;i++)to[i]=from[end-1-i]!;
  }
  return result;
+}
+/** Preserve fractional source offsets within the sample-aligned trim. */
+export function reverseAudioTrimWindow(part:SequentialAudioPart,source:Pick<AudioBuffer,"length"|"sampleRate">){
+ const rate=source.sampleRate;
+ if(!Number.isFinite(rate)||rate<=0||!Number.isSafeInteger(source.length)||source.length<=0||
+    !Number.isFinite(part.in)||!Number.isFinite(part.out)||part.in<0||part.out<=part.in||part.out>source.length/rate+.001)
+  throw Error("Неверные границы обратного звука.");
+ const first=Math.floor(part.in*rate),end=Math.min(source.length,Math.ceil(part.out*rate));
+ if(end<=first)throw Error("Пустой обратный звуковой фрагмент.");
+ return {first,end,part:{...part,in:part.in-first/rate,out:Math.min(part.out,end/rate)-first/rate}};
 }
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */
@@ -71,15 +84,15 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
   }
   if(part.out>buffer.duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   if(part.reverse){
-   let reversedBuffer=reversed.get(part.mediaId);
+   const trim=reverseAudioTrimWindow(part,buffer),key=JSON.stringify([part.mediaId,trim.first,trim.end]);
+   let reversedBuffer=reversed.get(key);
    if(!reversedBuffer){
-    const size=buffer.length*buffer.numberOfChannels*4;
+    const size=(trim.end-trim.first)*buffer.numberOfChannels*4;
     if(used+size>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Обратный звук превышает безопасный объём памяти.");
-    reversedBuffer=reverseSequentialAudioBuffer(audio,buffer);used+=size;reversed.set(part.mediaId,reversedBuffer);
+    reversedBuffer=reverseSequentialAudioBuffer(audio,buffer,trim.first,trim.end);used+=size;reversed.set(key,reversedBuffer);
    }
-   buffer=reversedBuffer;
-  }
-  prepared.push({part,buffer});
+   prepared.push({part:trim.part,buffer:reversedBuffer});
+  }else prepared.push({part,buffer});
  }
  return prepared;
 }

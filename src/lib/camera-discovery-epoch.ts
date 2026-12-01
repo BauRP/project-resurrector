@@ -1,3 +1,4 @@
+import {bounded} from "./async";
 /** WebView and Camera2 enumeration finish out of order after fold, hotplug,
  * permission prompts or Activity recreation. Only the latest discovery may
  * replace visible camera candidates or native lens descriptions.
@@ -11,7 +12,7 @@ export class CameraDiscoveryEpoch {
 
 /** One current discovery plus at most one trailing refresh. A new event
  * invalidates the in-flight result immediately, even before the next read. */
-export function createCameraDiscoveryQueue<T>(read:()=>Promise<T>,apply:(value:T)=>void,failed:(error:unknown)=>void){
+export function createCameraDiscoveryQueue<T>(read:()=>Promise<T>,apply:(value:T)=>void,failed:(error:unknown)=>void,timeoutMs?:number){
  let disposed=false,running=false,dirty=false;
  const epoch=new CameraDiscoveryEpoch();
  const refresh=()=>{
@@ -25,7 +26,8 @@ export function createCameraDiscoveryQueue<T>(read:()=>Promise<T>,apply:(value:T
      dirty=false;
      const revision=epoch.begin();
      try{
-      const result=await read();
+      const task=read();
+      const result=await (timeoutMs===undefined?task:bounded(task,timeoutMs,"Camera catalogue"));
       if(!disposed&&epoch.valid(revision))apply(result);
      }catch(error){if(!disposed&&epoch.valid(revision))failed(error);}
     }

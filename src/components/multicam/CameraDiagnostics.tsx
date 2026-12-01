@@ -1,3 +1,4 @@
+import { bounded } from "@/lib/async";
 import { readPreviewAttempts, recordPreviewAttempt, savePreviewAttempts, previewEvidencePage } from "@/lib/preview-trial-history";
 import { readPreviewSelection, savePreviewSelection, previewSelectionMissing } from "@/lib/preview-trial-selection";
 import { recordModeEvidence } from "@/lib/camera-passport";
@@ -24,7 +25,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { createCameraDiscoveryQueue, uniqueWebViewVideoDevices } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -107,11 +108,13 @@ export function CameraDiagnostics() {
       async()=>{if(!navigator.mediaDevices?.enumerateDevices)throw Error("WebView camera catalogue unavailable");return navigator.mediaDevices.enumerateDevices();},
       all=>{if(mounted.current)setDevices(uniqueWebViewVideoDevices(all));},
       ()=>{if(mounted.current){setDevices([]);setError("Камеры WebView недоступны");}},
+      5000,
     );
     const nativeDiscovery = createCameraDiscoveryQueue(
       ()=>MultiCamNative.getCapabilities(),
       result=>{if(mounted.current)setNativeCameras(result.cameras);},
       ()=>{if(mounted.current){setNativeCameras([]);setError("Информация Camera2 недоступна");}},
+      5000,
     );
     const refresh = () => {webDiscovery.refresh();if(isNative())nativeDiscovery.refresh();};
     refresh();
@@ -380,7 +383,7 @@ export function CameraDiagnostics() {
       const mode=encoderQueries.find(m=>encoderQueryKey(m)===encoderQuery);
       if(!mode)throw Error("Выберите точный режим кодировщика.");
       setEncoder(null);
-      const result = await MultiCamNative.getEncoderSupport(mode);
+      const result = await bounded(MultiCamNative.getEncoderSupport(mode),5000,"MediaCodec declaration");
       if(!encoderQueryMatches(mode,result))throw Error("Получен ответ другого режима.");
       if (mounted.current&&revision===encoderCatalogueRevision.current){
         setEncoder(result);
@@ -428,8 +431,11 @@ export function CameraDiagnostics() {
           const uncertain=current.thermal==="unknown"||current.storage==="unknown"||current.battery==="unknown";
           if((large||count>0)&&uncertain)return false;
           const request={width:mode.width,height:mode.height,fps:mode.fps};
-          const live=await MultiCamNative.getEncoderSupport(request);
-          if(!active()||!encoderModesFromQuery(request,live).some(m=>encoderProbeKey(m)===encoderProbeKey(mode)))return false;
+          const live=await bounded(MultiCamNative.getEncoderSupport(request),5000,"MediaCodec declaration");
+          if(!active())return false;
+          const declared=encoderCandidateStillDeclared(mode,live);
+          if(declared===false){setEncoderModes(old=>replaceEncoderQueryCandidates(old,request,live));setEncoderChoice("");}
+          if(declared!==true)return false;
           setEncoderChoice(encoderProbeKey(mode));
           setEncoderNotice("Кодировщик обрабатывает четыре кадра: "+mode.width+"×"+mode.height+" / "+mode.fps+" FPS…");
           return true;

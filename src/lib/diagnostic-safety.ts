@@ -89,7 +89,7 @@ export async function checkDiagnosticSafety(extended: boolean): Promise<Diagnost
   let freeBytes: number | null = null;
   if(isNative()){
     try {
-      const r=await MultiCamNative.getDiagnosticResources();
+      const r=await bounded(MultiCamNative.getDiagnosticResources(),2000,"Camera2 resource safety");
       if(typeof r.batteryLevel==="number"&&typeof r.charging==="boolean")battery={level:r.batteryLevel,charging:r.charging};
       if(typeof r.freeBytes==="number")freeBytes=r.freeBytes;
     }catch{ /* native disk/battery unknown; never substitute WebView quota */ }

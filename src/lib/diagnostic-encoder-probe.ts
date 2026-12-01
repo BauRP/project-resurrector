@@ -162,3 +162,11 @@ export function recordEncoderAttempt(mode:EncoderProbeMode):void{
 export function clearEncoderAttempts():void{
  try{localStorage.removeItem(ENCODER_ATTEMPTS_KEY);}catch{/* no stored history */}
 }
+
+
+/** Fresh exact declarations can retire a candidate without deleting historical proof. */
+export function encoderCandidateStillDeclared(mode:EncoderProbeMode,response:import("./native").NativeEncoderSupport):boolean|null{
+ const request={width:mode.width,height:mode.height,fps:mode.fps};
+ if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return null;
+ return encoderModesFromQuery(request,response).some(m=>encoderProbeKey(m)===encoderProbeKey(mode));
+}

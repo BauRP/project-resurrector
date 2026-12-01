@@ -2245,7 +2245,8 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
    surface or changing measured hinge placement. Dialog bodies can scroll. */
 :root:not([data-fold-workspace="pane"]) .export-fold-overlay,
 :root:not([data-fold-workspace="pane"]) .privacy-fold-overlay,
-:root:not([data-fold-workspace="pane"]) .connect-fold-modal {
+:root:not([data-fold-workspace="pane"]) .connect-fold-modal,
+:root:not([data-fold-workspace="pane"]) .settings-confirm-overlay {
  top:var(--app-dialog-top,0px);
  left:var(--app-dialog-left,0px);
  bottom:auto;
@@ -2263,3 +2264,5 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 }
 
 :root:not([data-fold-workspace="pane"]) .connect-fold-modal > * {max-height:max(0px,calc(var(--app-dialog-height,var(--app-visible-height,100vh)) - 2rem));overflow-y:auto;}
+
+:root:not([data-fold-workspace="pane"]) .settings-confirm-card {max-height:max(0px,calc(var(--app-dialog-height,var(--app-visible-height,100vh)) - 2rem));overflow-y:auto;min-width:0;overflow-wrap:anywhere;}

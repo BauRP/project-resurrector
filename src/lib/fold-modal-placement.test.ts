@@ -28,3 +28,14 @@ it("keeps pairing controls responsive and labelled in measured fold and tablet w
  expect(css).toContain('flex: 1 1 7rem;');
  expect(css).toContain('calc(var(--fold-work-height, var(--app-viewport-height, 100vh)) - 2rem)');
 });
+
+
+it("keeps Settings confirmation inside the same visible shell as export and pairing dialogs",()=>{
+ const css=readFileSync("src/styles.css","utf8");
+ const rule=css.slice(css.indexOf("/* Use actual visible space"));
+ expect(rule).toContain(':root:not([data-fold-workspace="pane"]) .settings-confirm-overlay');
+ expect(rule).toContain("top:var(--app-dialog-top,0px)");
+ expect(rule).toContain("height:var(--app-dialog-height,100%)");
+ expect(rule).toContain(".settings-confirm-card");
+ expect(rule).toContain("overflow-y:auto");
+});

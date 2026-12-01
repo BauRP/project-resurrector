@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -67,4 +67,24 @@ it("reverses actual PCM channels without modifying the original and maps trimmed
  expect(sequentialAudioSlice(part,2,3,12)).toEqual({offset:3,delay:0,duration:2});
  expect(sequentialAudioSlice(part,3,4,12)).toEqual({offset:5,delay:0,duration:2});
  expect(()=>sequentialAudioSlice(part,2,3)).toThrow();
+});
+
+
+it("reverses only the trimmed PCM range, retains fractional offsets and avoids duplicating a long source",()=>{
+ const original=new Float32Array([0,1,2,3,4,5,6,7,8,9]);
+ const source={numberOfChannels:1,length:10,sampleRate:10,getChannelData:()=>original} as AudioBuffer;
+ const dest=new Float32Array(5);
+ const createBuffer=vi.fn(()=>({getChannelData:()=>dest} as unknown as AudioBuffer));
+ const audio={createBuffer} as unknown as AudioContext;
+ const part={mediaId:"clip",start:2,in:.21,out:.69,speed:2,reverse:true};
+ const trim=reverseAudioTrimWindow(part,source);
+ expect([trim.first,trim.end]).toEqual([2,7]);
+ reverseSequentialAudioBuffer(audio,source,trim.first,trim.end);
+ expect(createBuffer).toHaveBeenCalledWith(1,5,10);
+ expect([...dest]).toEqual([6,5,4,3,2]);
+ expect([...original]).toEqual([0,1,2,3,4,5,6,7,8,9]);
+ const slice=sequentialAudioSlice(trim.part,2,2.1,.5)!;
+ expect(slice.offset).toBeCloseTo(.01);
+ expect(slice.duration).toBeCloseTo(.2);
+ expect(()=>reverseAudioTrimWindow({...part,out:2},source)).toThrow();
 });
