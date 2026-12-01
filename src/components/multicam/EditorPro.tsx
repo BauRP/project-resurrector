@@ -1027,11 +1027,17 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
       if(config.outputMode==="original"&&!choice.allowed)throw Error(choice.reason);
       const renderRequested=config.outputMode==="render"||!choice.allowed;
-      if(renderRequested&&items.length===1&&entry?.kind==="video"&&entry.reverse){
-        const plan=planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${entry.track}`],!!hidden[`v${entry.track}`],config);
-        const file=await readPersistedClip(entry.mediaId);
+      const videoItems=items.filter(i=>i.kind==="video");
+      const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
+      if(renderRequested&&reverseEntry?.reverse){
+        const plan=planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted);
+        const file=await readPersistedClip(reverseEntry.mediaId);
         if(signal.aborted)throw Error("Экспорт отменён");
-        return renderReverseVideo(plan,file.blob,file.duration,signal,progress);
+        return renderReverseVideo(plan,file.blob,file.duration,signal,progress,async mediaId=>{
+          const audioFile=await readPersistedClip(mediaId);
+          if(signal.aborted)throw Error("Экспорт отменён");
+          return {blob:audioFile.blob,duration:audioFile.duration??mediaById.get(mediaId)?.duration??0};
+        });
       }
       if (renderRequested && (items.length>=2 || (entry?.kind==="video"&&(muted[`v${entry.track}`]||hidden[`v${entry.track}`])))) {
         webmOutputSize(config);

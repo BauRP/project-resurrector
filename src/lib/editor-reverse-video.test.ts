@@ -27,3 +27,15 @@ it("supports HD reverse within the original memory budget and samples the final 
  expect(reverseVideoSampleTime(plan,10)).toBeLessThan(reverseVideoSampleTime(plan,9));
  expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
 });
+
+it("mixes original and independent audio for reverse video without duplicating detached sound",()=>{
+ const music={...item,kind:"audio" as const,mediaId:"music",track:1,in:0,out:.5,speed:1,reverse:false};
+ const mixed=planReverseVideo([music,item],[],0,false,false,cfg);
+ expect(mixed.audioParts).toEqual([{mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true},{mediaId:"music",start:0,in:0,out:.5}]);
+ const detached={...music,mediaId:"a",track:2,in:2,out:4,speed:2,reverse:true};
+ const single=planReverseVideo([item,detached],[],0,false,false,cfg);
+ expect(single.part.muteSource).toBe(true);expect(single.audioParts).toEqual([{mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true}]);
+ expect(planReverseVideo([item,detached],[],0,false,false,cfg,{a2:true}).audioParts).toEqual([]);
+ expect(()=>planReverseVideo([item,{...music,out:2}],[],0,false,false,cfg)).toThrow();
+ expect(()=>planReverseVideo([item,{...music,track:0}],[],0,false,false,cfg)).toThrow();
+});

@@ -1,3 +1,4 @@
+import { readPreviewAttempts, recordPreviewAttempt, savePreviewAttempts, previewEvidencePage } from "@/lib/preview-trial-history";
 import { readPreviewSelection, savePreviewSelection, previewSelectionMissing } from "@/lib/preview-trial-selection";
 import { recordModeEvidence } from "@/lib/camera-passport";
 import { highSpeedRecordingOptions,uniquePublicCameraProfiles,cameraCatalogSummary,declaredPhysicalCameraMembers,type HighSpeedRecordingOption } from "@/lib/native-mode-selection";
@@ -67,7 +68,8 @@ export function CameraDiagnostics() {
   const [rawMessage, setRawMessage] = useState("");
   const [stabilizationBusy, setStabilizationBusy] = useState(false);
   const stabilizationStop = useRef(false);
-  const previewAttempts=useRef(new Map<string,number>());
+  const [previewAttempts]=useState(readPreviewAttempts);
+  const [evidencePages,setEvidencePages]=useState<Record<string,number>>({});
   const [previewSelection,setPreviewSelection]=useState(readPreviewSelection);
   const previewTrialCamera=previewSelection.cameraId,previewTrialMode=previewSelection.modeKey;
   const choosePreview=(cameraId:string,modeKey:string)=>{const choice={cameraId,modeKey};setPreviewSelection(choice);savePreviewSelection(choice);};
@@ -121,7 +123,8 @@ export function CameraDiagnostics() {
         setNativeCameras([]);
         liveAvailability.current={};setAvailability({});
         // Revalidate the explicit selection against the new catalogue; do not widen it.
-        previewAttempts.current.clear();
+        previewAttempts.sensor.clear();previewAttempts.image.clear();savePreviewAttempts(previewAttempts);
+        setEvidencePages({});
         setCameraModePlans({});
       }
       refresh();
@@ -471,6 +474,11 @@ export function CameraDiagnostics() {
   const allPreviewTrials=useMemo(()=>stabilizationTrialPlan(publicProfiles,[]),[publicProfiles]);
   const sensorPendingTrials=useMemo(()=>stabilizationTrialPlan(publicProfiles,stabilizationResults),[publicProfiles,stabilizationResults]);
   const imagePendingTrials=useMemo(()=>stabilizationTrialPlan(publicProfiles,stabilizationResults,true),[publicProfiles,stabilizationResults]);
+  const evidenceByCamera=useMemo(()=>{
+    const result=new Map<string,StabilizationProbeResult[]>();
+    for(const row of stabilizationResults){const list=result.get(row.cameraId)??[];list.push(row);result.set(row.cameraId,list);}
+    return result;
+  },[stabilizationResults]);
   const coverageByCamera=useMemo(()=>previewTrialCoverage(allPreviewTrials,sensorPendingTrials,imagePendingTrials),[allPreviewTrials,sensorPendingTrials,imagePendingTrials]);
   const imagePendingKeys=useMemo(()=>new Set(imagePendingTrials.map(stabilizationTrialKey)),[imagePendingTrials]);
   const previewTrialTotal=allPreviewTrials.length,previewTrialRemaining=sensorPendingTrials.length,previewImageRemaining=imagePendingTrials.length;
@@ -485,7 +493,7 @@ export function CameraDiagnostics() {
   const runStabilizationPlan = async (requireImage=false) => {
     if(stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle")return;
     const pending=selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,loadStabilizationEvidence(),requireImage),previewTrialMode);
-    const planned=prioritizePreviewTrials(availablePreviewTrials(pending,liveAvailability.current),previewAttempts.current);
+    const planned=prioritizePreviewTrials(availablePreviewTrials(pending,liveAvailability.current),requireImage?previewAttempts.image:previewAttempts.sensor);
     if(!planned.length){setStabilizationMessage(pending.length?"Выбранные камеры сейчас недоступны; режимы остаются непроверенными.":"Нет новых заявленных режимов для этой проверки.");return;}
     if(!window.confirm(requireImage?"Продолжить проверку получения изображения в режимах без совпавших YUV-кадров? До четырёх коротких сессий, без записи файлов.":"Продолжить проверку стабилизации доступных режимов Camera2? До четырёх коротких YUV-сессий за запуск, без записи файлов. Камеры проверяются по очереди, готовые результаты пропускаются."))return;
     const lease=gate.current.acquire("stabilization");
@@ -503,8 +511,8 @@ export function CameraDiagnostics() {
         if(!safety.proceed){setSafetyNotice(safety.reason);break;}
         if(attempted>=diagnosticProbeLimit(safety,4))break;
         attempted++;
-        const trialKey=stabilizationTrialKey(trial);
-        previewAttempts.current.set(trialKey,(previewAttempts.current.get(trialKey)??0)+1);
+        recordPreviewAttempt(previewAttempts,trial,requireImage);
+        savePreviewAttempts(previewAttempts);
         setStabilizationMessage("CAM "+trial.cameraId+" · "+trial.width+"×"+trial.height+" / "+trial.fps+" FPS");
         try{
           const r=await probeStabilization(trial.cameraId,trial.width,trial.height,trial.fps);
@@ -662,7 +670,11 @@ export function CameraDiagnostics() {
       {previewSelectionUnavailable&&<p role="status" className="preview-unavailable-notice text-xs text-muted-foreground">Сохранённый выбор пока отсутствует в каталоге. Выберите другую камеру или режим вручную; автоматической подмены не будет.</p>}
       {previewTrialTotal>STABILIZATION_EVIDENCE_LIMIT&&<p className="preview-unavailable-notice text-xs text-muted-foreground">Каталог содержит больше режимов, чем журнал хранит одновременно ({STABILIZATION_EVIDENCE_LIMIT}). Подтверждённые изображения сохраняются приоритетно; при заполнении журнала старые результаты могут быть вытеснены.</p>}
       {previewTrialTotal>0&&<p role="status" className="text-xs break-words">Практический предпросмотр: ответы сенсора {previewTrialTotal-previewTrialRemaining}/{previewTrialTotal}; реальные совпавшие YUV-изображения {previewTrialTotal-previewImageRemaining}/{previewTrialTotal}. Это не проверка готовых видеофайлов.</p>}
-      <div className="camera-diagnostic-catalog-grid">{publicProfiles.map(c => <div key={c.cameraId} className="min-w-0 break-words rounded-md border border-border p-2 text-xs">
+      <div className="camera-diagnostic-catalog-grid">{publicProfiles.map(c => {
+        const evidence=evidenceByCamera.get(c.cameraId)??[];
+        const view=previewEvidencePage(evidence,evidencePages[c.cameraId]??0);
+        const movePage=(page:number)=>setEvidencePages(old=>({...old,[c.cameraId]:page}));
+        return <div key={c.cameraId} className="min-w-0 break-words rounded-md border border-border p-2 text-xs">
         <p className="font-medium">ID {c.cameraId} · {c.facing} · {availability[c.cameraId] === true ? "сейчас доступна" : availability[c.cameraId] === false ? "сейчас занята или недоступна" : "текущая доступность неизвестна"}</p>
         <p className="text-muted-foreground">Физические участники: {declaredPhysicalCameraMembers(c,nativeCameras).length===0?"не раскрыты":declaredPhysicalCameraMembers(c,nativeCameras).map(m=>`${m.id} (${m.publicId?"есть отдельный системный ID":"только участник группы"})`).join("; ")}</p>
         <p className="text-muted-foreground">EIS: {c.eisDeclared ? "заявлена" : "состояние неизвестно"} · OIS: {c.oisDeclared ? "заявлена" : "состояние неизвестно"}</p>
@@ -673,7 +685,11 @@ export function CameraDiagnostics() {
           {c.raw && <Button size="sm" variant="outline" disabled={rawBusy || stabilizationBusy || recording || running || highSpeedState !== "idle"} onClick={() => void testRaw(c.cameraId)}>Снять настоящий DNG · CAM {c.cameraId}</Button>}
           <Button size="sm" variant="outline" disabled={stabilizationBusy || rawBusy || recording || running || highSpeedState !== "idle"} onClick={() => void checkStabilization(c.cameraId)}>Проверить OIS/EIS · CAM {c.cameraId}</Button>
         </div>
-        {stabilizationResults.filter(x => x.cameraId === c.cameraId).map(x => {
+        {evidence.length>0&&<div className="preview-evidence-navigation" aria-label={"Результаты камеры "+c.cameraId}>
+          <p className="font-medium">Сохранённые пробы: {evidence.length} · страница {view.page+1}/{view.pages}</p>
+          {view.pages>1&&<div className="preview-evidence-buttons"><Button size="sm" variant="outline" disabled={view.page===0} onClick={()=>movePage(view.page-1)}>Новее</Button><Button size="sm" variant="outline" disabled={view.page+1>=view.pages} onClick={()=>movePage(view.page+1)}>Старее</Button></div>}
+        </div>}
+        {view.rows.map(x => {
           const sensor=previewSensorObservation(x);
           const sampleFps=previewSensorSampleFps(x);
           const physical=currentPreviewPhysicalObservation(x,c.physicalCameraIds);
@@ -683,7 +699,7 @@ export function CameraDiagnostics() {
           {physical&&<div className="physical-member-observation mt-1 rounded-md border border-border p-2"><p className="font-medium">Фактически наблюдались физические участники Camera2</p>{physical.members.map(m=><p key={m.id} className="break-words">ID {m.id}: {m.frames} кадров</p>)}<p className="text-muted-foreground">Не раскрыты системой: {physical.unknownFrames} кадров. Это короткая проба текущего режима, не проверка всех объективов или их переключения.</p></div>}
           {sensor&&<p className="mt-1 text-muted-foreground">Наблюдение сенсора в тестовой сессии: ISO {sensor.iso??"—"}, выдержка {sensor.exposureNs===undefined?"—":(sensor.exposureNs/1000000).toFixed(2)+" мс"}, фокус {sensor.focusDiopters??"—"} дптр. {sampleFps!==null&&<> Измеренный темп сенсора: {sampleFps} FPS ({sensor.sensorIntervals} интервалов).</>} Это фактический снимок параметров, не проверка ручного управления или FPS видеофайла.</p>}</div>;
         })}
-      </div>)}</div>
+      </div>;})}</div>
       {stabilizationMessage && <p role="status" className="break-words rounded-md border border-border p-2 text-xs">{stabilizationMessage}</p>}
       {rawMessage && <p role="status" className="break-words rounded-md border border-border p-2 text-xs">{rawMessage}</p>}
       {encoder && <div className="rounded-md border border-border p-2 text-xs">
