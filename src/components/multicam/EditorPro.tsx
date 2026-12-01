@@ -1,6 +1,8 @@
 import { Capacitor } from "@capacitor/core";
 import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
+import { ReverseAudioPreview } from "./ReverseAudioPreview";
+import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
 import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
@@ -322,6 +324,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [thumbs, setThumbs] = useState<Record<string, string[]>>({});
   const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(()=>initialEditorProject.editorPanel??null);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const [reverseStatus,setReverseStatus]=useState<{id:string;message:string}|null>(null);
+  const reportReverseStatus=useCallback((id:string,message:string)=>setReverseStatus({id,message}),[]);
   const urlsRef = useRef<Set<string>>(new Set());
   const rulerRef = useRef<HTMLDivElement>(null);
   const setStore = useMulticamStore((x) => x.set); const mediaOpen = useMulticamStore((x) => x.mediaOpen); const setMediaOpen = (mediaOpen: boolean) => setStore({ mediaOpen });
@@ -826,6 +830,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const activeAudible = useMemo(() => audible.filter(i =>
     t >= i.start - 0.5 && t < i.start + len(i) &&
     !sharedVideoAudioIds.has(i.id)), [audible, t, sharedVideoAudioIds]);
+  const reversePreviewIds=new Set(activeAudible.filter(i=>i.kind==="audio"&&i.reverse&&mediaById.has(i.mediaId)).slice(0,MAX_REVERSE_PREVIEW_CLIPS).map(i=>i.id));
 
   const validTr = useMemo(() => transitions.filter((tr) => { const a = items.find((i) => i.id === tr.aId); const b = items.find((i) => i.id === tr.bId); return a && b && a.kind === "video" && b.kind === "video" && a.track === tr.track && b.track === tr.track && Math.abs(a.start + len(a) - b.start) < 0.15; }), [transitions, items]);
   const trStyle = useMemo<{ filter: string; transform: string; opacity: number; clip?: string }>(() => {
@@ -1172,7 +1177,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     <div className="studio-monitor relative w-full overflow-hidden rounded-lg bg-letterbox" style={{ aspectRatio: "16 / 9" }} onClick={() => { setEditing(null); setAspOpen(false); }}>
     <div ref={previewRef} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden bg-viewfinder" style={canvasBox}>
       {visibleVideos.filter(i => needsEditorColorFilter(i.color)).map(i=><svg key={i.id} className="absolute size-0" aria-hidden><defs><ColorFilterDef id={`cc-${i.id}`} c={colorOf(i)} /></defs></svg>)}
-      {activeAudible.map((i) => <audio key={i.id} ref={(el) => { if (el) audioRefs.current[i.id] = el; else delete audioRefs.current[i.id]; }} src={mediaById.get(i.mediaId)?.url} preload="metadata" className="hidden" />)}
+      {activeAudible.map((i) => i.kind==="audio"&&i.reverse ? (reversePreviewIds.has(i.id)?<ReverseAudioPreview key={i.id} clipId={i.id} mediaId={i.mediaId} sourceKey={mediaById.get(i.mediaId)!.sourceKey} sourceDuration={mediaById.get(i.mediaId)!.duration} start={i.start} inPoint={i.in} outPoint={i.out} speed={i.speed} time={t} playing={playing} onStatus={reportReverseStatus}/>:null) : <audio key={i.id} ref={(el) => { if (el) audioRefs.current[i.id] = el; else delete audioRefs.current[i.id]; }} src={mediaById.get(i.mediaId)?.url} preload="metadata" className="hidden" />)}
       {visibleVideos.length ? visibleVideos.map((i,index)=><EditorVideoLayer key={i.id}
         source={proxies[i.mediaId] ?? mediaById.get(i.mediaId)?.url ?? ""}
         timelineTime={t} start={i.start} inPoint={i.in} outPoint={i.out}
@@ -1272,7 +1277,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <div className="flex items-center justify-between"><b className="flex items-center gap-1"><HelpDot id="inspector" />Инспектор · {selItem.kind === "video" ? "Video" : "Audio"}</b><button aria-label="Снять выделение" onClick={() => setSelected(null)}><X className="size-4" /></button></div>
       <div className="flex flex-wrap gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 4].map((sp) => <Button key={sp} size="sm" variant={fx.speed === sp ? "default" : "outline"} onClick={() => applyFx({ speed: sp })}>{sp}×</Button>)}
         <Button size="sm" variant={fx.reverse ? "default" : "outline"} onClick={() => applyFx({ reverse: !fx.reverse })}>⟲ Реверс</Button></div>
-      {selItem.kind==="audio"&&selItem.reverse&&<p className="text-xs text-muted-foreground break-words">Обратный звук применяется при экспорте; в предпросмотре этот клип пока без звука.</p>}
+      {selItem.kind==="audio"&&selItem.reverse&&<p className="text-xs text-muted-foreground break-words">{reverseStatus?.id===selItem.id?reverseStatus.message:"Обратный звук: предпросмотр коротких клипов, до трёх одновременно. Длинные клипы проверяются при экспорте."}</p>}
       <select value={fx.look} onChange={(e) => applyFx({ look: e.target.value })} className="w-full rounded-md border border-border bg-secondary px-2 py-1.5">{Object.keys(LOOKS).map((l) => <option key={l}>{l}</option>)}</select>
       <Fs label="Масштаб" v={fx.scale} min={50} max={200} on={(scale) => applyFx({ scale })} dis={false} />
       <Fs label="Позиция X" v={fx.posX} min={-50} max={50} on={(posX) => applyFx({ posX })} dis={false} />

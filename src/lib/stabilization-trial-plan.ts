@@ -49,6 +49,21 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
    const rate=ranges.map(r=>r[1]!).filter(f=>f<=60).sort((a,b)=>Math.abs(a-30)-Math.abs(b-30))[0];
    if(valid[0]&&rate)candidates.push([valid[0][0]!,valid[0][1]!,rate]);
   }
+  // Include vendor-specific declared YUV sizes within the same FHD area
+  // and bounded AE range, even when familiar formats are present. Preserve
+  // original candidate order; additional entries are deterministic and capped.
+  if(yuv){
+   const extraSizes=[...new Set(sizes)].filter(s=>typeof s==="string"&&/^\d{3,4}x\d{3,4}$/.test(s)).map(s=>s.split("x").map(Number))
+     .filter(a=>a[0]!>=160&&a[1]!>=120&&a[0]!<=1920&&a[1]!<=1080&&a[0]!*a[1]!<=1920*1080&&a.every(v=>v%2===0))
+     .sort((a,b)=>a[0]!*a[1]!-b[0]!*b[1]!||a[0]!-b[0]!);
+   const rates=[...new Set(ranges.map(r=>r[1]!).filter(f=>f>=10&&f<=60))].sort((a,b)=>a-b);
+   const known=new Set(candidates.map(x=>x.join("x")));let added=0;
+   for(const [w,h] of extraSizes)for(const rate of rates){
+    const key=[w,h,rate].join("x");
+    if(added>=64||known.has(key))continue;
+    candidates.push([w!,h!,rate]);known.add(key);added++;
+   }
+  }
   for(const [width,height,fps] of candidates){
    if(!sizes.includes(width+"x"+height)||!ranges.some(r=>r[1]===fps))continue;
    // For legacy profiles, retain the former conservative video-output filter.
@@ -92,4 +107,11 @@ export function previewTrialCoverage(all:readonly StabilizationTrial[],sensorPen
   coverage.set(t.cameraId,row);
  }
  return coverage;
+}
+
+export function groupPreviewTrials(trials:readonly StabilizationTrial[],pendingImages:ReadonlySet<string>){
+ return [
+  {label:"Ожидают изображения",trials:trials.filter(t=>pendingImages.has(stabilizationTrialKey(t)))},
+  {label:"Изображение подтверждено",trials:trials.filter(t=>!pendingImages.has(stabilizationTrialKey(t)))},
+ ].filter(g=>g.trials.length>0);
 }

@@ -61,7 +61,8 @@ describe("editor original-audio decoder responsiveness", () => {
     const editor = readFileSync("src/components/multicam/EditorPro.tsx", "utf8");
     expect(editor).toContain("const activeAudible = useMemo(");
     expect(editor).toContain("syncEditorAudioElement(el, target, i.speed, playing && inRange && !i.reverse)");
-    expect(editor).toContain("{activeAudible.map((i) => <audio");
+    expect(editor).toContain("{activeAudible.map((i) => i.kind");
+    expect(editor).toContain("<ReverseAudioPreview");
     expect(editor).toContain('src={mediaById.get(i.mediaId)?.url}');
     expect(editor).toContain("for (const i of audible)");
   });

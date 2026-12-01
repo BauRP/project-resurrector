@@ -2207,3 +2207,6 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 /* Preserve readable reverse-audio and camera selection labels in compact panes. */
 .preview-diagnostic-camera-choice select {width:100%;min-width:0;max-width:100%;}
 [data-fold-workspace="pane"] .preview-diagnostic-actions > label {grid-column:1/-1;}
+
+/* Native grouped mode choices retain short labels in compact fold panes and tablets. */
+.preview-diagnostic-mode-choice select,.preview-diagnostic-camera-choice select {box-sizing:border-box;max-inline-size:100%;}

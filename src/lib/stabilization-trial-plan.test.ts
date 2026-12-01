@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials,availablePreviewTrials,previewTrialCoverage} from "./stabilization-trial-plan";
+import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials,availablePreviewTrials,previewTrialCoverage,groupPreviewTrials} from "./stabilization-trial-plan";
 import type {NativeCameraProfile} from "./native";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const c={cameraId:"rear",sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]} as NativeCameraProfile;
@@ -101,4 +101,19 @@ it("interleaves equally attempted modes across different lenses instead of exhau
  expect(ordered.slice(0,3).map(t=>t.cameraId)).toEqual(["rear","front","side"]);
  expect(ordered.slice(0,3).map(t=>t.fps)).toEqual([30,30,30]);
  expect(new Set(ordered.map(stabilizationTrialKey)).size).toBe(all.length);
+});
+
+it("adds exact vendor preview sizes and rates without guessing or exceeding the FHD budget",()=>{
+ const lens={...c,previewYuvSizes:["1280x720","1000x750","1536x864","2048x1152","999x777","bad"],fpsRanges:["15-30","20-48","60-120"]};
+ const all=stabilizationTrialPlan([lens],[]);
+ expect(all.map(t=>[t.width,t.height,t.fps])).toEqual([[1280,720,30],[1000,750,30],[1000,750,48],[1280,720,48],[1536,864,30],[1536,864,48]]);
+ const proof={...saved,width:1000,height:750};
+ expect(stabilizationTrialPlan([lens],[proof]).some(t=>t.width===1000&&t.fps===30)).toBe(false);
+ expect(stabilizationTrialPlan([lens],[proof],true)).toEqual(all);
+});
+it("groups real modes by image evidence without altering their exact identities",()=>{
+ const all=stabilizationTrialPlan([c],[]),key=stabilizationTrialKey(all[0]!);
+ const groups=groupPreviewTrials(all,new Set(all.slice(1).map(stabilizationTrialKey)));
+ expect(groups[0]?.trials).toEqual(all.slice(1));
+ expect(groups[1]?.trials.map(stabilizationTrialKey)).toEqual([key]);
 });
