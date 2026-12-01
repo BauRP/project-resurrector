@@ -66,3 +66,27 @@ it("recovers keyboard focus when a dynamic dialog replaces its active control",(
  dialog.focus();expect(key("Tab").defaultPrevented).toBe(true);
  expect(document.activeElement).toBe(items[0]);
 });
+
+it("only closes the top dialog and restores parent focus",()=>{
+ const {trigger,dialog,items}=example();
+ const closeParent=vi.fn(),closeChild=vi.fn();
+ teardown=activateAccessibleDialog(dialog,closeParent);
+ items[1]!.focus();
+ const child=document.createElement("div");child.tabIndex=-1;
+ const action=document.createElement("button");child.append(action);document.body.append(child);
+ Object.defineProperty(action,"getClientRects",{value:()=>[{width:20,height:20}]});
+ const close=activateAccessibleDialog(child,closeChild);
+ try{
+  expect(document.activeElement).toBe(action);
+  expect(key("Escape").defaultPrevented).toBe(true);
+  expect(closeChild).toHaveBeenCalledOnce();expect(closeParent).not.toHaveBeenCalled();
+  trigger.focus();expect(document.activeElement).toBe(action);
+ }finally{close();child.remove();}
+ expect(document.activeElement).toBe(items[1]);
+ key("Escape");expect(closeParent).toHaveBeenCalledOnce();
+});
+it("recaptures background focus while a dialog is open",()=>{
+ const {dialog,items,trigger}=example();teardown=activateAccessibleDialog(dialog,()=>{});
+ trigger.focus();expect(document.activeElement).toBe(items[0]);
+ teardown();teardown=undefined;expect(document.activeElement).toBe(trigger);
+});

@@ -17,8 +17,8 @@ export function planReverseVideo(items:readonly SimpleVideoSegment[],overlays:re
  const validated=planSimpleVideoRender([{...item,reverse:false}],overlays,0,false,false);
  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
  const count=Math.ceil(validated.duration*encoding.fps);
- if(config.resolution!=="360p"||encoding.fps>30||validated.duration>3||count*output.width*output.height*4>REVERSE_FRAME_BUDGET)
-  throw Error("Для обратного видео выберите 360p, 24–30 FPS и короткий клип (до 3 с, в пределах 48 МиБ кадров).");
+ if(!["360p","720p"].includes(config.resolution)||encoding.fps>30||validated.duration>3||count*output.width*output.height*4>REVERSE_FRAME_BUDGET)
+  throw Error("Для обратного видео выберите 360p или 720p, 24–30 FPS и короткий клип (до 3 с, в пределах 48 МиБ кадров).");
  assertExportColorBudget([hidden?undefined:item.color],output.width,output.height,encoding.fps);
  const part:SequentialPart={segment:{...item},timelineStart:0,timelineEnd:validated.duration,muteSource:muted,hideSource:hidden};
  return {part,overlays:validated.overlays,duration:validated.duration,output,encoding,count};
@@ -28,7 +28,8 @@ export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
 export function reverseVideoSampleTime(plan:ReverseVideoPlan,index:number):number{
  if(!Number.isInteger(index)||index<0||index>=plan.count)throw Error("Некорректный номер кадра.");
  const s=plan.part.segment;
- return Math.max(s.in,s.out-Math.min(plan.duration,(index+.5)/plan.encoding.fps)*s.speed);
+ const from=index/plan.encoding.fps,to=Math.min(plan.duration,(index+1)/plan.encoding.fps);
+ return Math.max(s.in,s.out-(from+to)/2*s.speed);
 }
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");

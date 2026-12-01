@@ -10,14 +10,18 @@ export function dialogTabStops(container:HTMLElement):HTMLElement[]{
       !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
       !element.matches(":disabled") && element.getClientRects().length>0);
 }
+const activeDialogs:HTMLElement[]=[];
 export function activateAccessibleDialog(
   container:HTMLElement,onClose:()=>void,
 ):()=>void{
   const previous=document.activeElement instanceof HTMLElement?
     document.activeElement:null;
-  const initial=dialogTabStops(container)[0]??container;
-  initial.focus();
+  activeDialogs.push(container);
+  const isTop=()=>activeDialogs[activeDialogs.length-1]===container;
+  const focusFirst=()=>{(dialogTabStops(container)[0]??container).focus();};
+  focusFirst();
   const onKeyDown=(event:KeyboardEvent)=>{
+    if(!isTop())return;
     if(event.key==="Escape"){
       event.preventDefault();event.stopPropagation();onClose();return;
     }
@@ -32,9 +36,21 @@ export function activateAccessibleDialog(
       event.preventDefault();first.focus();
     }
   };
+  const onFocusIn=(event:FocusEvent)=>{
+    if(isTop()&&container.isConnected&&event.target instanceof Node&&!container.contains(event.target))focusFirst();
+  };
   document.addEventListener("keydown",onKeyDown);
+  document.addEventListener("focusin",onFocusIn);
+  let closed=false;
   return ()=>{
+    if(closed)return;closed=true;
+    const wasTop=isTop(),index=activeDialogs.lastIndexOf(container);
+    if(index>=0)activeDialogs.splice(index,1);
     document.removeEventListener("keydown",onKeyDown);
-    if(previous?.isConnected)previous.focus();
+    document.removeEventListener("focusin",onFocusIn);
+    if(!wasTop)return;
+    const parent=activeDialogs[activeDialogs.length-1];
+    if(previous?.isConnected&&(!parent||parent.contains(previous)))previous.focus();
+    else if(parent?.isConnected)(dialogTabStops(parent)[0]??parent).focus();
   };
 }

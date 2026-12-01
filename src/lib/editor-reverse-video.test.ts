@@ -18,3 +18,12 @@ it("refuses unsupported workload before decoding instead of silently downgrading
  expect(()=>planReverseVideo([item],[],1,false,false,cfg)).toThrow();
  expect(planReverseVideo([item],[],0,false,false,cfg).part.muteSource).toBe(false);
 });
+
+it("supports HD reverse within the original memory budget and samples the final partial frame",()=>{
+ const short={...item,out:2.9};
+ const plan=planReverseVideo([short],[],0,true,false,{...cfg,resolution:"720p"});
+ expect(plan.output.width).toBe(1280);expect(plan.count).toBe(11);
+ expect(reverseVideoSampleTime(plan,10)).toBeGreaterThan(short.in);
+ expect(reverseVideoSampleTime(plan,10)).toBeLessThan(reverseVideoSampleTime(plan,9));
+ expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
+});

@@ -394,7 +394,7 @@ export function startDisplayAdaptation(): () => void {
       lastNative?.posture ?? "unknown",
       hinges,
       viewport?.offsetTop,viewport?.offsetLeft,
-      viewport?.width,viewport?.height,
+      viewport?.width,viewport?.height,viewport?.scale,
       scroll?.left,scroll?.top,scroll?.width,scroll?.height,
       header?.bottom,camera?.left,camera?.top,camera?.width,camera?.height,
     ]);
@@ -408,6 +408,7 @@ export function startDisplayAdaptation(): () => void {
     const tabletMode = tabletLayoutForWindow({
       width: currentWidth, height: currentHeight,
       visibleHeight: viewport?.height, visibleWidth: viewport?.width,
+      visibleScale: viewport?.scale,
       // Only actual separating features preempt the tablet layout.
       // A flat non-separating fold is one unobstructed usable window.
       reportedFoldCount: lastNative?.foldingFeatures.filter(f => f?.separating === true).length,

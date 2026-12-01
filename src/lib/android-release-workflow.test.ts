@@ -16,7 +16,12 @@ describe("Android release signing and CI safeguards",()=>{
   expect(workflow).toContain('echo "persistent=false" >> "$GITHUB_OUTPUT"');
   expect(workflow).toContain('echo "persistent=true" >> "$GITHUB_OUTPUT"');
   expect(workflow).toContain('if: steps.signing.outputs.persistent == \'true\'');
-  expect(workflow).toContain('if: steps.signing.outputs.persistent != \'true\'');
+  expect(workflow).toContain('PERSISTENT_SIGNING: ${{ steps.signing.outputs.persistent }}');
+  expect(workflow).toContain('if [[ "$PERSISTENT_SIGNING" == "true" ]]; then');
+  expect(workflow).toContain('ZIP, без подписи');
+  expect(workflow).toContain('APK нельзя установить на Android');
+  const release=workflow.slice(workflow.indexOf("      - name: Create GitHub Release and upload files"));
+  expect(release).toContain("if: steps.signing.outputs.persistent == 'true'");
   expect(workflow).toContain('"$APKSIGNER" verify --verbose');
   expect(workflow).toContain('jarsigner -verify');
  });
@@ -27,4 +32,15 @@ describe("Android release signing and CI safeguards",()=>{
   expect(workflow).toContain("group: android-build-${{ github.ref }}");
   expect(workflow).toContain("cancel-in-progress: true");
  });
+});
+
+it("links the actual uploaded archive in Summary for both signing states",()=>{
+ const upload=workflow.indexOf("      - name: Upload APK and AAB as workflow artifacts");
+ const summary=workflow.indexOf("      - name: Show download link on Actions summary");
+ const release=workflow.indexOf("      - name: Create GitHub Release and upload files");
+ expect(upload).toBeGreaterThan(0);expect(summary).toBeGreaterThan(upload);expect(release).toBeGreaterThan(summary);
+ expect(workflow.slice(upload,summary)).toContain("id: android_artifact");
+ expect(workflow.slice(summary,release)).toContain("steps.android_artifact.outputs.artifact-url");
+ expect(workflow.slice(summary,release)).toContain('>> "$GITHUB_STEP_SUMMARY"');
+ expect(workflow.slice(summary,release)).not.toContain("if: steps.signing.outputs.persistent");
 });

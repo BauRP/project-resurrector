@@ -13,6 +13,7 @@ export interface TabletWindow {
    * unchanged by Android's keyboard or pinch zoom. */
   visibleHeight?: number | undefined;
   visibleWidth?: number | undefined;
+  visibleScale?: number | undefined;
 }
 
 /** A tablet layout is deliberately unavailable in narrow multi-window panes,
@@ -20,12 +21,14 @@ export interface TabletWindow {
  * folding feature is present. Those states retain existing safe phone/fold UI.
  */
 export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
-  const {width,height,reportedFoldCount,nativeReportValid,visibleHeight,visibleWidth}=input;
+  const {width,height,reportedFoldCount,nativeReportValid,visibleHeight,visibleWidth,visibleScale}=input;
   if (!Number.isFinite(width) || !Number.isFinite(height) ||
       width<=0 || height<=0 || width>10000 || height>10000) return "none";
   if (nativeReportValid===false || (reportedFoldCount!==undefined &&
       (!Number.isSafeInteger(reportedFoldCount) || reportedFoldCount<0 ||
         reportedFoldCount>0))) return "none";
+  // Pinch zoom can reduce usable visual geometry without a layout resize.
+  if(typeof visibleScale==="number"&&Number.isFinite(visibleScale)&&visibleScale>1.15)return "none";
   // Android's soft keyboard often shrinks VisualViewport only. Keep using
   // layout viewport for orientation, but fall back to the compact controls
   // when a keyboard/pinch leaves too little actual visible space.

@@ -164,3 +164,11 @@ it("keeps camera catalogue cards in one measured fold pane and two columns only 
  expect(css).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
  expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain('className="camera-diagnostic-catalog-grid"');
 });
+
+it("returns to compact controls during pinch zoom and restores tablet layout afterwards",()=>{
+ const base={width:1280,height:800,visibleWidth:1100,visibleHeight:690};
+ expect(decide({...base,visibleScale:1})).toBe("landscape");
+ expect(decide({...base,visibleScale:1.2})).toBe("none");
+ expect(decide({...base,visibleScale:NaN})).toBe("landscape");
+ expect(decide({...base,visibleScale:1,reportedFoldCount:1})).toBe("none");
+});
