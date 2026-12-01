@@ -210,3 +210,37 @@ export async function queryEncoderDeclarationsBatch(
  }
  return {completed,failed};
 }
+
+
+// A completed declaration is only recent metadata, not a practical proof.
+// Keep a small context-bound timestamped history, including empty replies.
+const DECLARATION_HISTORY_KEY="multicam-encoder-declarations-v1";
+const DECLARATION_TTL=24*60*60*1000;
+export function readEncoderDeclarationHistory(now=Date.now()):Map<string,number>{
+ try{
+  const raw=localStorage.getItem(DECLARATION_HISTORY_KEY);
+  if(!raw||raw.length>32768)return new Map();
+  const value=JSON.parse(raw);
+  if(value?.context!==cameraPassportContext()||!Array.isArray(value.rows))return new Map();
+  const result=new Map<string,number>();
+  for(const row of value.rows.slice(-256)){
+   if(!Array.isArray(row)||row.length!==2||typeof row[0]!=="string"||row[0].length>64||!Number.isSafeInteger(row[1])||row[1]>now||now-row[1]>=DECLARATION_TTL)continue;
+   const parts=JSON.parse(row[0]);
+   if(!Array.isArray(parts)||parts.length!==3||!parts.every(Number.isSafeInteger))continue;
+   const [width,height,fps]=parts;
+   if(width<160||height<120||width>3840||height>3840||width*height>3840*2160||width%2||height%2||![24,25,30,60].includes(fps))continue;
+   result.set(encoderQueryKey({width,height,fps}),row[1]);
+  }
+  return result;
+ }catch{return new Map();}
+}
+export function recordEncoderDeclaration(mode:EncoderQueryMode,now=Date.now()):void{
+ try{
+  const rows=readEncoderDeclarationHistory(now),key=encoderQueryKey(mode);
+  rows.delete(key);rows.set(key,now);
+  localStorage.setItem(DECLARATION_HISTORY_KEY,JSON.stringify({context:cameraPassportContext(),rows:[...rows].slice(-256)}));
+ }catch{/* no persistent metadata; current session still works */}
+}
+export function clearEncoderDeclarationHistory():void{
+ try{localStorage.removeItem(DECLARATION_HISTORY_KEY);}catch{/* no stored metadata */}
+}

@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -181,4 +181,22 @@ it("supports exact 2K and high-rate SD/HD window plans while retaining memory an
   expect(()=>planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"1080p",fps})).toThrow();
  }
  expect(()=>planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b"}],[],[],{}, {},{...cfg,resolution:"2K"})).toThrow();
+});
+
+
+it("preserves an audible tail with black video and titles, without extending muted clips",()=>{
+ const a={...item,track:1,start:0,in:0,out:1,speed:1,reverse:false};
+ const music={...a,kind:"audio" as const,mediaId:"music",track:2,start:.5,in:0,out:2,speed:1};
+ const title={text:"End",x:50,y:50,size:20,color:"#ffffff",font:"Arial",bg:false,start:1.5,end:2.5};
+ expect(hasAudibleVideoTail([a,music],{})).toBe(true);
+ expect(hasAudibleVideoTail([a,music],{a2:true})).toBe(false);
+ const plan=planReverseTimeline([a,music],[title],[],{}, {},cfg);
+ expect(plan.duration).toBe(2.5);expect(plan.count).toBe(60);
+ expect(reverseTimelineSample(plan,24).gap).toBe(true);
+ expect(reverseTimelineSample(plan,59).gap).toBe(true);
+ expect(plan.overlays).toEqual([title]);
+ expect(plan.audioParts).toContainEqual({mediaId:"music",start:.5,in:0,out:2});
+ const reversed=planReverseTimeline([{...a,reverse:true},music],[],[],{}, {},cfg);
+ expect(reversed.duration).toBe(2.5);
+ expect(()=>planReverseTimeline([a,{...music,out:25}],[],[],{}, {},cfg)).toThrow();
 });

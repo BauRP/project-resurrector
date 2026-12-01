@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -153,4 +153,20 @@ it("includes actual nonstandard Camera2 sizes, excludes ambiguous lenses and adv
  const first=queries.slice(0,4),attempts=new Map(first.map(m=>[encoderQueryKey(m),1]));
  expect(nextEncoderDeclarationQueries(queries,new Set(),attempts)).toEqual(queries.slice(4,8));
  expect(nextEncoderDeclarationQueries(queries,new Set([encoderQueryKey(queries[4]!)]),attempts)).toEqual(queries.slice(5,9));
+});
+
+
+it("resumes recent exact metadata across openings without claiming proof and clears stale context",()=>{
+ const storage=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)});
+ const request={width:1600,height:900,fps:25},now=1700000000000;
+ recordEncoderDeclaration(request,now);
+ expect(readEncoderDeclarationHistory(now+1).get(encoderQueryKey(request))).toBe(now);
+ expect(readEncoderDeclarationHistory(now+86400000).size).toBe(0);
+ expect(readEncoderProbeProofs()).toEqual([]);
+ const key=[...storage.keys()][0]!;
+ storage.set(key,JSON.stringify({...JSON.parse(storage.get(key)!),context:"different"}));
+ expect(readEncoderDeclarationHistory(now+1).size).toBe(0);
+ recordEncoderDeclaration(request,now);clearEncoderDeclarationHistory();
+ expect(readEncoderDeclarationHistory(now).size).toBe(0);
 });

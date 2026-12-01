@@ -121,6 +121,13 @@ export function planSequentialVideoRender(
       else{parts.push({...p,timelineStart:expected,timelineEnd:expected+duration});expected+=duration;}
     }
   }
+  // Windowed rendering can paint a black tail while independent audio
+  // continues. The real-time contiguous path must not silently truncate it.
+  if(preserveGaps){
+    for(const item of items)if(item.kind==="audio"&&!muted[`a${item.track}`]&&
+      [item.start,item.in,item.out,item.speed].every(Number.isFinite)&&item.start>=0&&item.in>=0&&item.out>item.in&&item.speed>=.25&&item.speed<=4)
+      expected=Math.max(expected,item.start+(item.out-item.in)/item.speed);
+  }
   if(expected>120)
     throw Error("Для этой локальной склейки максимум 120 секунд видео.");
   if(overlays.length>30 || overlays.some(o=>!Number.isFinite(o.start)||!Number.isFinite(o.end)||
