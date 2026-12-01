@@ -227,3 +227,27 @@ it("splits partially overlapping clips at exact timeline boundaries and maps spe
  expect(()=>planSequentialVideoRender([lower,{...upper,start:2.9}],[],0,{},{})).toThrow();
  expect(()=>planSequentialVideoRender([lower,upper,{...upper,track:3}],[],0,{},{})).toThrow();
 });
+
+it("exports a transition at a real same-lane cut while another lane spans the cut",()=>{
+ const a={...one,id:"a"},b={...two,id:"b"};
+ const upper={...one,id:"upper",mediaId:"upper",track:2,start:1,in:0,out:4};
+ const fade={id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:1};
+ const plan=planSequentialVideoRender([upper,b,a],[],[fade],{},{});
+ expect(plan.transitions).toEqual([{type:"fade",center:3,duration:1,track:1}]);
+ expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd,!!p.layer])).toEqual([[0,1,false],[1,3,true],[3,5,true],[5,7,false]]);
+ expect(()=>planSequentialVideoRender([a,{...b,start:3.25},upper],[],[fade],{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([a,b,upper],[],[{...fade,track:2}],{},{})).toThrow();
+ const video={videoWidth:1280,videoHeight:720} as HTMLVideoElement;
+ const alpha:number[]=[];const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(()=>{alpha.push(ctx.globalAlpha)}),filter:"none",globalAlpha:1,fillStyle:""};
+ paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,video,video,plan.parts[2]!,[],1280,720,3,plan.transitions);
+ expect(alpha).toEqual([0,1]);
+});
+it("applies a transition only to the upper lane even across a lower-layer boundary",()=>{
+ const a={...one,id:"a",track:2},b={...two,id:"b",track:2};
+ const base={...one,id:"base",mediaId:"base",track:1,in:0,out:7};
+ const plan=planSequentialVideoRender([a,b,base],[],[{id:"t",track:2,aId:"a",bId:"b",type:"fade",dur:1}],{},{});
+ const video={videoWidth:1280,videoHeight:720} as HTMLVideoElement;
+ const alpha:number[]=[];const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(()=>{alpha.push(ctx.globalAlpha)}),filter:"none",globalAlpha:1,fillStyle:""};
+ paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,video,video,plan.parts[1]!,[],1280,720,3,plan.transitions);
+ expect(alpha).toEqual([1,0]);
+});

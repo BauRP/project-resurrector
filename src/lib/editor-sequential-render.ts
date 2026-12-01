@@ -21,7 +21,7 @@ export interface SequentialPart {
   layer?:SequentialPart;
 }
 export interface SequentialTransition {id:string;track:number;aId:string;bId:string;type:string;dur:number}
-export interface SequentialTransitionWindow {type:string;center:number;duration:number}
+export interface SequentialTransitionWindow {type:string;center:number;duration:number;track?:number}
 export const SEQUENTIAL_TRANSITION_TYPES=new Set<string>(["dissolve","fade","flash","white","desat","dim",...EXTRA_SEQUENTIAL_TRANSITIONS]);
 export interface SequentialRenderPlan {
   parts: SequentialPart[];
@@ -124,7 +124,6 @@ export function planSequentialVideoRender(
     throw Error("Некорректные титры монтажного проекта.");
   const windows:SequentialTransitionWindow[]=[];
   if(typeof transitions!=="number"){
-    if(transitions.length&&hasOverlap)throw Error("Переходы в проекте с наложением пока не поддерживаются.");
     if(transitions.length>ordered.length-1)throw Error("Слишком много переходов для склейки.");
     const ids=new Set<string>(),boundaries=new Set<number>();
     for(const tr of transitions){
@@ -132,14 +131,21 @@ export function planSequentialVideoRender(
          !Number.isFinite(tr.dur)||tr.dur<.1)
         throw Error("Этот переход пока не поддерживается локальным экспортом.");
       const index=ordered.findIndex(x=>x.id===tr.aId);
-      const a=ordered[index],b=ordered[index+1],left=parts[index],right=parts[index+1];
+      const next=hasOverlap?ordered.findIndex((x,i)=>i>index&&x.track===tr.track):index+1;
+      const a=ordered[index],b=ordered[next],left=(hasOverlap?originalParts:parts)[index],right=(hasOverlap?originalParts:parts)[next];
       if(index<0||!a||!b||!left||!right||!tr.aId||!tr.bId||tr.aId===tr.bId||
          b.id!==tr.bId||a.track!==tr.track||b.track!==tr.track||
          ordered.filter(x=>x.id===tr.aId).length!==1||ordered.filter(x=>x.id===tr.bId).length!==1||
-         boundaries.has(index)||tr.dur>Math.min(left.timelineEnd-left.timelineStart,right.timelineEnd-right.timelineStart)+1e-8)
+         boundaries.has(index)||tr.dur>Math.min(left.timelineEnd-left.timelineStart,right.timelineEnd-right.timelineStart)+1e-8||
+         (hasOverlap&&Math.abs(left.timelineEnd-right.timelineStart)>1e-6))
         throw Error("Переход не связан с двумя соседними клипами или имеет недопустимую длительность.");
+      const window:SequentialTransitionWindow={type:tr.type,center:right.timelineStart,duration:tr.dur,...(hasOverlap?{track:tr.track}:{})};
+      // A single lane cannot apply two distinct effects at once. Different
+      // lanes are independent and use the existing two-decoder budget.
+      if(hasOverlap&&windows.some(w=>w.track===window.track&&Math.abs(w.center-window.center)<(w.duration+window.duration)/2-1e-6))
+        throw Error("Переходы на одной дорожке перекрываются.");
       ids.add(tr.id);boundaries.add(index);
-      windows.push({type:tr.type,center:right.timelineStart,duration:tr.dur});
+      windows.push(window);
     }
   }
   return {parts,overlays:overlays.map(x=>({...x})),duration:expected,transitions:windows,audioParts:planSequentialAudio(items,muted,expected)};
@@ -180,8 +186,10 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
   const sw=video.videoWidth*crop.w/100,sh=video.videoHeight*crop.h/100;
   const scale=(edited?Math.max(w/sw,h/sh):Math.min(w/sw,h/sh))*item.scale/100;
   const dw=sw*scale,dh=sh*scale;
-  const transition=sequentialTransitionVisual(transitions,timelineTime);
-  const window=transitions.find(x=>timelineTime>=x.center-x.duration/2&&timelineTime<=x.center+x.duration/2);
+  const track=(part.segment as SimpleVideoSegment&{track?:number}).track;
+  const laneTransitions=transitions.filter(x=>x.track===undefined||x.track===track);
+  const transition=sequentialTransitionVisual(laneTransitions,timelineTime);
+  const window=laneTransitions.find(x=>timelineTime>=x.center-x.duration/2&&timelineTime<=x.center+x.duration/2);
   const geometry=transitionGeometry(window?.type??"",window?(timelineTime-window.center+window.duration/2)/window.duration:-1,timelineTime);
   const filter=[LOOK_FILTER[item.look]??"none",transition.filter,geometry.filter].filter(x=>x!=="none").join(" ")||"none";
   if(filter!=="none"&&typeof ctx.filter!=="string")throw Error("Цветовой эффект Canvas недоступен");
@@ -220,7 +228,7 @@ export function paintSequentialComposite(ctx:CanvasRenderingContext2D,video:HTML
  if(part.layer){
   if(!layerVideo)throw Error("Второй видеослой недоступен");
   paintSequentialFrame(ctx,video,part,[],w,h,time,transitions);
-  paintSequentialFrame(ctx,layerVideo,part.layer,overlays,w,h,time,[],false);
+  paintSequentialFrame(ctx,layerVideo,part.layer,overlays,w,h,time,transitions.filter(x=>x.track!==undefined),false);
  }else paintSequentialFrame(ctx,video,part,overlays,w,h,time,transitions);
 }
 

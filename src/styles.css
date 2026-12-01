@@ -2161,3 +2161,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-tablet-layout="landscape"] .preview-diagnostic-actions,
 [data-fold-workspace="pane"] .preview-diagnostic-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));min-width:0;}
 .preview-diagnostic-actions > button {max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;}
+
+/* Exact camera choice remains within the fold pane and wide tablet grid. */
+.preview-diagnostic-camera-choice {display:grid;gap:.25rem;min-width:0;max-width:100%;width:100%;grid-column:1/-1;overflow-wrap:anywhere;}
+.preview-diagnostic-camera-choice select {min-width:0;max-width:100%;min-height:2.75rem;}

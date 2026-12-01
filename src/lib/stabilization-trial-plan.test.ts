@@ -34,3 +34,11 @@ it("continues only modes without a matched actual YUV image when explicitly requ
  expect(stabilizationTrialPlan([c],[{...image,imageObservation:{received:1,matched:2}}],true)).toHaveLength(3);
  expect(stabilizationTrialPlan([c],[saved])).toHaveLength(2);
 });
+
+it("includes declared 24/25/50 fps YUV modes without assuming legacy video sizes support them",()=>{
+ const lens={...c,previewYuvSizes:["1280x720"],fpsRanges:["15-24","15-25","25-50"]};
+ expect(stabilizationTrialPlan([lens],[])).toEqual([24,25,50].map(fps=>({cameraId:"rear",width:1280,height:720,fps})));
+ const confirmed={...saved,fpsRequested:25,fpsRangeMax:25,imageObservation:{received:3,matched:2}};
+ expect(stabilizationTrialPlan([lens],[confirmed],true).map(t=>t.fps)).toEqual([24,50]);
+ expect(stabilizationTrialPlan([{...c,fpsRanges:["15-24"]}],[])).toEqual([]);
+});

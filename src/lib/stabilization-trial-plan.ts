@@ -13,6 +13,11 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
   const yuv=Array.isArray(c.previewYuvSizes)?c.previewYuvSizes:null;
   const sizes=yuv??c.sizes;
   const candidates:[number,number,number][]=[[1280,720,30],[1920,1080,30],[1280,720,60],[1920,1080,60]];
+  // Add actual advertised cinema/PAL preview rates without inventing a mode
+  // from a video encoder declaration. Legacy profiles keep the old plan.
+  if(yuv)for(const [w,h] of [[1280,720],[1920,1080]] as const){
+   if(sizes.includes(w+"x"+h))for(const f of [24,25,50])if(ranges.some(r=>r[1]===f))candidates.push([w,h,f]);
+  }
   // A small/secondary lens may expose only a non-HD YUV preview. Choose
   // an actual bounded stream and an advertised AE upper limit, not a fake HD mode.
   if(yuv&&!candidates.some(([w,h,f])=>sizes.includes(w+"x"+h)&&ranges.some(r=>r[1]===f))){
