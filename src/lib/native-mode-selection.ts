@@ -77,7 +77,7 @@ export interface HighSpeedRecordingOption {key:string;cameraId:string;size:strin
 /** Snapshot the actual declared Camera2 mode independently of later lens removal. */
 export function highSpeedRecordingOptions(profiles:readonly Pick<NativeCameraProfile,"cameraId"|"highSpeed">[]):HighSpeedRecordingOption[]{
  const result:HighSpeedRecordingOption[]=[],seen=new Set<string>();
- for(const camera of profiles.slice(0,64)){
+ for(const camera of uniquePublicCameraProfiles(profiles)){
   if(!camera?.cameraId)continue;
   for(const mode of declaredHighSpeedCandidates(camera)){
    if(mode.fps<120)continue;
@@ -114,4 +114,36 @@ export function nativeCaptureSelectionIsCurrent(
  const matches=profiles.filter(p=>p.cameraId===requested.camera);
  if(matches.length!==1)return false;
  return !recording||nativeFpsCandidates(matches[0],requested.resolution).includes(requested.fps);
+}
+
+export interface CameraCatalogEntry {
+ cameraId:string;
+ physicalCameraIds?:readonly string[];
+}
+export function uniquePublicCameraProfiles<T extends {cameraId:string}>(profiles:readonly T[]):T[]{
+ const counts=new Map<string,number>();
+ for(const p of profiles){
+  if(typeof p?.cameraId==="string"&&p.cameraId.length>0&&p.cameraId.length<=512)
+   counts.set(p.cameraId,(counts.get(p.cameraId)??0)+1);
+ }
+ return profiles.filter(p=>counts.get(p?.cameraId)===1).slice(0,64);
+}
+export function cameraCatalogSummary(profiles:readonly CameraCatalogEntry[]){
+ const counts=new Map<string,number>();
+ for(const p of profiles){
+  if(typeof p?.cameraId==="string"&&p.cameraId.length>0&&p.cameraId.length<=512)
+   counts.set(p.cameraId,(counts.get(p.cameraId)??0)+1);
+ }
+ const publicIds=new Set(counts.keys()),unique=uniquePublicCameraProfiles(profiles);
+ const physical=new Set<string>(),publicMembers=new Set<string>();
+ let groups=0;
+ for(const p of unique){
+  const members=Array.isArray(p.physicalCameraIds)?[...new Set(p.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==p.cameraId))]:[];
+  if(members.length)groups++;
+  for(const id of members){physical.add(id);if(publicIds.has(id))publicMembers.add(id);}
+ }
+ return {publicIdCount:publicIds.size,unambiguousPublicCount:unique.length,
+  ambiguousPublicIdCount:[...counts.values()].filter(n=>n>1).length,
+  logicalGroupsWithMembers:groups,declaredPhysicalIdCount:physical.size,
+  separatelyListedPhysicalIdCount:publicMembers.size,physicalOnlyIdCount:physical.size-publicMembers.size};
 }

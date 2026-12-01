@@ -39,6 +39,7 @@ describe("prepare the next real native diagnostic recording",()=>{
  it("refuses stale, disconnected or non-AVC candidates",()=>{
   const h={entries:[],omittedEarlier:0,maxEntries:24};
   expect(nextInitialAuditRecordingMode(plan,h,[],"rear")).toBeNull();
+  expect(nextInitialAuditRecordingMode(plan,h,[profile,{...profile,fpsRanges:["24-30"]}],"rear")).toBeNull();
   expect(nextInitialAuditRecordingMode({...plan,activeCameraIds:[]},h,[profile],"rear")).toBeNull();
   expect(nextInitialAuditRecordingMode({...plan,cameras:{rear:{...plan.cameras.rear,codecChecks:[]}}},h,[profile],"rear")).toBeNull();
  });
@@ -69,4 +70,11 @@ it("rejects conflicting mode IDs rather than crediting the first matching row",(
  expect(match([row,{...row,cameraId:"front"}])).toEqual([]);
  expect(match([row,{...row,fps:60}])).toEqual([]);
  expect(match([row,row])).toHaveLength(1);
+});
+
+it("does not credit archived diagnostic recordings for a removed camera in a current passport",()=>{
+ const history={entries:[row],maxEntries:24,omittedEarlier:0};
+ expect(matchInitialAuditRecordings({...passport,activeCameraIds:[]},history)).toEqual([]);
+ expect(matchInitialAuditRecordings({...passport,activeCameraIds:["front"]},history)).toEqual([]);
+ expect(matchInitialAuditRecordings({...passport,activeCameraIds:["rear"]},history)[0]?.state).toBe("recorded");
 });

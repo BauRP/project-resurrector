@@ -71,3 +71,15 @@ it("exports high-speed practical coverage as anonymous mode status without raw k
  expect(report.fullDecoderCoverage).toBeNull();
  expect(JSON.stringify(report)).not.toContain("SECRET-HIGH");
 });
+
+it("exports separate anonymous public and physical inventory counts and excludes ambiguous repeated profiles",()=>{
+ const base={facing:"back",highSpeed:[],sizes:[],fpsRanges:[],profiles:[],isoRange:null,manualSensor:false,toneCurve:false} as const;
+ const rear={...base,cameraId:"private-logical",physicalCameraIds:["private-wide","private-tele","private-wide"]} as unknown as NativeCameraProfile;
+ const wide={...base,cameraId:"private-wide",physicalCameraIds:[]} as unknown as NativeCameraProfile;
+ const duplicate={...wide,cameraId:"private-duplicate"};
+ const report=buildAnonymousCameraReport({nativeCameras:[rear,wide,duplicate,duplicate],modes:[],mp4:null,checkedAt:"2026-12-01"});
+ expect(report.camera2Catalog).toMatchObject({publicIdCount:3,unambiguousPublicCount:2,ambiguousPublicIdCount:1,declaredPhysicalIdCount:2,separatelyListedPhysicalIdCount:1,physicalOnlyIdCount:1});
+ expect(report.camera2).toHaveLength(2);
+ expect(report.camera2[0]).toMatchObject({physicalCameraCount:2,separatelyListedPhysicalCount:1});
+ expect(JSON.stringify(report)).not.toContain("private-");
+});

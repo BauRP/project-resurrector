@@ -2138,3 +2138,14 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-tools {grid-row:6;}
 }
+
+/* Camera catalogue cards stay inside the actual tablet or fold pane. */
+.camera-diagnostic-catalog-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;min-width:0;}
+.camera-diagnostic-catalog-grid > * {min-width:0;overflow-wrap:anywhere;}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid button,
+[data-fold-workspace="pane"] .camera-diagnostic-catalog-grid button {min-height:2.75rem;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;}
+@media(min-width:900px){
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+}

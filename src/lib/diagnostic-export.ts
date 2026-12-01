@@ -19,7 +19,7 @@ import {encoderProbePlan,encoderProbeConfirmed,type EncoderProbeProof} from "./d
 import { highSpeedDiagnosticPlan } from "./native-video-evidence";
 import type {DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
-import { declaredHighSpeedCandidates,highSpeedRecordingOptions } from "./native-mode-selection";
+import { declaredHighSpeedCandidates,highSpeedRecordingOptions,cameraCatalogSummary,uniquePublicCameraProfiles,declaredPhysicalCameraMembers } from "./native-mode-selection";
 
 export interface DiagnosticExportInput {
   nativeCameras: readonly NativeCameraProfile[];
@@ -53,10 +53,12 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
     checkedAt: input.checkedAt,
     privacy: "Локальный отчёт без ID устройств, путей, исходных ошибок, изображения и звука",
     limitations: "Camera2 и WebView независимы; системные декларации не доказывают реальный FPS, EIS/OIS, HDR или качество файла.",
-    camera2: input.nativeCameras.map(cam => ({
+    camera2Catalog:cameraCatalogSummary(input.nativeCameras),
+    camera2: uniquePublicCameraProfiles(input.nativeCameras).map(cam => ({
       camera: camera2(cam.cameraId),
       facing: cam.facing,
-      physicalCameraCount: cam.physicalCameraIds?.length ?? null,
+      physicalCameraCount: Array.isArray(cam.physicalCameraIds)?declaredPhysicalCameraMembers(cam,input.nativeCameras).length:null,
+      separatelyListedPhysicalCount: declaredPhysicalCameraMembers(cam,input.nativeCameras).filter(m=>m.publicId).length,
       declaredVideoSizes: cam.videoOutputSizes?.map(mode => ({
         width: mode.width, height: mode.height,
         minFrameDurationNs: safeNumber(mode.minFrameDurationNs),

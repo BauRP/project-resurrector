@@ -1,4 +1,4 @@
-/** A deliberately limited but REAL multi-clip exporter: one video lane,
+/** A deliberately limited but REAL multi-clip exporter: non-overlapping video lanes,
  * contiguous clips, per-clip speed and supported visual edits, original audio,
  * centered 2D transition effects and bounded separate audio, no overlapping video clips.
  * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
@@ -65,8 +65,8 @@ export function planSequentialVideoRender(
   const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start);
   if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
     throw Error("Последовательный экспорт поддерживает до восьми видеоклипов и точные данные переходов.");
-  if(ordered.some(x=>x.track!==ordered[0]!.track||hidden[`v${x.track}`]))
-    throw Error("Для объединения нужна одна видимая видеодорожка.");
+  if(ordered.some(x=>!Number.isSafeInteger(x.track)||x.track<1||hidden[`v${x.track}`]))
+    throw Error("Для объединения нужны видимые видеодорожки с корректными номерами.");
   const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
   let expected=0;
   const parts:SequentialPart[]=[];

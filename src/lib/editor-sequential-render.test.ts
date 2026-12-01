@@ -11,10 +11,10 @@ describe("sequential local WebM rendering",()=>{
     .toEqual([["a",0,3],["b",3,7]]);
   expect(plan.duration).toBe(7);
  });
- it("rejects gaps, overlapping clips, multiple lanes and transitions",()=>{
+ it("rejects gaps, overlapping clips, hidden lanes and unspecified transitions",()=>{
   expect(()=>planSequentialVideoRender([one,{...two,start:4}],[],0,{},{})).toThrow();
   expect(()=>planSequentialVideoRender([one,{...two,start:2}],[],0,{},{})).toThrow();
-  expect(()=>planSequentialVideoRender([one,{...two,track:2}],[],0,{},{})).toThrow();
+  expect(()=>planSequentialVideoRender([one,{...two,track:2}],[],0,{},{v2:true})).toThrow();
   expect(()=>planSequentialVideoRender([one,two],[],1,{},{})).toThrow();
  });
  it("rejects edits that would silently disappear and excessive workload",()=>{
@@ -177,4 +177,14 @@ it("routes detached and explicitly muted audio without silently discarding separ
  expect(muted.audioParts).toEqual([]);
  expect(planSequentialVideoRender([one],[],0,{v1:true},{}).parts[0]?.muteSource).toBe(true);
  expect(()=>planSequentialVideoRender([one,two,{...audio,start:6}],[],0,{},{})).toThrow();
+});
+
+it("renders consecutive cuts on different visible lanes without changing source audio ownership",()=>{
+ const a={...one,id:"a",track:2},b={...two,id:"b",track:1};
+ const plan=planSequentialVideoRender([b,a],[],0,{v2:true},{});
+ expect(plan.parts.map(p=>[p.segment.mediaId,p.timelineStart,p.timelineEnd,p.muteSource])).toEqual([["a",0,3,true],["b",3,7,false]]);
+ expect(()=>planSequentialVideoRender([a,{...b,start:2}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([a,{...b,start:4}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([a,b],[],[{id:"t",track:2,aId:"a",bId:"b",type:"fade",dur:1}],{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([a,{...b,track:0}],[],0,{},{})).toThrow();
 });

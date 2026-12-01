@@ -155,3 +155,12 @@ it("keeps high-speed diagnostic controls bounded in tablet and fold workspaces",
  expect(rule).toContain("grid-column:1/-1");
  expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain("high-speed-diagnostic-actions");
 });
+
+it("keeps camera catalogue cards in one measured fold pane and two columns only on wider tablets",()=>{
+ const css=readFileSync("src/styles.css","utf8").split("/* Camera catalogue cards")[1]!;
+ expect(css).toContain('[data-fold-workspace="pane"] .camera-diagnostic-catalog-grid button');
+ expect(css).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(css).toContain("grid-template-columns:minmax(0,1fr)");
+ expect(css).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+ expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain('className="camera-diagnostic-catalog-grid"');
+});

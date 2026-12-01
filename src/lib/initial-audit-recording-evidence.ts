@@ -3,7 +3,7 @@ import type { NativeCaptureStatus } from "./native-capture";
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
 import type { NativeCameraProfile } from "./native";
-import { nativeFpsCandidates } from "./native-mode-selection";
+import { nativeFpsCandidates,uniquePublicCameraProfiles } from "./native-mode-selection";
 
 export interface InitialAuditRecordingObservation {
   cameraId:string; width:number; height:number; fps:number;
@@ -51,7 +51,7 @@ export function matchInitialAuditRecordings(
   if(!passport||!Array.isArray(history?.entries))return [];
   const candidates=new Set<string>();
   for(const [id,camera] of Object.entries(passport.cameras??{}).slice(0,64)){
-    if(!id||!camera||camera.cameraId!==id||camera.planState!=="complete"||
+    if(!id||!camera||camera.cameraId!==id||(Array.isArray(passport.activeCameraIds)&&!passport.activeCameraIds.includes(id))||camera.planState!=="complete"||
        camera.planVersion!==2||camera.planCodecCheckedAt!==camera.codecCheckedAt||
        !positiveInt(camera.codecCheckedAt)||!Array.isArray(camera.functionalPlan))continue;
     for(const mode of camera.functionalPlan.slice(0,8)){
@@ -107,8 +107,9 @@ export function initialAuditRecordingModes(
     .filter(row=>row.state==="recorded").map(row=>key(row.cameraId,row.width,row.height,row.fps)));
   const ids=[preferredCameraId,...passport.activeCameraIds].filter((id,i,all)=>
     typeof id==="string"&&!!id&&passport.activeCameraIds!.includes(id)&&all.indexOf(id)===i).slice(0,64);
+  const uniqueProfiles=uniquePublicCameraProfiles(profiles);
   for(const id of ids){
-    const profile=profiles.find(c=>c.cameraId===id);
+    const profile=uniqueProfiles.find(c=>c.cameraId===id);
     const camera=passport.cameras?.[id];
     if(!profile||!camera||camera.cameraId!==id||camera.state!=="metadata-collected"||
       camera.planState!=="complete"||camera.planVersion!==2||

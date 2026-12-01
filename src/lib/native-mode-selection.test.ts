@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers,nativeCaptureSelectionIsCurrent} from "./native-mode-selection";
+import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers,nativeCaptureSelectionIsCurrent,uniquePublicCameraProfiles,cameraCatalogSummary} from "./native-mode-selection";
 const camera={sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],
  videoOutputSizes:[{width:1280,height:720,theoreticalMaxFps:60},{width:1920,height:1080,theoreticalMaxFps:30}]};
 describe("native per-lens candidate selection",()=>{
@@ -108,4 +108,19 @@ it("revalidates the exact requested camera and mode after Android permission UI"
  const changed=[{...profiles[0]!,fpsRanges:["15-24"]}];
  expect(nativeCaptureSelectionIsCurrent(requested,requested,changed,true)).toBe(false);
  expect(nativeCaptureSelectionIsCurrent(requested,requested,changed,false)).toBe(true);
+});
+
+it("counts public camera identifiers and physical members separately, without double-counting shared sensors",()=>{
+ const rear={cameraId:"rear",physicalCameraIds:["wide","tele","wide","rear",""]};
+ const wide={cameraId:"wide",physicalCameraIds:[]};
+ const other={cameraId:"other",physicalCameraIds:["tele","ultra"]};
+ const profiles=[rear,wide,other,{cameraId:"duplicate"},{cameraId:"duplicate"}];
+ expect(cameraCatalogSummary(profiles)).toEqual({publicIdCount:4,unambiguousPublicCount:3,ambiguousPublicIdCount:1,logicalGroupsWithMembers:2,declaredPhysicalIdCount:3,separatelyListedPhysicalIdCount:1,physicalOnlyIdCount:2});
+ expect(uniquePublicCameraProfiles(profiles)).toEqual([rear,wide,other]);
+ expect(cameraCatalogSummary([]).publicIdCount).toBe(0);
+});
+it("never offers a high-speed mode from contradictory repeated public camera profiles",()=>{
+ const profile={cameraId:"rear",highSpeed:[{size:"1280x720",fps:[120]}]};
+ const other={cameraId:"front",highSpeed:[{size:"1280x720",fps:[240]}]};
+ expect(highSpeedRecordingOptions([profile,{...profile,highSpeed:[]},other])).toEqual([{key:JSON.stringify(["front","1280x720",240]),cameraId:"front",size:"1280x720",fps:240}]);
 });
