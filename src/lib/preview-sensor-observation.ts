@@ -40,3 +40,27 @@ export function previewSensorSampleFps(result:StabilizationProbeResult):number|n
  return s?.sensorIntervals!==undefined&&s.sensorSpanNs!==undefined
   ? Math.round(s.sensorIntervals*10000000000/s.sensorSpanNs)/10 : null;
 }
+
+/** Actual active physical members observed during the short logical-camera
+ * probe. Never infer an ID from characteristics or missing vendor keys. */
+export function previewPhysicalObservation(result:StabilizationProbeResult):NonNullable<StabilizationProbeResult["physicalObservation"]>|undefined{
+ if(!previewFramesConfirmed(result))return undefined;
+ const p=result.physicalObservation,confirmed=result.confirmations;
+ if(!p||!Array.isArray(p.members)||p.members.length>12||!Number.isSafeInteger(confirmed)||confirmed===undefined||confirmed<3||confirmed>12||
+ !Number.isSafeInteger(p.unknownFrames)||p.unknownFrames<0||p.unknownFrames>confirmed)return undefined;
+ const ids=new Set<string>(),members:{id:string;frames:number}[]=[];let total=p.unknownFrames;
+ for(const m of p.members){
+  if(!m||typeof m.id!=="string"||!m.id||m.id.length>512||m.id===result.cameraId||ids.has(m.id)||
+     !Number.isSafeInteger(m.frames)||m.frames<1||m.frames>confirmed)return undefined;
+  ids.add(m.id);total+=m.frames;members.push({id:m.id,frames:m.frames});
+ }
+ return total===confirmed?{members,unknownFrames:p.unknownFrames}:undefined;
+}
+/** Reconcile old observations with current declarations without inventing
+ * a member when the catalogue has changed. Missing/removed IDs count unknown. */
+export function currentPreviewPhysicalObservation(result:StabilizationProbeResult,declared:readonly string[]|undefined){
+ const p=previewPhysicalObservation(result);
+ if(!p||!Array.isArray(declared)||!declared.length)return undefined;
+ const current=new Set(declared),members=p.members.filter(m=>current.has(m.id));
+ return {members,unknownFrames:p.unknownFrames+p.members.filter(m=>!current.has(m.id)).reduce((n,m)=>n+m.frames,0)};
+}

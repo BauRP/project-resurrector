@@ -20,3 +20,12 @@ describe("durable native stabilization evidence",()=>{
   expect(loadStabilizationEvidence()).toEqual([]);
  });
 });
+
+it("retains local active physical member evidence but rejects inconsistent observation payloads",()=>{
+ const member={...proof,physicalObservation:{members:[{id:"wide",frames:3}],unknownFrames:1}};
+ expect(saveStabilizationEvidence(member,100)).toBe(true);
+ expect(loadStabilizationEvidence()[0]?.physicalObservation).toEqual(member.physicalObservation);
+ const bad={...proof,cameraId:"front",physicalObservation:{members:[{id:"bad",frames:5}],unknownFrames:0}};
+ expect(saveStabilizationEvidence(bad,200)).toBe(true);
+ expect(loadStabilizationEvidence().find(x=>x.cameraId==="front")?.physicalObservation).toBeUndefined();
+});

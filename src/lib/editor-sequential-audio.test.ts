@@ -21,3 +21,12 @@ it("schedules real buffer sources only for the current video part and disconnect
  expect(node.connect).toHaveBeenCalledWith(destination);
  stopSequentialAudio(nodes);expect(node.stop).toHaveBeenCalled();expect(node.disconnect).toHaveBeenCalled();
 });
+
+it("supports eight separate consecutive audio clips but bounds simultaneous overlap",()=>{
+ const clips=Array.from({length:8},(_,i)=>({...clip,mediaId:"same",start:i,in:0,out:1}));
+ expect(planSequentialAudio(clips,{},8)).toHaveLength(8);
+ expect(()=>planSequentialAudio([...clips,{...clip,start:8,in:0,out:1}],{},9)).toThrow();
+ expect(planSequentialAudio(clips.slice(0,3).map(c=>({...c,start:0})),{},8)).toHaveLength(3);
+ expect(()=>planSequentialAudio(clips.slice(0,4).map(c=>({...c,start:0})),{},8)).toThrow();
+ expect(planSequentialAudio(clips.slice(0,4).map((c,i)=>({...c,start:0,track:i===3?2:1})),{a2:true},8)).toHaveLength(3);
+});

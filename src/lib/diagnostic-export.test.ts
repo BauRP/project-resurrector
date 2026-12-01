@@ -83,3 +83,11 @@ it("exports separate anonymous public and physical inventory counts and excludes
  expect(report.camera2[0]).toMatchObject({physicalCameraCount:2,separatelyListedPhysicalCount:1});
  expect(JSON.stringify(report)).not.toContain("private-");
 });
+
+it("exports only anonymous observed physical member counts, not local physical IDs",()=>{
+ const cam={cameraId:"private-parent",facing:"back",physicalCameraIds:["private-wide","private-tele"],highSpeed:[],sizes:[],fpsRanges:[],profiles:[],isoRange:null,manualSensor:false,toneCurve:false} as NativeCameraProfile;
+ const probe={cameraId:cam.cameraId,width:1280,height:720,fpsRequested:30,source:"camera2-capture-result",selected:"eis",state:"capture-result-confirmed",eisDeclared:true,oisDeclared:false,previewDeclared:false,recordedFileVerified:false,message:"",framesObserved:3,confirmations:3,captureResultEis:1,fpsRangeApplied:true,fpsRangeMin:15,fpsRangeMax:30,physicalObservation:{members:[{id:"private-wide",frames:2},{id:"private-tele",frames:1}],unknownFrames:0}} as const;
+ const report=buildAnonymousCameraReport({nativeCameras:[cam],modes:[],mp4:null,checkedAt:"2026-12-01",stabilization:[{...probe,physicalObservation:{members:[...probe.physicalObservation.members],unknownFrames:0}}]});
+ expect(report.stabilizationTests[0]?.physicalObservation).toEqual({observedMemberCount:2,memberFrameCounts:[2,1],unknownFrames:0,recordingVerified:false});
+ expect(JSON.stringify(report)).not.toContain("private-");
+});

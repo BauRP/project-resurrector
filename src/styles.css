@@ -2149,3 +2149,6 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid,
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-diagnostic-catalog-grid {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
 }
+
+/* Real physical member evidence wraps without moving the fold workspace. */
+.physical-member-observation {min-width:0;overflow-wrap:anywhere;}

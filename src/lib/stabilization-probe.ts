@@ -14,6 +14,8 @@ export interface StabilizationProbeResult {
   captureResultEis?: number | null;
   captureResultOis?: number | null;
   sensorObservation?: {iso?:number;exposureNs?:number;focusDiopters?:number;afState?:number;aeState?:number;awbState?:number;frameDurationNs?:number;sensorIntervals?:number;sensorSpanNs?:number};
+  /** Local Camera2 IDs observed only in matching CaptureResult frames. */
+  physicalObservation?: {members:{id:string;frames:number}[];unknownFrames:number};
   recordedFileVerified: false;
   message: string;
 }

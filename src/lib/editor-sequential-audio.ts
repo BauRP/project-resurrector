@@ -4,13 +4,19 @@ export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:n
 export interface SequentialAudioSlice{offset:number;delay:number;duration:number}
 export function planSequentialAudio(items:readonly SequentialAudioItem[],muted:Readonly<Record<string,boolean>>,duration:number):SequentialAudioPart[]{
  const audible=items.filter(i=>i.kind==="audio"&&!muted[`a${i.track}`]);
- if(audible.length>3)throw Error("Локальный экспорт поддерживает до трёх отдельных звуковых клипов.");
- return audible.map(i=>{
+ if(audible.length>8)throw Error("Локальный экспорт поддерживает до восьми отдельных звуковых клипов.");
+ const parts=audible.map(i=>{
   if(!i.mediaId||![i.start,i.in,i.out].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||
      i.speed!==1||i.reverse||i.start+i.out-i.in>duration+.001)
    throw Error("Звуковой клип выходит за границы видео или имеет неподдерживаемую скорость.");
   return {mediaId:i.mediaId,start:i.start,in:i.in,out:i.out};
  });
+ // End events precede starts at a shared boundary: back-to-back clips do
+ // not overlap. Bound simultaneous mix load, not the length of a playlist.
+ const events=parts.flatMap(p=>[{time:p.start,delta:1},{time:p.start+p.out-p.in,delta:-1}]).sort((a,b)=>a.time-b.time||a.delta-b.delta);
+ let active=0;
+ for(const e of events){active+=e.delta;if(active>3)throw Error("Одновременно могут звучать не более трёх отдельных клипов.");}
+ return parts;
 }
 /** Source-relative trim and timeline-relative delay are separate. */
 export function sequentialAudioSlice(part:SequentialAudioPart,start:number,end:number):SequentialAudioSlice|null{

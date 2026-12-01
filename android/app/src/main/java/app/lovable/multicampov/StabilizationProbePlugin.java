@@ -83,7 +83,12 @@ public class StabilizationProbePlugin extends Plugin {
             }
             CameraManager manager = (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
             if (manager == null) throw new IllegalStateException("CameraManager недоступен");
+            // A physical-only member is not an independently openable public ID.
+            if (!java.util.Arrays.asList(manager.getCameraIdList()).contains(cameraId))
+                throw new IllegalArgumentException("Системный ID камеры больше не доступен");
             CameraCharacteristics ch = manager.getCameraCharacteristics(cameraId);
+            java.util.Set<String> physicalIds = Build.VERSION.SDK_INT >= 28
+                ? new java.util.HashSet<>(ch.getPhysicalCameraIds()) : java.util.Collections.emptySet();
             StreamConfigurationMap outputs = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             boolean yuvSize = false;
             if (outputs != null) {
@@ -119,7 +124,7 @@ public class StabilizationProbePlugin extends Plugin {
                 result.put("message", "Camera2 не объявляет диапазон AE с выбранной верхней частотой");
                 occupied.set(false); call.resolve(result); return;
             }
-            Probe probe = new Probe(call, manager, cameraId, width, height, fps, choice, eis, preview, ois, target);
+            Probe probe = new Probe(call, manager, cameraId, width, height, fps, choice, eis, preview, ois, target, physicalIds);
             active = probe;
             try { probe.start(); }
             catch (Exception error) { probe.fail("Пробная сессия не запущена: " + error.getMessage()); }
@@ -188,9 +193,13 @@ public class StabilizationProbePlugin extends Plugin {
         int sensorIntervals = 0;
         boolean sensorTimingValid = true;
         Float measuredFocusDiopters;
+        final java.util.Set<String> physicalIds;
+        final java.util.LinkedHashMap<String,Integer> activePhysicalCounts = new java.util.LinkedHashMap<>();
+        int physicalUnknownFrames = 0;
 
         Probe(PluginCall call, CameraManager manager, String id, int width, int height, int fps,
-              String choice, boolean eis, boolean preview, boolean ois, Range<Integer> targetFps) {
+              String choice, boolean eis, boolean preview, boolean ois, Range<Integer> targetFps, java.util.Set<String> physicalIds) {
+            this.physicalIds = physicalIds;
             this.targetFps = targetFps;
             this.call = call; this.manager = manager; this.id = id;
             this.width = width; this.height = height; this.fps = fps;
@@ -254,6 +263,14 @@ public class StabilizationProbePlugin extends Plugin {
                                                 Range<Integer> actualRange = result.get(CaptureResult.CONTROL_AE_TARGET_FPS_RANGE);
                                                 if (matches && targetFps.equals(actualRange)) {
                                                     confirmed++;
+                                                    if (Build.VERSION.SDK_INT >= 29 && !physicalIds.isEmpty()) {
+                                                        String activeId = null;
+                                                        try { activeId = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID); }
+                                                        catch (Exception ignored) { /* optional vendor result */ }
+                                                        if (activeId != null && activeId.length() <= 512 && physicalIds.contains(activeId)) {
+                                                            activePhysicalCounts.put(activeId, activePhysicalCounts.getOrDefault(activeId, 0) + 1);
+                                                        } else physicalUnknownFrames++;
+                                                    }
                                                     // Actual result values from this matching preview frame.
                                                     // Missing vendor keys stay null; never fill from characteristics.
                                                     measuredIso = result.get(CaptureResult.SENSOR_SENSITIVITY);
@@ -333,6 +350,17 @@ public class StabilizationProbePlugin extends Plugin {
                 if (measuredAeState != null) observation.put("aeState", measuredAeState);
                 if (measuredAwbState != null) observation.put("awbState", measuredAwbState);
                 obj.put("sensorObservation", observation);
+                if (Build.VERSION.SDK_INT >= 29 && !physicalIds.isEmpty()) {
+                    com.getcapacitor.JSArray members = new com.getcapacitor.JSArray();
+                    for (java.util.Map.Entry<String,Integer> entry : activePhysicalCounts.entrySet()) {
+                        JSObject member = new JSObject();
+                        member.put("id", entry.getKey()); member.put("frames", entry.getValue());
+                        members.put(member);
+                    }
+                    JSObject physical = new JSObject();
+                    physical.put("members", members); physical.put("unknownFrames", physicalUnknownFrames);
+                    obj.put("physicalObservation", physical);
+                }
             }
             cleanup();
             call.resolve(obj);
