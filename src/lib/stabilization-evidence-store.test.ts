@@ -42,3 +42,11 @@ it("does not erase earlier matched image evidence after a weaker repeat probe",(
  expect(saveStabilizationEvidence({...proof,imageObservation:{received:4,matched:0}},200)).toBe(false);
  expect(loadStabilizationEvidence()[0]?.imageObservation).toEqual({received:4,matched:3});
 });
+
+it("keeps expanded multi-lens evidence beyond the old 64-row limit across reloads",()=>{
+ for(let i=0;i<80;i++)expect(saveStabilizationEvidence({...proof,cameraId:"lens-"+i},100+i)).toBe(true);
+ const restored=loadStabilizationEvidence();
+ expect(restored).toHaveLength(80);
+ expect(restored[0]?.cameraId).toBe("lens-0");
+ expect(restored[79]?.cameraId).toBe("lens-79");
+});

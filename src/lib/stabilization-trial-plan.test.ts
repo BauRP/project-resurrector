@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {stabilizationTrialPlan} from "./stabilization-trial-plan";
+import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials} from "./stabilization-trial-plan";
 import type {NativeCameraProfile} from "./native";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const c={cameraId:"rear",sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]} as NativeCameraProfile;
@@ -41,4 +41,12 @@ it("includes declared 24/25/50 fps YUV modes without assuming legacy video sizes
  const confirmed={...saved,fpsRequested:25,fpsRangeMax:25,imageObservation:{received:3,matched:2}};
  expect(stabilizationTrialPlan([lens],[confirmed],true).map(t=>t.fps)).toEqual([24,50]);
  expect(stabilizationTrialPlan([{...c,fpsRanges:["15-24"]}],[])).toEqual([]);
+});
+
+it("selects only the exact declared camera and preview configuration, never substitutes a stale selection",()=>{
+ const all=stabilizationTrialPlan([c,{...c,cameraId:"front"}],[]);
+ const key=stabilizationTrialKey({cameraId:"front",width:1280,height:720,fps:60});
+ expect(selectStabilizationTrials(all,key)).toEqual([{cameraId:"front",width:1280,height:720,fps:60}]);
+ expect(selectStabilizationTrials(stabilizationTrialPlan([c],[]),key)).toEqual([]);
+ expect(selectStabilizationTrials(all,"")).toEqual(all);
 });

@@ -2,6 +2,12 @@ import type { NativeCameraProfile } from "./native";
 import type { StabilizationProbeResult } from "./stabilization-probe";
 import { previewFramesConfirmed,previewImageObservation } from "./preview-sensor-observation";
 export interface StabilizationTrial {cameraId:string;width:number;height:number;fps:number}
+export const stabilizationTrialKey=(t:StabilizationTrial)=>JSON.stringify([t.cameraId,t.width,t.height,t.fps]);
+/** Empty selection means all pending modes. A stale exact selection must
+ * never silently switch to another lens or configuration. */
+export function selectStabilizationTrials(trials:readonly StabilizationTrial[],key:string):StabilizationTrial[]{
+ return key?trials.filter(t=>stabilizationTrialKey(t)===key):[...trials];
+}
 /** Small, per-lens preview trials only. The native YUV and AE declarations
  * must still be checked before opening a session. No capture files. */
 export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], saved:readonly StabilizationProbeResult[],requireImage=false):StabilizationTrial[]{
@@ -33,7 +39,7 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
    // Real YUV sizes are independent of MediaRecorder dimensions.
    const output=c.videoOutputSizes?.find(m=>m.width===width&&m.height===height);
    if(!yuv&&output&&typeof output.theoreticalMaxFps==="number"&&Number.isFinite(output.theoreticalMaxFps)&&output.theoreticalMaxFps+.5<fps)continue;
-   const trial={cameraId:c.cameraId,width,height,fps},key=JSON.stringify(trial);
+   const trial={cameraId:c.cameraId,width,height,fps},key=stabilizationTrialKey(trial);
    if(keys.has(key)||saved.some(p=>p.cameraId===trial.cameraId&&p.width===width&&p.height===height&&p.fpsRequested===fps&&previewFramesConfirmed(p)&&(!requireImage||(previewImageObservation(p)?.matched??0)>0)))continue;
    keys.add(key);trials.push(trial);
   }

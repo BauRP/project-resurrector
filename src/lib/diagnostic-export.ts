@@ -8,6 +8,7 @@ import type { DiagnosticEditorObservation } from "./native-diagnostic-editor";
 import type { ModeEvidence } from "./camera-passport";
 import type { NativeCameraProfile, NativeMp4Inspection } from "./native";
 import type { StabilizationProbeResult } from "./stabilization-probe";
+import { STABILIZATION_EVIDENCE_LIMIT } from "./stabilization-evidence-store";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "./preview-sensor-observation";
 import { decideStabilizationForRecordedMode } from "./stabilization-policy";
 import { validExportObservation } from "./diagnostic-media-observations";
@@ -112,7 +113,7 @@ export function buildAnonymousCameraReport(input: DiagnosticExportInput) {
       outputWidth:safeNumber(row.outputWidth),outputHeight:safeNumber(row.outputHeight),outputBytes:safeNumber(row.outputBytes),durationSeconds:safeNumber(row.durationSeconds),
       verifiedSeekFrames:row.verifiedSeekFrames===1||row.verifiedSeekFrames===2?row.verifiedSeekFrames:0,source:"persisted-webm-render-first-frame",downloadsPublicationVerified:validExportObservation(row)&&typeof row.downloadsVerifiedAt==="number",fullPipelineVerified:false,
     })),
-    stabilizationTests: (input.stabilization ?? []).slice(0,64).flatMap(probe=>{
+    stabilizationTests: (input.stabilization ?? []).slice(0,STABILIZATION_EVIDENCE_LIMIT).flatMap(probe=>{
       const decision = decideStabilizationForRecordedMode(probe,{cameraId:probe.cameraId,width:probe.width,height:probe.height,fps:probe.fpsRequested});
       if (decision.systemState === "unknown") return [];
       const profile=uniquePublicCameraProfiles(input.nativeCameras).find(c=>c.cameraId===probe.cameraId);

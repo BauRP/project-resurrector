@@ -27,3 +27,14 @@ describe("output settings must match actual WebM canvas and encoder",()=>{
   expect(()=>webmOutputSize({...config,bitrate:50})).toThrow();
  });
 });
+
+it("renders bounded Full HD and both additional editor aspect ratios without silently ignoring settings",()=>{
+ const config={videoCodec:"VP8",audioCodec:"Opus",resolution:"1080p",fps:"30",aspect:"16:9",bitrate:8};
+ for(const [aspect,width,height] of [["16:9",1920,1080],["9:16",1080,1920],["1:1",1080,1080],["4:3",1440,1080],["4:5",1080,1350],["21:9",2268,972]] as const){
+  expect(webmOutputSize({...config,aspect})).toEqual({width,height,bitrate:8000000});
+  expect(width*height).toBeLessThan(2210000);
+ }
+ expect(webmOutputSize({...config,resolution:"720p",aspect:"4:5"})).toMatchObject({width:720,height:900});
+ expect(()=>webmOutputSize({...config,resolution:"4K"})).toThrow();
+ expect(()=>webmOutputSize({...config,aspect:"constructor"})).toThrow();
+});

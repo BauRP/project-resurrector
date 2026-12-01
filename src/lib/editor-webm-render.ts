@@ -54,16 +54,21 @@ export function planSimpleVideoRender(
  */
 export function webmOutputSize(config: EditorExportConfig): {width:number;height:number;bitrate:number} {
   if (config.videoCodec!=="VP8" || config.audioCodec!=="Opus" ||
-      config.resolution!=="720p" || config.fps!=="30")
-    throw Error("Поддерживается только WebM VP8 / Opus, 720p, 30 FPS.");
+      !["720p","1080p"].includes(config.resolution) || config.fps!=="30")
+    throw Error("Поддерживается WebM VP8 / Opus, 720p или 1080p, 30 FPS.");
+  // Preserve the established 720p dimensions; use even pixels for all
+  // layouts and bound Full HD output to about 2.21 million canvas pixels.
   const dims:Record<string,[number,number]>={
     "16:9":[1280,720],"9:16":[720,1280],"1:1":[720,720],"21:9":[1512,648],
+    "4:3":[960,720],"4:5":[720,900],
   };
-  const output=dims[config.aspect];
+  const base=Object.prototype.hasOwnProperty.call(dims,config.aspect)?dims[config.aspect]:undefined;
+  const factor=config.resolution==="1080p"?1.5:1;
+  const output=base?.map(v=>v*factor);
   if(!output)throw Error("Неизвестное соотношение сторон для видеорендера.");
   if(!Number.isFinite(config.bitrate) || config.bitrate<1.5 || config.bitrate>12)
     throw Error("Выберите битрейт 1.5–12 Мбит/с для WebM-рендера.");
-  return {width:output[0],height:output[1],
+  return {width:output[0]!,height:output[1]!,
     bitrate:Math.round(config.bitrate*1000000)};
 }
 export const LOOK_FILTER:Record<string,string>={

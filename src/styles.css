@@ -2165,3 +2165,14 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 /* Exact camera choice remains within the fold pane and wide tablet grid. */
 .preview-diagnostic-camera-choice {display:grid;gap:.25rem;min-width:0;max-width:100%;width:100%;grid-column:1/-1;overflow-wrap:anywhere;}
 .preview-diagnostic-camera-choice select {min-width:0;max-width:100%;min-height:2.75rem;}
+
+/* Exact mode and camera selectors never cross a physical hinge; on wide
+   single-pane tablets each can occupy one existing grid column. */
+.preview-diagnostic-mode-choice {display:grid;gap:.25rem;min-width:0;max-width:100%;width:100%;grid-column:1/-1;overflow-wrap:anywhere;}
+.preview-diagnostic-mode-choice select {min-width:0;max-width:100%;min-height:2.75rem;}
+@media (min-width: 720px) {
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .preview-diagnostic-camera-choice,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .preview-diagnostic-camera-choice,
+ :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .preview-diagnostic-mode-choice,
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .preview-diagnostic-mode-choice {grid-column:auto;}
+}

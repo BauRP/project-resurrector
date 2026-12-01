@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
-import { planSimpleVideoRender, renderSimpleVideoWebm } from "@/lib/editor-webm-render";
+import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
 import { extractWaveformPeaks } from "@/lib/async-waveform-peaks";
 import { canDecodeWaveformInMemory } from "@/lib/waveform-memory-budget";
@@ -1031,9 +1031,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const choice=canExportOriginalClip(items,overlays.length,transitions.length,
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
       if (!choice.allowed && (items.length>=2 || (entry?.kind==="video"&&muted[`v${entry.track}`]))) {
-        if(config.videoCodec!=="VP8"||config.audioCodec!=="Opus"||
-          config.resolution!=="720p"||config.fps!=="30")
-          throw Error("Для склейки выберите VP8 / Opus, 720p и 30 FPS.");
+        webmOutputSize(config);
         const plan=planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderSequentialVideoWebm(plan,async index=>{
@@ -1052,9 +1050,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         const plan=planSimpleVideoRender(renderItems,overlays,transitions.length,
           !!muted[`v${entry?.track}`],!!hidden[`v${entry?.track}`]);
         if(!entry)throw Error("Исходный клип не найден");
-        if(config.videoCodec!=="VP8"||config.resolution!=="720p"||
-           config.fps!=="30"||config.audioCodec!=="Opus")
-          throw Error("Этот офлайн-рендер поддерживает только VP8, Opus, 720p, 30 FPS. Выберите эти параметры в экспорте.");
+        webmOutputSize(config);
         const persisted=await readPersistedClip(entry.mediaId);
         return renderSimpleVideoWebm(plan,persisted.blob,config,signal,progress);
       }
