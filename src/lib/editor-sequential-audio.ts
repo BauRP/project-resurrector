@@ -1,6 +1,6 @@
 import {canDecodeWaveformInMemory} from "./waveform-memory-budget";
 export interface SequentialAudioItem{mediaId:string;kind:"video"|"audio";track:number;start:number;in:number;out:number;speed:number;reverse:boolean}
-export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:number;speed?:number}
+export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:number;speed?:number;reverse?:boolean}
 export interface SequentialAudioSlice{offset:number;delay:number;duration:number}
 /** Duration passed to AudioBufferSourceNode.start is in source seconds. */
 const audioTimelineDuration=(p:SequentialAudioPart)=>(p.out-p.in)/(p.speed??1);
@@ -9,9 +9,9 @@ export function planSequentialAudio(items:readonly SequentialAudioItem[],muted:R
  if(audible.length>8)throw Error("Локальный экспорт поддерживает до восьми отдельных звуковых клипов.");
  const parts=audible.map(i=>{
   if(!i.mediaId||![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||
-     i.speed<.25||i.speed>4||i.reverse||i.start+(i.out-i.in)/i.speed>duration+.001)
+     i.speed<.25||i.speed>4||i.start+(i.out-i.in)/i.speed>duration+.001)
    throw Error("Звуковой клип выходит за границы видео или имеет неподдерживаемую скорость.");
-  return {mediaId:i.mediaId,start:i.start,in:i.in,out:i.out,...(i.speed!==1?{speed:i.speed}:{})};
+  return {mediaId:i.mediaId,start:i.start,in:i.in,out:i.out,...(i.speed!==1?{speed:i.speed}:{}),...(i.reverse?{reverse:true}:{})};
  });
  // End events precede starts at a shared boundary: back-to-back clips do
  // not overlap. Bound simultaneous mix load, not the length of a playlist.
@@ -21,23 +21,34 @@ export function planSequentialAudio(items:readonly SequentialAudioItem[],muted:R
  return parts;
 }
 /** Source-relative trim and timeline-relative delay are separate. */
-export function sequentialAudioSlice(part:SequentialAudioPart,start:number,end:number):SequentialAudioSlice|null{
+export function sequentialAudioSlice(part:SequentialAudioPart,start:number,end:number,bufferDuration?:number):SequentialAudioSlice|null{
  const speed=part.speed??1;
  const a=Math.max(start,part.start),b=Math.min(end,part.start+audioTimelineDuration(part));
  if(!(b>a))return null;
- const offset=part.in+(a-part.start)*speed;
- const duration=Math.min(part.out-offset,(b-a)*speed);
+ const elapsed=(a-part.start)*speed;
+ if(part.reverse&&(bufferDuration===undefined||!Number.isFinite(bufferDuration)||bufferDuration+.001<part.out))throw Error("Не подготовлен обратный звуковой буфер.");
+ const offset=part.reverse?Math.max(0,bufferDuration!-part.out+elapsed):part.in+elapsed;
+ const duration=Math.min(part.out-part.in-elapsed,(b-a)*speed);
  return duration>0?{offset,delay:a-start,duration}:null;
 }
 export interface SequentialAudioSource{blob:Blob;duration:number}
 export type SequentialAudioLoader=(mediaId:string)=>Promise<SequentialAudioSource>;
 export interface PreparedSequentialAudio{part:SequentialAudioPart;buffer:AudioBuffer}
 export const MAX_SEQUENTIAL_PCM_BYTES=24*1024*1024;
+/** Reverse a COPY, never the original decoded buffer shared by forward clips. */
+export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer):AudioBuffer{
+ const result=audio.createBuffer(source.numberOfChannels,source.length,source.sampleRate);
+ for(let c=0;c<source.numberOfChannels;c++){
+  const from=source.getChannelData(c),to=result.getChannelData(c);
+  for(let i=0;i<from.length;i++)to[i]=from[from.length-1-i]!;
+ }
+ return result;
+}
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */
 export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,audio:AudioContext,
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
- const buffers=new Map<string,AudioBuffer>();let used=0;
+ const buffers=new Map<string,AudioBuffer>(),reversed=new Map<string,AudioBuffer>();let used=0;
  const prepared:PreparedSequentialAudio[]=[];
  for(const part of parts){
   let buffer=buffers.get(part.mediaId);
@@ -59,6 +70,15 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    used+=size;buffers.set(part.mediaId,buffer);
   }
   if(part.out>buffer.duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
+  if(part.reverse){
+   let reversedBuffer=reversed.get(part.mediaId);
+   if(!reversedBuffer){
+    const size=buffer.length*buffer.numberOfChannels*4;
+    if(used+size>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Обратный звук превышает безопасный объём памяти.");
+    reversedBuffer=reverseSequentialAudioBuffer(audio,buffer);used+=size;reversed.set(part.mediaId,reversedBuffer);
+   }
+   buffer=reversedBuffer;
+  }
   prepared.push({part,buffer});
  }
  return prepared;
@@ -71,7 +91,7 @@ export function scheduleSequentialAudio(parts:readonly PreparedSequentialAudio[]
  const anchor=audio.currentTime;
  try{
   for(const part of parts){
-   const slice=sequentialAudioSlice(part.part,start,end);if(!slice)continue;
+   const slice=sequentialAudioSlice(part.part,start,end,part.buffer.duration);if(!slice)continue;
    const node=audio.createBufferSource();nodes.push(node);node.buffer=part.buffer;node.connect(destination);
    const speed=part.part.speed??1;
    if(speed!==1)node.playbackRate.value=speed;

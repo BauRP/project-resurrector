@@ -11,10 +11,10 @@ describe("sequential local WebM rendering",()=>{
     .toEqual([["a",0,3],["b",3,7]]);
   expect(plan.duration).toBe(7);
  });
- it("rejects gaps, overlapping clips, hidden lanes and unspecified transitions",()=>{
+ it("rejects gaps, overlapping clips and unspecified transitions while preserving hidden lanes",()=>{
   expect(()=>planSequentialVideoRender([one,{...two,start:4}],[],0,{},{})).toThrow();
   expect(()=>planSequentialVideoRender([one,{...two,start:2}],[],0,{},{})).toThrow();
-  expect(()=>planSequentialVideoRender([one,{...two,track:2}],[],0,{},{v2:true})).toThrow();
+  expect(planSequentialVideoRender([one,{...two,track:2}],[],0,{},{v2:true}).parts[1]?.hideSource).toBe(true);
   expect(()=>planSequentialVideoRender([one,two],[],1,{},{})).toThrow();
  });
  it("rejects edits that would silently disappear and excessive workload",()=>{
@@ -257,4 +257,22 @@ it("retains separate audio speed and rejects a slowed sound that extends past vi
  const sound={...one,kind:"audio" as const,mediaId:"music",track:1,start:1,in:2,out:6,speed:2};
  expect(planSequentialVideoRender([one,two,sound],[],0,{},{}).audioParts).toEqual([{mediaId:"music",start:1,in:2,out:6,speed:2}]);
  expect(()=>planSequentialVideoRender([one,two,{...sound,speed:.5}],[],0,{},{})).toThrow();
+});
+
+it("hides the actual video layer without dropping original audio or titles",()=>{
+ const upper={...one,mediaId:"upper",track:2};
+ const plan=planSequentialVideoRender([one,upper],[],0,{},{v2:true});
+ expect(plan.parts[0]?.layer?.hideSource).toBe(true);
+ expect(plan.parts[0]?.layer?.muteSource).toBe(false);
+ const video={videoWidth:1280,videoHeight:720} as HTMLVideoElement;
+ const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn(),fillText:vi.fn(),globalAlpha:1,filter:"none",font:"",textAlign:"",fillStyle:""};
+ const title={text:"Title",x:50,y:50,size:20,color:"#ffffff",font:"Arial",bg:false,start:0,end:2};
+ paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,video,video,plan.parts[0]!,[title],1280,720,1);
+ expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+ expect(ctx.fillText).toHaveBeenCalledTimes(1);
+ const hidden=planSequentialVideoRender([one],[],0,{},{v1:true});
+ ctx.drawImage.mockClear();ctx.fillRect.mockClear();
+ paintSequentialFrame(ctx as unknown as CanvasRenderingContext2D,video,hidden.parts[0]!,[],1280,720,1);
+ expect(ctx.drawImage).not.toHaveBeenCalled();
+ expect(ctx.fillRect).toHaveBeenCalledWith(0,0,1280,720);
 });

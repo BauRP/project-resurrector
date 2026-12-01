@@ -94,3 +94,11 @@ it("includes exact non-widescreen sensor formats and keeps evidence tied to the 
  expect(stabilizationTrialPlan([lens],[{...proof,cameraId:"other"}],true)).toEqual(all);
  expect(stabilizationTrialPlan([{...c,sizes:["1024x768"]}],[])).toEqual([]);
 });
+
+it("interleaves equally attempted modes across different lenses instead of exhausting the first lens",()=>{
+ const all=stabilizationTrialPlan([c,{...c,cameraId:"front"},{...c,cameraId:"side"}],[]);
+ const ordered=prioritizePreviewTrials(all,new Map());
+ expect(ordered.slice(0,3).map(t=>t.cameraId)).toEqual(["rear","front","side"]);
+ expect(ordered.slice(0,3).map(t=>t.fps)).toEqual([30,30,30]);
+ expect(new Set(ordered.map(stabilizationTrialKey)).size).toBe(all.length);
+});

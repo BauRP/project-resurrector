@@ -20,6 +20,7 @@ export interface SequentialPart {
   timelineStart: number;
   timelineEnd: number;
   muteSource?:boolean;
+  hideSource?:boolean;
   layer?:SequentialPart;
 }
 export interface SequentialTransition {id:string;track:number;aId:string;bId:string;type:string;dur:number}
@@ -68,8 +69,8 @@ export function planSequentialVideoRender(
   const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
   if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
     throw Error("Последовательный экспорт поддерживает до восьми видеоклипов и точные данные переходов.");
-  if(ordered.some(x=>!Number.isSafeInteger(x.track)||x.track<1||hidden[`v${x.track}`]))
-    throw Error("Для объединения нужны видимые видеодорожки с корректными номерами.");
+  if(ordered.some(x=>!Number.isSafeInteger(x.track)||x.track<1))
+    throw Error("Для объединения нужны видеодорожки с корректными номерами.");
   const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
   let expected=0;
   const parts:SequentialPart[]=[];
@@ -85,7 +86,7 @@ export function planSequentialVideoRender(
       throw Error("Недопустимая длина одного клипа.");
     const segment={...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})};
     const muteSource=!!muted[`v${item.track}`]||detached.has(item.mediaId);
-    originalParts.push({segment,timelineStart:item.start,timelineEnd:item.start+duration,muteSource});
+    originalParts.push({segment,timelineStart:item.start,timelineEnd:item.start+duration,muteSource,...(hidden[`v${item.track}`]?{hideSource:true}:{})});
   }
   const hasOverlap=originalParts.some((p,i)=>i>0&&originalParts.slice(0,i).some(q=>q.timelineEnd>p.timelineStart+1e-6));
   if(hasOverlap){
@@ -182,6 +183,7 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
  ctx.save();
  try{
   if(clear){ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);}
+  if(!part.hideSource){
   const edited=!!item.crop||item.scale!==100||item.posX!==0;
   const crop=item.crop??{x:0,y:0,w:100,h:100};
   const sx=video.videoWidth*crop.x/100,sy=video.videoHeight*crop.y/100;
@@ -207,6 +209,7 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
   const colored=exportColorSource(ctx,video,item.color,sx,sy,sw,sh,w,h);
   if(geometry.perspective)drawPerspectiveVideo(ctx,colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh,geometry.perspective.axis,geometry.perspective.angle);
   else ctx.drawImage(colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh);
+  }
  }finally{ctx.restore();}
  for(const overlay of overlays){
   if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;
@@ -245,7 +248,7 @@ export async function renderSequentialVideoWebm(
 ):Promise<{blob:Blob;filename:string}> {
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
   const byteLimit=highResolutionExportLimit(config,plan.duration,plan.parts.some(p=>!!p.layer));
-  for(const part of plan.parts)assertExportColorBudget([part.segment.color,part.layer?.segment.color],output.width,output.height,encoding.fps);
+  for(const part of plan.parts)assertExportColorBudget([part.hideSource?undefined:part.segment.color,part.layer?.hideSource?undefined:part.layer?.segment.color],output.width,output.height,encoding.fps);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
     throw Error("Неверная последовательность клипов или экспорт отменён.");
   const mime=encoding.mime,container=editorOutputContainer(mime);

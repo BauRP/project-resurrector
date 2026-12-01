@@ -892,7 +892,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
 
   const split = () => setItems((cur) => cur.flatMap((i) => {
     if (!(t > i.start && t < i.start + len(i)) || (selected && i.id !== selected)) return [i];
-    const cut = i.in + (t - i.start) * i.speed;
+    const offset = (t - i.start) * i.speed;
+    if(i.reverse){const cut=i.out-offset;return [{...i,in:cut},{...i,id:uid(),out:cut,start:t}];}
+    const cut = i.in + offset;
     return [{ ...i, out: cut }, { ...i, id: uid(), in: cut, start: t }];
   }));
   const rippleDelete = () => {
@@ -1019,7 +1021,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
       if(config.outputMode==="original"&&!choice.allowed)throw Error(choice.reason);
       const renderRequested=config.outputMode==="render"||!choice.allowed;
-      if (renderRequested && (items.length>=2 || (entry?.kind==="video"&&muted[`v${entry.track}`]))) {
+      if (renderRequested && (items.length>=2 || (entry?.kind==="video"&&(muted[`v${entry.track}`]||hidden[`v${entry.track}`])))) {
         webmOutputSize(config);
         const plan=planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden);
         if(signal.aborted)throw Error("Экспорт отменён");
@@ -1270,6 +1272,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <div className="flex items-center justify-between"><b className="flex items-center gap-1"><HelpDot id="inspector" />Инспектор · {selItem.kind === "video" ? "Video" : "Audio"}</b><button aria-label="Снять выделение" onClick={() => setSelected(null)}><X className="size-4" /></button></div>
       <div className="flex flex-wrap gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 4].map((sp) => <Button key={sp} size="sm" variant={fx.speed === sp ? "default" : "outline"} onClick={() => applyFx({ speed: sp })}>{sp}×</Button>)}
         <Button size="sm" variant={fx.reverse ? "default" : "outline"} onClick={() => applyFx({ reverse: !fx.reverse })}>⟲ Реверс</Button></div>
+      {selItem.kind==="audio"&&selItem.reverse&&<p className="text-xs text-muted-foreground break-words">Обратный звук применяется при экспорте; в предпросмотре этот клип пока без звука.</p>}
       <select value={fx.look} onChange={(e) => applyFx({ look: e.target.value })} className="w-full rounded-md border border-border bg-secondary px-2 py-1.5">{Object.keys(LOOKS).map((l) => <option key={l}>{l}</option>)}</select>
       <Fs label="Масштаб" v={fx.scale} min={50} max={200} on={(scale) => applyFx({ scale })} dis={false} />
       <Fs label="Позиция X" v={fx.posX} min={-50} max={50} on={(posX) => applyFx({ posX })} dis={false} />

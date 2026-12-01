@@ -66,8 +66,14 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
 /** Previously attempted modes stay pending but yield to untried modes in the
  * current mounted catalogue. A failed/unknown probe never becomes proof. */
 export function prioritizePreviewTrials(trials:readonly StabilizationTrial[],attempts:ReadonlyMap<string,number>):StabilizationTrial[]{
- return trials.map((trial,index)=>({trial,index,count:attempts.get(stabilizationTrialKey(trial))??0}))
-  .sort((a,b)=>a.count-b.count||a.index-b.index).map(row=>row.trial);
+ const ranks=new Map<string,number>();
+ const rows=trials.map((trial,index)=>{
+  const count=attempts.get(stabilizationTrialKey(trial))??0;
+  const group=JSON.stringify([count,trial.cameraId]);
+  const rank=ranks.get(group)??0;ranks.set(group,rank+1);
+  return {trial,index,count,rank};
+ });
+ return rows.sort((a,b)=>a.count-b.count||a.rank-b.rank||a.index-b.index).map(row=>row.trial);
 }
 
 /** Availability is a live hint, not proof. Leave busy modes pending, but

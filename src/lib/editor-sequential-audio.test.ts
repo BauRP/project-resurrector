@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -10,7 +10,7 @@ it("preserves actual trim, starts only intersecting audio, and rejects an unsupp
  expect(planSequentialAudio([{...clip,speed:2}],{},10)[0]?.speed).toBe(2);
  expect(()=>planSequentialAudio([{...clip,speed:0}],{},10)).toThrow();
  expect(()=>planSequentialAudio([{...clip,speed:Infinity}],{},10)).toThrow();
- expect(()=>planSequentialAudio([{...clip,reverse:true}],{},10)).toThrow();
+ expect(planSequentialAudio([{...clip,reverse:true}],{},10)[0]?.reverse).toBe(true);
  expect(()=>planSequentialAudio([clip],{},5)).toThrow();
 });
 it("schedules real buffer sources only for the current video part and disconnects on switch",()=>{
@@ -52,4 +52,19 @@ it("counts concurrent tracks by their speed-adjusted timeline ends",()=>{
  const next={...clip,start:2,in:0,out:2};
  expect(planSequentialAudio([...first,next],{},4)).toHaveLength(4);
  expect(()=>planSequentialAudio([...first,{...next,start:1.9}],{},4)).toThrow();
+});
+
+it("reverses actual PCM channels without modifying the original and maps trimmed reverse playback",()=>{
+ const left=new Float32Array([.25,.5,.75]),right=new Float32Array([1,0,-1]);
+ const out=[new Float32Array(3),new Float32Array(3)];
+ const source={numberOfChannels:2,length:3,sampleRate:48000,getChannelData:(c:number)=>[left,right][c]!} as AudioBuffer;
+ const dest={getChannelData:(c:number)=>out[c]!} as AudioBuffer;
+ const ctx={createBuffer:vi.fn(()=>dest)} as unknown as AudioContext;
+ expect(reverseSequentialAudioBuffer(ctx,source)).toBe(dest);
+ expect([...out[0]!]).toEqual([.75,.5,.25]);expect([...out[1]!]).toEqual([-1,0,1]);
+ expect([...left]).toEqual([.25,.5,.75]);
+ const part=planSequentialAudio([{...clip,reverse:true,speed:2}],{},10)[0]!;
+ expect(sequentialAudioSlice(part,2,3,12)).toEqual({offset:3,delay:0,duration:2});
+ expect(sequentialAudioSlice(part,3,4,12)).toEqual({offset:5,delay:0,duration:2});
+ expect(()=>sequentialAudioSlice(part,2,3)).toThrow();
 });
