@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -75,4 +75,20 @@ it("turns exact fresh MediaCodec declarations into distinct practical candidates
  expect(encoderModesFromQuery({...request,fps:60},response)).toEqual([]);
  expect(mergeEncoderProbeModes([mode],encoderModesFromQuery(request,response))).toEqual([mode]);
  expect(encoderProbeConfirmed(mode,[])).toBe(false);
+});
+
+it("restores declared candidates separately from proofs and replaces obsolete declarations only for an exact live mode",()=>{
+ const storage=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)});
+ const other={...mode,fps:60},old={...mode,name:"old"};
+ saveEncoderCandidates([mode,old,other,{...mode,width:99999}]);
+ expect(readEncoderCandidates()).toEqual([mode,old,other]);
+ expect(readEncoderProbeProofs()).toEqual([]);
+ const request={width:mode.width,height:mode.height,fps:mode.fps};
+ const response={...request,encoders:[{encoderName:mode.name,mime:mode.mime,declaredSizeRate:true}]} as import("./native").NativeEncoderSupport;
+ expect(replaceEncoderQueryCandidates(readEncoderCandidates(),request,response)).toEqual([mode,other]);
+ expect(replaceEncoderQueryCandidates([old,other],request,{...response,fps:60})).toEqual([old,other]);
+ const key=[...storage.keys()][0]!;
+ storage.set(key,JSON.stringify({...JSON.parse(storage.get(key)!),context:"different-device-context"}));
+ expect(readEncoderCandidates()).toEqual([]);
 });

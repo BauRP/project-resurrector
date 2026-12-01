@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,REVERSE_FRAME_BUDGET} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -12,8 +12,9 @@ it("plans actual descending source samples at the selected speed and preserves t
  expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
 });
 it("refuses unsupported workload before decoding instead of silently downgrading or dropping sound",()=>{
- expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
- expect(()=>planReverseVideo([{...item,speed:.5}],[],0,false,false,cfg)).toThrow();
+ expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"1080p"})).toThrow();
+ expect(()=>planReverseVideo([{...item,out:10,speed:.5}],[],0,false,false,cfg)).toThrow();
+ expect(()=>planReverseVideo([{...item,out:10,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
  expect(()=>planReverseVideo([item,item],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([item],[],1,false,false,cfg)).toThrow();
  expect(planReverseVideo([item],[],0,false,false,cfg).part.muteSource).toBe(false);
@@ -54,7 +55,7 @@ it("renders a mixed-direction contiguous timeline with exact cuts, audio ownersh
  expect(()=>reverseVideoSampleTime(withGap,25)).toThrow();
  expect(withGap.duration).toBeCloseTo(2.2);
  expect(()=>planReverseTimeline([a,{...b,start:.9}],[],[],{}, {},cfg)).toThrow();
- expect(()=>planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution:"720p"})).toThrow();
+ expect(planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution:"720p"}).windows.length).toBeGreaterThan(1);
 });
 
 it("composites mixed reverse/forward layers with correct sliced source time and unsplit audio",()=>{
@@ -83,4 +84,23 @@ it("keeps leading and interior black intervals at their exact timeline positions
  expect(plan.audioParts.map(p=>p.start)).toEqual([.25,1]);
  expect(()=>planReverseTimeline([a,b],[],[{id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:.2}],{}, {},cfg)).toThrow();
  expect(planReverseTimeline([a],[],[],{}, {},cfg).duration).toBe(.75);
+});
+
+it("partitions long reverse timelines into bounded contiguous frame windows without changing selected resolution",()=>{
+ const plan=planReverseVideo([{...item,in:0,out:12,speed:1}],[],0,true,false,cfg);
+ expect(plan.count).toBe(288);
+ expect(plan.windows.length).toBeGreaterThan(1);
+ expect(plan.windows[0]?.first).toBe(0);
+ expect(plan.windows[plan.windows.length-1]?.end).toBe(plan.count);
+ expect(plan.windows[plan.windows.length-1]?.endTime).toBe(12);
+ for(const [i,w] of plan.windows.entries()){
+  expect((w.end-w.first+1)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+  if(i>0){expect(w.first).toBe(plan.windows[i-1]?.end);expect(w.startTime).toBe(plan.windows[i-1]?.endTime);}
+ }
+ const hd=planReverseVideo([{...item,in:0,out:6,speed:1}],[],0,true,false,{...cfg,resolution:"720p"});
+ expect(hd.output).toMatchObject({width:1280,height:720});
+ expect(hd.windows.length).toBeGreaterThan(plan.windows.length);
+ expect(()=>reverseFrameWindows(8192,8192,30,1)).toThrow();
+ const fractional=reverseFrameWindows(640,360,24,5.01);
+ expect(fractional[fractional.length-1]?.endTime).toBe(5.01);
 });

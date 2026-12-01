@@ -537,3 +537,10 @@ describe("stable measured fold workspace",()=>{
   expect(selectSafeFoldWorkspace(regions,{left:0,top:0,width:840,height:700},300,220,previous)).toEqual(regions[1]);
  });
 });
+
+it("clips adaptive workspace to the real shell even when scroll geometry extends outside it",()=>{
+ const shell={left:80,top:40,width:600,height:640};
+ const content={left:0,top:0,width:900,height:900};
+ expect(foldVisibleContentBounds(shell,content,0,null)).toEqual(shell);
+ expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:100,offsetTop:600,width:500,height:250})).toEqual({left:100,top:600,width:500,height:80});
+});

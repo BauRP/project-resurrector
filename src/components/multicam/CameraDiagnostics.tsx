@@ -24,7 +24,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { CameraDiscoveryEpoch } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -50,7 +50,9 @@ export function CameraDiagnostics() {
   const [dualEvidence, setDualEvidence] = useState<DualCameraEvidence[]>([]);
   const [encoder, setEncoder] = useState<NativeEncoderSupport | null>(null);
   const [encoderBusy, setEncoderBusy] = useState(false);
-  const [encoderModes,setEncoderModes]=useState<EncoderProbeMode[]>([]);
+  const [encoderModes,setEncoderModes]=useState<EncoderProbeMode[]>(readEncoderCandidates);
+  const encoderCatalogueRevision=useRef(0);
+  useEffect(()=>saveEncoderCandidates(encoderModes),[encoderModes]);
   const encoderQueries=useMemo(()=>encoderQueryModes(encoderModes),[encoderModes]);
   const [encoderQuery,setEncoderQuery]=useState(encoderQueryKey({width:1920,height:1080,fps:30}));
   const [encoderChoice,setEncoderChoice]=useState("");
@@ -119,6 +121,7 @@ export function CameraDiagnostics() {
       job.current?.abort();
       dualJob.current?.abort();
       encoderJob.current?.abort();
+      encoderCatalogueRevision.current++;
       stabilizationStop.current=true;
       if (mounted.current) {
         // The old UI must not offer a lens that was just unplugged while
@@ -130,7 +133,7 @@ export function CameraDiagnostics() {
         previewAttempts.sensor.clear();previewAttempts.image.clear();savePreviewAttempts(previewAttempts);
         setEvidencePages({});
         setCameraModePlans({});
-        setEncoder(null);setEncoderModes([]);setEncoderChoice("");
+        setEncoder(null);setEncoderModes([]);setEncoderChoice("");saveEncoderCandidates([]);
       }
       refresh();
     };
@@ -153,7 +156,7 @@ export function CameraDiagnostics() {
       }).catch(() => { if (mounted.current) setError("События доступности Camera2 недоступны"); });
     }
     return () => {
-      mounted.current = false; discovery.invalidate(); stabilizationStop.current=true;encoderJob.current?.abort();
+      mounted.current = false; discovery.invalidate(); stabilizationStop.current=true;encoderJob.current?.abort();encoderCatalogueRevision.current++;
       job.current?.abort(); dualJob.current?.abort();
       // If a stop is already in flight, its own finally must release the
       // lease. Clearing it here would leak the shared gate indefinitely.
@@ -372,16 +375,17 @@ export function CameraDiagnostics() {
   const checkEncoder = async () => {
     if (!isNative() || encoderBusy) return;
     setEncoderBusy(true); setError("");
+    const revision=encoderCatalogueRevision.current;
     try {
       const mode=encoderQueries.find(m=>encoderQueryKey(m)===encoderQuery);
       if(!mode)throw Error("Выберите точный режим кодировщика.");
       setEncoder(null);
       const result = await MultiCamNative.getEncoderSupport(mode);
       if(!encoderQueryMatches(mode,result))throw Error("Получен ответ другого режима.");
-      if (mounted.current){
+      if (mounted.current&&revision===encoderCatalogueRevision.current){
         setEncoder(result);
         const candidates=encoderModesFromQuery(mode,result);
-        setEncoderModes(old=>mergeEncoderProbeModes(candidates,old));
+        setEncoderModes(old=>replaceEncoderQueryCandidates(old,mode,result));
         setEncoderNotice("Заявлено кандидатов для практической пробы: "+candidates.length+". Реальные кадры ещё не проверены.");
       }
     } catch (e) {
@@ -391,9 +395,10 @@ export function CameraDiagnostics() {
   const loadEncoderPlan=async()=>{
     if(encoderBusy||recording||encoderJob.current)return;
     setEncoderBusy(true);
+    const revision=encoderCatalogueRevision.current;
     try{
       const {audit}=await cameraAudit.getPassport();
-      if(mounted.current){setEncoderModes(old=>mergeEncoderProbeModes(encoderProbePlan(audit),old));setEncoderProofs(readEncoderProbeProofs());setEncoderNotice("План доступных прямых YUV-проб загружен. Камера не открывалась.");}
+      if(mounted.current&&revision===encoderCatalogueRevision.current){setEncoderModes(old=>mergeEncoderProbeModes(encoderProbePlan(audit),old));setEncoderProofs(readEncoderProbeProofs());setEncoderNotice("План доступных прямых YUV-проб загружен. Камера не открывалась.");}
     }catch{if(mounted.current)setEncoderNotice("Сохранённый план кодировщиков недоступен.");}
     finally{if(mounted.current)setEncoderBusy(false);}
   };

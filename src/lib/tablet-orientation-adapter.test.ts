@@ -41,10 +41,12 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     viewport.height=360;
     handlers.get("resize")!(new Event("resize"));flush();
     expect(document.documentElement.dataset["windowHeight"]).toBe("short");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-height")).toBe("360px");
     viewport.height=1200;
     handlers.get("resize")!(new Event("resize"));
     flush();
     expect(document.documentElement.dataset["windowHeight"]).toBe("regular");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-height")).toBe("1200px");
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
     dispose();dispose=undefined;
     expect(handlers.size).toBe(0);

@@ -1,5 +1,6 @@
 import {registerPlugin} from "@capacitor/core";
 import {bounded} from "./async";
+import {cameraPassportContext} from "./camera-passport";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 export interface EncoderProbeMode {name:string;mime:string;width:number;height:number;fps:number}
 export interface EncoderProbeProof extends EncoderProbeMode {submitted:4;encoded:4;bytes:number;complete:true;inputEnded:true;outputEnded:true;formatMatches:true;checkedAt:number}
@@ -106,4 +107,25 @@ export function mergeEncoderProbeModes(...groups:readonly (readonly EncoderProbe
 export function encoderModesFromQuery(request:EncoderQueryMode,response:import("./native").NativeEncoderSupport):EncoderProbeMode[]{
  if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return [];
  return mergeEncoderProbeModes(response.encoders.slice(0,256).filter(e=>e?.declaredSizeRate===true).map(e=>({name:e.encoderName,mime:e.mime,width:request.width,height:request.height,fps:request.fps})));
+}
+
+const CANDIDATE_KEY="multicam-encoder-candidates-v1";
+export function readEncoderCandidates():EncoderProbeMode[]{
+ try{
+  const raw=localStorage.getItem(CANDIDATE_KEY);
+  if(!raw||raw.length>262144)return [];
+  const value=JSON.parse(raw);
+  return value?.context===cameraPassportContext()&&Array.isArray(value.modes)?mergeEncoderProbeModes(value.modes.slice(0,256)):[];
+ }catch{return [];}
+}
+export function saveEncoderCandidates(modes:readonly EncoderProbeMode[]):void{
+ try{
+  const safe=mergeEncoderProbeModes(modes).map(({name,mime,width,height,fps})=>({name,mime,width,height,fps}));
+  localStorage.setItem(CANDIDATE_KEY,JSON.stringify({context:cameraPassportContext(),modes:safe}));
+ }catch{/* Candidate cache only; measured evidence stays independent. */}
+}
+export function replaceEncoderQueryCandidates(previous:readonly EncoderProbeMode[],request:EncoderQueryMode,response:import("./native").NativeEncoderSupport):EncoderProbeMode[]{
+ if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return mergeEncoderProbeModes(previous);
+ const key=encoderQueryKey(request);
+ return mergeEncoderProbeModes(encoderModesFromQuery(request,response),previous.filter(m=>encoderQueryKey(m)!==key));
 }

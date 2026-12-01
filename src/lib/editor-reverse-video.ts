@@ -10,6 +10,28 @@ import {releaseExportColor,assertExportColorBudget} from "./editor-render-color"
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
 export const REVERSE_FRAME_BUDGET=48*1024*1024;
+export interface ReverseFrameWindow {first:number;end:number;startTime:number;endTime:number}
+/** One bounded frame cache plus one replacement frame during two-layer
+ * compositing. A window never exceeds three seconds; the project may. */
+export function reverseFrameWindows(width:number,height:number,fps:number,duration:number):ReverseFrameWindow[]{
+ if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||fps<=0||fps>30||duration<=0||duration>12)
+  throw Error("Некорректный объём обратного монтажа.");
+ const count=Math.ceil(duration*fps);
+ const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-1,Math.floor(3*fps));
+ if(capacity<1)throw Error("Кадр превышает безопасный объём памяти.");
+ const windows:ReverseFrameWindow[]=[];
+ for(let first=0;first<count;first+=capacity){
+  const end=Math.min(count,first+capacity);
+  windows.push({first,end,startTime:first/fps,endTime:Math.min(duration,end/fps)});
+ }
+ return windows;
+}
+function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
+ const limit=config.resolution==="720p"?6:12;
+ if(!["360p","720p"].includes(config.resolution)||fps>30||duration>limit)
+  throw Error("Обратный монтаж: 360p до 12 с или 720p до 6 с, 24–30 FPS.");
+ return reverseFrameWindows(output.width,output.height,fps,duration);
+}
 export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:number})[],overlays:readonly SimpleOverlay[],transitions:number,muted:boolean,hidden:boolean,config:EditorExportConfig,mutedAudio:Readonly<Record<string,boolean>>={}){
  const videos=items.filter(i=>i.kind==="video");
  const item=videos[0];
@@ -22,14 +44,13 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  const validated=planSimpleVideoRender([{...item,reverse:false}],overlays,0,false,false);
  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
  const count=Math.ceil(validated.duration*encoding.fps);
- if(!["360p","720p"].includes(config.resolution)||encoding.fps>30||validated.duration>3||count*output.width*output.height*4>REVERSE_FRAME_BUDGET)
-  throw Error("Для обратного видео выберите 360p или 720p, 24–30 FPS и короткий клип (до 3 с, в пределах 48 МиБ кадров).");
+ const windows=validateReverseWorkload(config,output,encoding.fps,validated.duration);
  assertExportColorBudget([hidden?undefined:item.color],output.width,output.height,encoding.fps);
  const muteSource=muted||separate.some(a=>a.mediaId===item.mediaId);
  const part:SequentialPart={segment:{...item},timelineStart:0,timelineEnd:validated.duration,muteSource,hideSource:hidden};
  const audioParts=planSequentialAudio(separate,mutedAudio,validated.duration);
  if(!muteSource)audioParts.unshift({mediaId:item.mediaId,start:0,in:item.in,out:item.out,speed:item.speed,reverse:true});
- return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts};
+ return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts,windows};
 }
 export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
 /** A short contiguous mixed-direction timeline shares the same existing
@@ -40,8 +61,7 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
  const count=Math.ceil(base.duration*encoding.fps);
- if(!["360p","720p"].includes(config.resolution)||encoding.fps>30||base.duration>3||count*output.width*output.height*4>REVERSE_FRAME_BUDGET)
-  throw Error("Обратный монтаж: 360p/720p, 24–30 FPS, до 3 с в пределах 48 МиБ кадров.");
+ const windows=validateReverseWorkload(config,output,encoding.fps,base.duration);
  const restore=(p:SequentialPart):SequentialPart=>{
   const track=(p.segment as SimpleVideoSegment&{track:number}).track;
   const original=ordered.find(o=>o.track===track&&o.mediaId===p.segment.mediaId&&p.timelineStart>=o.start-1e-6&&p.timelineEnd<=o.start+(o.out-o.in)/o.speed+1e-6);
@@ -60,7 +80,7 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
  for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps);
  for(const o of ordered)if(!muted[`v${o.track}`]&&!detached.has(o.mediaId))
   audioParts.push({mediaId:o.mediaId,start:o.start,in:o.in,out:o.out,speed:o.speed,...(o.reverse?{reverse:true}:{})});
- return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts};
+ return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts,windows};
 }
 /** Sample the middle of each output interval, never the exclusive source end. */
 function reverseLayerSample(part:SequentialPart,time:number):number{
@@ -101,20 +121,25 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
  try{
   if(signal.aborted||document.hidden)abort();
   if(controller.signal.aborted)throw Error("Экспорт отменён.");
-  timer=setTimeout(abort,65000);
+  timer=setTimeout(abort,180000);
   video.muted=true;video.playsInline=true;video.preload="auto";
   video.style.cssText="position:fixed;left:-9999px;top:0;width:1px;height:1px;pointer-events:none";
   document.body.appendChild(video);
-  const samples=Array.from({length:plan.count},(_,index)=>({index,...reverseTimelineSample(plan,index)}));
-  let captured=0;
-  const totalLayers=samples.reduce((n,s)=>n+(!s.gap&&s.part.layer?2:1),0);
+  const totalLayers=Array.from({length:plan.count},(_,i)=>reverseTimelineSample(plan,i)).reduce((n,s)=>n+(!s.gap&&s.part.layer?2:1),0);
+  let captured=0,played=0;
+  const publish=()=>progress(45*captured/totalLayers+50*played/plan.duration);
+  const decodeWindow=async(window:ReverseFrameWindow)=>{
+   frames.length=0;
+   const samples=Array.from({length:window.end-window.first},(_,index)=>({index,...reverseTimelineSample(plan,window.first+index)}));
+   const expectedLayers=samples.reduce((n,s)=>n+(!s.gap&&s.part.layer?2:1),0);
+   const before=captured;
   // Empty timeline intervals are intentional black frames, with titles
   // and independently scheduled audio. No decoder is opened for a gap.
   for(const sample of samples.filter(s=>s.gap)){
    if(controller.signal.aborted)throw Error("Экспорт отменён.");
    paintSequentialFrame(ctx,video,{...plan.part,hideSource:true},plan.overlays,output.width,output.height,sample.time,[]);
    frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
-   progress(45*++captured/totalLayers);
+   captured++;publish();
   }
   for(const interval of plan.parts)for(const current of [interval,...(interval.layer?[interval.layer]:[])]){
    const upper=current!==interval;
@@ -151,14 +176,18 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     }
     paintSequentialFrame(ctx,video,current,upper||!interval.layer?plan.overlays:[],output.width,output.height,sample.time,plan.transitions,!upper);
     frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
-    progress(45*++captured/totalLayers);
+    captured++;publish();
    }
    video.onloadedmetadata=null;video.pause();video.removeAttribute("src");video.load();
    URL.revokeObjectURL(url);url=undefined;
   }
-  if(captured!==totalLayers||frames.length!==plan.count)throw Error("Не все кадры монтажного проекта получены.");
-  video.remove();
-  releaseExportColor(ctx);
+   if(captured-before!==expectedLayers||frames.length!==samples.length||samples.some(s=>!frames[s.index]))
+    throw Error("Не все кадры монтажного блока получены.");
+   releaseExportColor(ctx);
+  };
+  const first=plan.windows[0];
+  if(!first)throw Error("Нет кадров для экспорта.");
+  await decodeWindow(first);
   audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
   if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Частота аудиомикшера недоступна.");
   destination=audio.createMediaStreamDestination();
@@ -179,25 +208,57 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   const chunks:Blob[]=[];let bytes=0,completed=false;
   const finished=new Promise<Blob>((resolve,reject)=>{
    recorder!.ondataavailable=e=>{if(controller.signal.aborted||!e.data.size)return;bytes+=e.data.size;if(bytes>32*1024*1024){abort();return;}chunks.push(e.data);};
-   recorder!.onerror=()=>reject(Error("Ошибка кодировщика обратного видео."));
+   recorder!.onerror=()=>{abort();reject(Error("Ошибка кодировщика обратного видео."));};
    recorder!.onstop=()=>completed&&!controller.signal.aborted?resolve(new Blob(chunks,{type:container.type})):reject(Error("Обратный экспорт прерван."));
   });
   void finished.catch(()=>undefined);
-  recorder.start(500);
-  const anchor=audio.currentTime;
-  scheduled=scheduleSequentialAudio(prepared,audio,destination,0,plan.duration);
-  let last=0;
-  const draw=()=>{
-   if(controller.signal.aborted)return;
-   const elapsed=audio!.currentTime-anchor;
-   if(elapsed>=plan.duration){completed=true;try{recorder!.stop();}catch{abort();}return;}
-   const index=Math.min(plan.count-1,Math.max(0,Math.floor(elapsed*encoding.fps)));
-   if(index-last>3){abort();return;}
-   if(index!==last){try{ctx.putImageData(frames[index]!,0,0);last=index;}catch{abort();return;}}
-   progress(45+50*elapsed/plan.duration);raf=requestAnimationFrame(draw);
-  };
-  raf=requestAnimationFrame(draw);
-  const blob=await guard(finished,Math.ceil(plan.duration*1000+10000),"Обратный экспорт не завершён.");
+  const capture=recorder,mixer=audio,outputAudio=destination;
+  // A pause/resume acknowledgement must precede the next operation. No
+  // decoding delay should become part of the output timeline.
+  async function recorderState(event:"start"|"pause"|"resume",action:()=>void){
+   let listener:(()=>void)|undefined;
+   try{
+    await guard(new Promise<void>((resolve,reject)=>{
+     listener=()=>resolve();
+     capture.addEventListener(event,listener,{once:true});
+     try{action();}catch(error){reject(error);}
+    }),3500,"Кодировщик не подтвердил "+event+".");
+   }finally{if(listener)capture.removeEventListener(event,listener);}
+  }
+  for(let block=0;block<plan.windows.length;block++){
+   const window=plan.windows[block]!;
+   if(controller.signal.aborted)throw Error("Экспорт отменён.");
+   if(block>0){
+    if(capture.state!=="paused")throw Error("Кодировщик не приостановлен.");
+    await decodeWindow(window);
+    ctx.putImageData(frames[0]!,0,0);
+    await recorderState("resume",()=>capture.resume());
+   }else await recorderState("start",()=>capture.start(500));
+   if(capture.state!=="recording")throw Error("Кодировщик не запущен.");
+   const anchor=mixer.currentTime,duration=window.endTime-window.startTime;
+   scheduled=scheduleSequentialAudio(prepared,mixer,outputAudio,window.startTime,window.endTime);
+   let last=0;
+   await guard(new Promise<void>((resolve,reject)=>{
+    const draw=()=>{
+     if(controller.signal.aborted)return;
+     const elapsed=mixer.currentTime-anchor;
+     if(elapsed>=duration){
+      if(frames.length-1-last>3){reject(Error("Пропущены кадры монтажного блока."));return;}
+      played=window.endTime;publish();resolve();return;
+     }
+     const index=Math.min(frames.length-1,Math.max(0,Math.floor(elapsed*encoding.fps)));
+     if(index-last>3){reject(Error("Кодировщик не успевает обрабатывать кадры."));return;}
+     if(index!==last){try{ctx.putImageData(frames[index]!,0,0);last=index;}catch(error){reject(error);return;}}
+     played=window.startTime+elapsed;publish();raf=requestAnimationFrame(draw);
+    };
+    raf=requestAnimationFrame(draw);
+   }),Math.ceil(duration*1000+5000),"Монтажный блок не завершён.");
+   stopSequentialAudio(scheduled);scheduled=[];
+   if(block+1<plan.windows.length)await recorderState("pause",()=>capture.pause());
+   frames.length=0;
+  }
+  completed=true;capture.stop();
+  const blob=await guard(finished,10000,"Обратный экспорт не завершён.");
   await verifyEditorOutputContainer(blob,encoding.mime,recorder.mimeType,controller.signal);
   if(controller.signal.aborted)throw Error("Экспорт отменён.");
   progress(100);return {blob,filename:`multicam-reverse-${Date.now()}.${container.extension}`};
