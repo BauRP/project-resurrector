@@ -4,9 +4,9 @@ import { previewSensorObservation, previewFramesConfirmed, previewPhysicalObserv
 import { cameraPassportContext } from "./camera-passport";
 
 const KEY = "multicam-stabilization-evidence-v1";
-export const STABILIZATION_EVIDENCE_LIMIT = 256;
+export const STABILIZATION_EVIDENCE_LIMIT = 512;
 const LIMIT = STABILIZATION_EVIDENCE_LIMIT;
-const MAX_STORAGE_CHARS=512000;
+const MAX_STORAGE_CHARS=768000;
 interface SavedProbe { context: string; checkedAt: number; result: StabilizationProbeResult }
 function valid(value: unknown): value is SavedProbe {
   if (!value || typeof value !== "object") return false;
@@ -64,11 +64,19 @@ export function saveStabilizationEvidence(result:StabilizationProbeResult, check
     };
     // Keep the larger multi-mode journal within a bounded storage budget.
     // Do not write a payload that the next read would reject entirely.
-    const next=[...current.filter(p=>p.context!==row.context||identity(p.result)!==key).slice(-(LIMIT-1)),{...row,result:clean}];
+    const next=[...current.filter(p=>p.context!==row.context||identity(p.result)!==key),{...row,result:clean}];
+    // Evict old device contexts first, then weaker declarations, then
+    // sensor-only evidence. Keep the newest exact measured images longest.
+    const rank=(p:SavedProbe)=>p.context!==row.context?0:(previewImageObservation(p.result)?.matched??0)>0?3:previewFramesConfirmed(p.result)?2:1;
+    const evict=()=>{
+      let index=0;
+      for(let i=1;i<next.length;i++)if(rank(next[i]!)<rank(next[index]!)||(rank(next[i]!)===rank(next[index]!)&&next[i]!.checkedAt<next[index]!.checkedAt))index=i;
+      next.splice(index,1);
+    };
+    while(next.length>LIMIT)evict();
     let encoded=JSON.stringify(next);
-    while(encoded.length>MAX_STORAGE_CHARS&&next.length>1){
-      next.shift();encoded=JSON.stringify(next);
-    }
+    while(encoded.length>MAX_STORAGE_CHARS&&next.length>1){evict();encoded=JSON.stringify(next);}
+    if(!next.some(p=>p.context===row.context&&identity(p.result)===key))return false;
     if(encoded.length>MAX_STORAGE_CHARS)return false;
     localStorage.setItem(KEY,encoded);
     return true;

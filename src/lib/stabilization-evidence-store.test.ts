@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
-import {loadStabilizationEvidence,saveStabilizationEvidence} from "./stabilization-evidence-store";
+import {loadStabilizationEvidence,saveStabilizationEvidence,STABILIZATION_EVIDENCE_LIMIT} from "./stabilization-evidence-store";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const values=new Map<string,string>();
 const proof:StabilizationProbeResult={cameraId:"rear",width:1280,height:720,fpsRequested:30,source:"camera2-capture-result",selected:"eis",state:"capture-result-confirmed",fpsRangeApplied:true,fpsRangeMin:15,fpsRangeMax:30,eisDeclared:true,previewDeclared:false,oisDeclared:false,framesObserved:5,confirmations:4,captureResultEis:1,recordedFileVerified:false,message:"PRIVATE"};
@@ -49,4 +49,13 @@ it("keeps expanded multi-lens evidence beyond the old 64-row limit across reload
  expect(restored).toHaveLength(80);
  expect(restored[0]?.cameraId).toBe("lens-0");
  expect(restored[79]?.cameraId).toBe("lens-79");
+});
+
+it("retains measured image evidence under expanded catalogue pressure before evicting weaker sensor-only rows",()=>{
+ expect(saveStabilizationEvidence({...proof,cameraId:"strong",imageObservation:{received:5,matched:4}},1)).toBe(true);
+ for(let i=0;i<STABILIZATION_EVIDENCE_LIMIT;i++)expect(saveStabilizationEvidence({...proof,cameraId:"lens-"+i},i+2)).toBe(true);
+ const restored=loadStabilizationEvidence();
+ expect(restored).toHaveLength(STABILIZATION_EVIDENCE_LIMIT);
+ expect(restored.some(p=>p.cameraId==="strong"&&p.imageObservation?.matched===4)).toBe(true);
+ expect(restored.some(p=>p.cameraId==="lens-0")).toBe(false);
 });

@@ -3,6 +3,7 @@ import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
 import { ReverseAudioPreview } from "./ReverseAudioPreview";
 import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
+import { planReverseVideo, renderReverseVideo } from "@/lib/editor-reverse-video";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
 import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
@@ -1026,6 +1027,12 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         source?.duration ?? 0,config,{hidden:!!hidden[`v${entry?.track}`],muted:!!muted[`v${entry?.track}`]});
       if(config.outputMode==="original"&&!choice.allowed)throw Error(choice.reason);
       const renderRequested=config.outputMode==="render"||!choice.allowed;
+      if(renderRequested&&items.length===1&&entry?.kind==="video"&&entry.reverse){
+        const plan=planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${entry.track}`],!!hidden[`v${entry.track}`],config);
+        const file=await readPersistedClip(entry.mediaId);
+        if(signal.aborted)throw Error("Экспорт отменён");
+        return renderReverseVideo(plan,file.blob,file.duration,signal,progress);
+      }
       if (renderRequested && (items.length>=2 || (entry?.kind==="video"&&(muted[`v${entry.track}`]||hidden[`v${entry.track}`])))) {
         webmOutputSize(config);
         const plan=planSequentialVideoRender(renderItems,overlays,transitions,muted,hidden);

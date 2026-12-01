@@ -31,7 +31,9 @@ describe("single decoder for original video + original audio in Editor",()=>{
     expect([...sharedEditorVideoAudioIds(layers,sounds,{recording2:"blob:proxy"})]).toEqual(["camera1"]);
     const editor=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
     expect(editor).toContain('src={mediaById.get(i.mediaId)?.url}');
-    expect(editor).toContain("{activeAudible.map((i) => <audio");
+    expect(editor).toContain("{activeAudible.map((i) => i.kind");
+    expect(editor).toContain("<ReverseAudioPreview");
+    expect(editor).toContain(": <audio key={i.id}");
     expect(editor).toContain("for (const i of audible)");
   });
 });
