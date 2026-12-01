@@ -39,7 +39,8 @@ export function saveStabilizationEvidence(result:StabilizationProbeResult, check
     const current = read();
     const key = identity(result);
     if(current.some(p=>p.context===row.context && identity(p.result)===key &&
-      (p.checkedAt>checkedAt || (previewFramesConfirmed(p.result)&&!previewFramesConfirmed(result))))) return false;
+      (p.checkedAt>checkedAt || (previewFramesConfirmed(p.result)&&!previewFramesConfirmed(result)) ||
+       ((previewImageObservation(p.result)?.matched??0)>0&&(previewImageObservation(result)?.matched??0)===0)))) return false;
     // Persist only known fields: no vendor text/path or arbitrary bridge payload.
     const {cameraId,width,height,fpsRequested,source,selected,state,eisDeclared,previewDeclared,oisDeclared,framesObserved,confirmations,captureResultEis,captureResultOis,fpsRangeApplied,fpsRangeMin,fpsRangeMax}=result;
     const sensorObservation=previewSensorObservation(result);

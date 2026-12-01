@@ -2155,3 +2155,9 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 
 /* Keep actual image evidence readable inside the existing fold/tablet cards. */
 .preview-image-evidence {min-width:0;overflow-wrap:anywhere;}
+
+/* Bounded diagnostic continuation controls in tablet and fold panes. */
+:root[data-tablet-layout="portrait"] .preview-diagnostic-actions,
+:root[data-tablet-layout="landscape"] .preview-diagnostic-actions,
+[data-fold-workspace="pane"] .preview-diagnostic-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));min-width:0;}
+.preview-diagnostic-actions > button {max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;}

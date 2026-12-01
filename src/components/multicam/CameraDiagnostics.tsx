@@ -459,15 +459,16 @@ export function CameraDiagnostics() {
   };
   const previewTrialTotal=useMemo(()=>stabilizationTrialPlan(publicProfiles,[]).length,[publicProfiles]);
   const previewTrialRemaining=useMemo(()=>stabilizationTrialPlan(publicProfiles,stabilizationResults).length,[publicProfiles,stabilizationResults]);
-  const runStabilizationPlan = async () => {
+  const previewImageRemaining=useMemo(()=>stabilizationTrialPlan(publicProfiles,stabilizationResults,true).length,[publicProfiles,stabilizationResults]);
+  const runStabilizationPlan = async (requireImage=false) => {
     if(stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle")return;
-    const planned=stabilizationTrialPlan(publicProfiles,loadStabilizationEvidence());
+    const planned=stabilizationTrialPlan(publicProfiles,loadStabilizationEvidence(),requireImage);
     if(!planned.length){setStabilizationMessage("Нет новых заявленных режимов для этой проверки.");return;}
-    if(!window.confirm("Продолжить проверку стабилизации доступных режимов Camera2? До четырёх коротких YUV-сессий за запуск, без записи файлов. Готовые результаты пропускаются."))return;
+    if(!window.confirm(requireImage?"Продолжить проверку получения изображения в режимах без совпавших YUV-кадров? До четырёх коротких сессий, без записи файлов.":"Продолжить проверку стабилизации доступных режимов Camera2? До четырёх коротких YUV-сессий за запуск, без записи файлов. Готовые результаты пропускаются."))return;
     const lease=gate.current.acquire("stabilization");
     if(!lease)return;
     stabilizationStop.current=false;setStabilizationBusy(true);
-    let attempted=0,savedCount=0;
+    let attempted=0,savedCount=0,imageCount=0;
     try {
       for(const trial of planned.slice(0,4)){
         if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent())break;
@@ -480,7 +481,7 @@ export function CameraDiagnostics() {
         try{
           const r=await probeStabilization(trial.cameraId,trial.width,trial.height,trial.fps);
           if(r.cameraId===trial.cameraId&&r.width===trial.width&&r.height===trial.height&&r.fpsRequested===trial.fps&&saveStabilizationEvidence(r)){
-            savedCount++;if(mounted.current)setStabilizationResults(loadStabilizationEvidence());
+            savedCount++;if((previewImageObservation(r)?.matched??0)>0)imageCount++;if(mounted.current)setStabilizationResults(loadStabilizationEvidence());
           }
           // An unknown timeout may still own native resources: never open
           // the next camera merely because the JS callback returned.
@@ -488,7 +489,7 @@ export function CameraDiagnostics() {
         }catch{break;}
         await new Promise<void>(resolve=>window.setTimeout(resolve,150));
       }
-      if(mounted.current)setStabilizationMessage("Испытано "+attempted+" режимов, сохранено "+savedCount+". Остальные можно продолжить позднее. Видео не записывалось.");
+      if(mounted.current)setStabilizationMessage("Испытано "+attempted+" режимов, сохранено "+savedCount+", подтверждено изображение "+imageCount+". Остальные можно продолжить позднее. Видео не записывалось.");
     }finally{lease.release();if(mounted.current)setStabilizationBusy(false);}
   };
   const testDual = async () => {
@@ -628,8 +629,8 @@ export function CameraDiagnostics() {
       <p className="pt-2 text-xs font-semibold break-words">Camera2: {catalogSummary.publicIdCount} отдельных системных ID; логических групп с раскрытыми физическими участниками: {catalogSummary.logicalGroupsWithMembers}.</p>
       <p className="text-xs break-words text-muted-foreground">Раскрыто уникальных физических ID: {catalogSummary.declaredPhysicalIdCount}; из них отдельно перечислены: {catalogSummary.separatelyListedPhysicalIdCount}, только внутри групп: {catalogSummary.physicalOnlyIdCount}. Эти числа не являются количеством объективов телефона.</p>
       {catalogSummary.ambiguousPublicIdCount>0&&<p role="status" className="text-xs break-words text-muted-foreground">Повторяющиеся системные ID: {catalogSummary.ambiguousPublicIdCount}. Их отдельные пробы недоступны до обновления списка.</p>}
-      {isNative()&&<div className="flex flex-wrap gap-2"><Button size="sm" disabled={!publicProfiles.length||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации режимов</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
-      {previewTrialTotal>0&&<p role="status" className="text-xs break-words">Практический предпросмотр: {previewTrialTotal-previewTrialRemaining}/{previewTrialTotal} режимов с полученными кадрами. Это не проверка готовых видеофайлов.</p>}
+      {isNative()&&<div className="preview-diagnostic-actions flex flex-wrap gap-2"><Button size="sm" disabled={!previewTrialRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации режимов</Button><Button size="sm" variant="outline" disabled={!previewImageRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan(true)}>Продолжить проверку получения изображения</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
+      {previewTrialTotal>0&&<p role="status" className="text-xs break-words">Практический предпросмотр: ответы сенсора {previewTrialTotal-previewTrialRemaining}/{previewTrialTotal}; реальные совпавшие YUV-изображения {previewTrialTotal-previewImageRemaining}/{previewTrialTotal}. Это не проверка готовых видеофайлов.</p>}
       <div className="camera-diagnostic-catalog-grid">{publicProfiles.map(c => <div key={c.cameraId} className="min-w-0 break-words rounded-md border border-border p-2 text-xs">
         <p className="font-medium">ID {c.cameraId} · {c.facing} · {availability[c.cameraId] === true ? "сейчас доступна" : availability[c.cameraId] === false ? "сейчас занята или недоступна" : "текущая доступность неизвестна"}</p>
         <p className="text-muted-foreground">Физические участники: {declaredPhysicalCameraMembers(c,nativeCameras).length===0?"не раскрыты":declaredPhysicalCameraMembers(c,nativeCameras).map(m=>`${m.id} (${m.publicId?"есть отдельный системный ID":"только участник группы"})`).join("; ")}</p>

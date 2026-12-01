@@ -1,5 +1,5 @@
 /** A deliberately limited but REAL multi-clip exporter: contiguous clips,
- * optional coextensive second video layer, per-clip edits and original audio.
+ * optional partially overlapping second video layer, per-clip edits and original audio.
  * At most two HTMLVideoElements feed one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
@@ -71,6 +71,7 @@ export function planSequentialVideoRender(
   const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
   let expected=0;
   const parts:SequentialPart[]=[];
+  const originalParts:SequentialPart[]=[];
   for(const item of ordered) {
     if(!item.mediaId || !Number.isFinite(item.start)||item.start<0)
       throw Error("Неверная позиция или источник клипа.");
@@ -82,18 +83,38 @@ export function planSequentialVideoRender(
       throw Error("Недопустимая длина одного клипа.");
     const segment={...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})};
     const muteSource=!!muted[`v${item.track}`]||detached.has(item.mediaId);
-    const prior=parts[parts.length-1];
-    if(prior&&Math.abs(item.start-prior.segment.start)<1e-6){
-      const priorTrack=(prior.segment as SimpleVideoSegment&{track:number}).track;
-      if(prior.layer||item.track===priorTrack||Math.abs(duration-(prior.timelineEnd-prior.timelineStart))>1e-6)
-        throw Error("Две видеодорожки должны точно совпадать по времени; частичное наложение пока недоступно.");
-      prior.layer={segment,timelineStart:prior.timelineStart,timelineEnd:prior.timelineEnd,muteSource};
-      continue;
+    originalParts.push({segment,timelineStart:item.start,timelineEnd:item.start+duration,muteSource});
+  }
+  const hasOverlap=originalParts.some((p,i)=>i>0&&originalParts.slice(0,i).some(q=>q.timelineEnd>p.timelineStart+1e-6));
+  if(hasOverlap){
+    // Only exact interval boundaries; never stretch or duplicate a source.
+    // Each interval can use the existing bounded two-decoder renderer.
+    const times=originalParts.flatMap(p=>[p.timelineStart,p.timelineEnd]).sort((a,b)=>a-b);
+    const boundaries=times.filter((t,i)=>i===0||t-times[i-1]!>1e-6);
+    if(boundaries[0]!==0)throw Error("Монтаж с наложением должен начинаться с нуля.");
+    const track=(p:SequentialPart)=>(p.segment as SimpleVideoSegment&{track:number}).track;
+    for(let i=0;i<boundaries.length-1;i++){
+      const start=boundaries[i]!,end=boundaries[i+1]!;
+      const active=originalParts.filter(p=>p.timelineStart<=start+1e-6&&p.timelineEnd>=end-1e-6).sort((a,b)=>track(a)-track(b));
+      if(end-start<.25||!active.length||active.length>2||(active.length===2&&track(active[0]!)===track(active[1]!)))
+        throw Error("Наложение поддерживает две разные дорожки, без пропусков и участков короче 0,25 секунды.");
+      const slice=(p:SequentialPart):SequentialPart=>({
+        ...p,segment:{...p.segment,start,in:p.segment.in+(start-p.timelineStart)*p.segment.speed,
+          out:p.segment.in+(end-p.timelineStart)*p.segment.speed},
+        timelineStart:start,timelineEnd:end,
+      });
+      const base=slice(active[0]!);
+      if(active[1])base.layer=slice(active[1]);
+      parts.push(base);
     }
-    if(Math.abs(item.start-expected)>.08)
-      throw Error("На таймлайне есть пропуск или частичное наложение.");
-    parts.push({segment,timelineStart:expected,timelineEnd:expected+duration,muteSource});
-    expected+=duration;
+    expected=boundaries[boundaries.length-1]!;
+  }else{
+    for(const p of originalParts){
+      if(Math.abs(p.timelineStart-expected)>.08)throw Error("На таймлайне есть пропуск.");
+      const duration=p.timelineEnd-p.timelineStart;
+      parts.push({...p,timelineStart:expected,timelineEnd:expected+duration});
+      expected+=duration;
+    }
   }
   if(expected>120)
     throw Error("Для этой локальной склейки максимум 120 секунд видео.");
@@ -103,7 +124,7 @@ export function planSequentialVideoRender(
     throw Error("Некорректные титры монтажного проекта.");
   const windows:SequentialTransitionWindow[]=[];
   if(typeof transitions!=="number"){
-    if(transitions.length&&parts.some(p=>p.layer))throw Error("Переходы в проекте с наложением пока не поддерживаются.");
+    if(transitions.length&&hasOverlap)throw Error("Переходы в проекте с наложением пока не поддерживаются.");
     if(transitions.length>ordered.length-1)throw Error("Слишком много переходов для склейки.");
     const ids=new Set<string>(),boundaries=new Set<number>();
     for(const tr of transitions){
@@ -372,8 +393,8 @@ export async function renderSequentialVideoWebm(
         lastPaintMs=Number.NEGATIVE_INFINITY;
         await loadPart(partIndex);
         if(stopped)return;
-        if(recorder?.state==="paused")recorder.resume();
         await playCurrent("Следующий клип не запускается");
+        if(recorder?.state==="paused")recorder.resume();
         scheduleCurrentAudio();
         switching=false;
         frame=requestAnimationFrame(draw);
@@ -392,7 +413,7 @@ export async function renderSequentialVideoWebm(
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
     }
     // Switching and finalization are checked before render throttling.
-    if(position>=part.timelineEnd-part.timelineStart-.025){
+    if(position>=part.timelineEnd-part.timelineStart){
       finishCurrentPart();
       return;
     }
@@ -461,8 +482,8 @@ export async function renderSequentialVideoWebm(
         finishCurrentPart();
       }else stop("Клип завершился раньше выбранной точки склейки");
     };
-    recorder.start(1000);
     await playCurrent("Не удалось начать первый клип");
+    recorder.start(1000);
     scheduleCurrentAudio();
     frame=requestAnimationFrame(draw);
     watchdog=setTimeout(()=>stop("Локальная склейка превысила ограничение времени"),

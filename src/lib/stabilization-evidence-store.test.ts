@@ -36,3 +36,9 @@ it("saves bounded actual image evidence separately from sensor metadata",()=>{
  expect(saveStabilizationEvidence({...proof,cameraId:"front",imageObservation:{received:2,matched:4}},200)).toBe(true);
  expect(loadStabilizationEvidence().find(x=>x.cameraId==="front")?.imageObservation).toBeUndefined();
 });
+
+it("does not erase earlier matched image evidence after a weaker repeat probe",()=>{
+ expect(saveStabilizationEvidence({...proof,imageObservation:{received:4,matched:3}},100)).toBe(true);
+ expect(saveStabilizationEvidence({...proof,imageObservation:{received:4,matched:0}},200)).toBe(false);
+ expect(loadStabilizationEvidence()[0]?.imageObservation).toEqual({received:4,matched:3});
+});

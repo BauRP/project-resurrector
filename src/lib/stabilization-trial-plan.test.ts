@@ -25,3 +25,12 @@ it("retries a legacy declaration-only result but skips a measured baseline sessi
  expect(stabilizationTrialPlan([small],[declaration])).toHaveLength(1);
  expect(stabilizationTrialPlan([small],[{...declaration,fpsRangeApplied:true}])).toEqual([]);
 });
+
+it("continues only modes without a matched actual YUV image when explicitly requested",()=>{
+ const image={...saved,imageObservation:{received:3,matched:2}};
+ expect(stabilizationTrialPlan([c],[saved],true)).toHaveLength(3);
+ expect(stabilizationTrialPlan([c],[image],true)).toHaveLength(2);
+ expect(stabilizationTrialPlan([c],[{...image,imageObservation:{received:3,matched:0}}],true)).toHaveLength(3);
+ expect(stabilizationTrialPlan([c],[{...image,imageObservation:{received:1,matched:2}}],true)).toHaveLength(3);
+ expect(stabilizationTrialPlan([c],[saved])).toHaveLength(2);
+});

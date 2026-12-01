@@ -183,13 +183,13 @@ it("renders consecutive cuts on different visible lanes without changing source 
  const a={...one,id:"a",track:2},b={...two,id:"b",track:1};
  const plan=planSequentialVideoRender([b,a],[],0,{v2:true},{});
  expect(plan.parts.map(p=>[p.segment.mediaId,p.timelineStart,p.timelineEnd,p.muteSource])).toEqual([["a",0,3,true],["b",3,7,false]]);
- expect(()=>planSequentialVideoRender([a,{...b,start:2}],[],0,{},{})).toThrow();
+ expect(planSequentialVideoRender([a,{...b,start:2}],[],0,{},{}).parts.map(p=>[p.timelineStart,p.timelineEnd,!!p.layer])).toEqual([[0,2,false],[2,3,true],[3,6,false]]);
  expect(()=>planSequentialVideoRender([a,{...b,start:4}],[],0,{},{})).toThrow();
  expect(()=>planSequentialVideoRender([a,b],[],[{id:"t",track:2,aId:"a",bId:"b",type:"fade",dur:1}],{},{})).toThrow();
  expect(()=>planSequentialVideoRender([a,{...b,track:0}],[],0,{},{})).toThrow();
 });
 
-it("groups two coextensive layers in preview lane order, preserves each edit and rejects partial or triple overlap",()=>{
+it("groups two coextensive layers in preview lane order, preserves each edit and rejects very short or triple overlap",()=>{
  const upper={...one,id:"upper",mediaId:"upper",track:2,in:4,out:10,speed:2,opacity:40,scale:80};
  const plan=planSequentialVideoRender([upper,one,two],[],0,{v2:true},{});
  expect(plan.duration).toBe(7);expect(plan.parts).toHaveLength(2);
@@ -197,7 +197,7 @@ it("groups two coextensive layers in preview lane order, preserves each edit and
  expect(plan.parts[0]?.layer).toMatchObject({segment:upper,timelineStart:0,timelineEnd:3,muteSource:true});
  expect(plan.parts[1]?.layer).toBeUndefined();
  expect(()=>planSequentialVideoRender([one,{...upper,start:.1}],[],0,{},{})).toThrow();
- expect(()=>planSequentialVideoRender([one,{...upper,out:9}],[],0,{},{})).toThrow();
+ expect(planSequentialVideoRender([one,{...upper,out:9}],[],0,{},{}).parts.map(p=>[p.timelineStart,p.timelineEnd,!!p.layer])).toEqual([[0,2.5,true],[2.5,3,false]]);
  expect(()=>planSequentialVideoRender([one,upper,{...upper,track:3}],[],0,{},{})).toThrow();
  expect(()=>planSequentialVideoRender([one,upper,two],[],[{id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:1}],{},{})).toThrow();
 });
@@ -211,4 +211,19 @@ it("paints both real layers in order, clears once and renders titles above them"
  expect(ctx.drawImage.mock.calls.map(c=>c[0])).toEqual([first,second]);
  expect(ctx.globalAlpha).toBe(.5);expect(ctx.fillText).toHaveBeenCalledTimes(1);
  expect(()=>paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,first,null,plan.parts[0]!,[],1280,720,1)).toThrow();
+});
+
+it("splits partially overlapping clips at exact timeline boundaries and maps speed-adjusted source trim",()=>{
+ const lower={...one,track:1,in:2,out:8,speed:2};
+ const upper={...two,track:2,start:1,in:5,out:7,speed:.5,opacity:60};
+ const plan=planSequentialVideoRender([upper,lower],[],0,{v2:true},{});
+ expect(plan.duration).toBe(5);
+ expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd,p.segment.mediaId,p.segment.in,p.segment.out,p.muteSource])).toEqual([
+  [0,1,"a",2,4,false],[1,3,"a",4,8,false],[3,5,"b",6,7,true]]);
+ expect(plan.parts[1]?.layer).toMatchObject({segment:{mediaId:"b",start:1,in:5,out:6,opacity:60},muteSource:true});
+ expect(plan.parts[0]?.layer).toBeUndefined();
+ expect(plan.parts[2]?.layer).toBeUndefined();
+ expect(()=>planSequentialVideoRender([lower,{...upper,track:1}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([lower,{...upper,start:2.9}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([lower,upper,{...upper,track:3}],[],0,{},{})).toThrow();
 });

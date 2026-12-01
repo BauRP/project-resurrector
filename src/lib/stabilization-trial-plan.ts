@@ -1,10 +1,10 @@
 import type { NativeCameraProfile } from "./native";
 import type { StabilizationProbeResult } from "./stabilization-probe";
-import { previewFramesConfirmed } from "./preview-sensor-observation";
+import { previewFramesConfirmed,previewImageObservation } from "./preview-sensor-observation";
 export interface StabilizationTrial {cameraId:string;width:number;height:number;fps:number}
 /** Small, per-lens preview trials only. The native YUV and AE declarations
  * must still be checked before opening a session. No capture files. */
-export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], saved:readonly StabilizationProbeResult[]):StabilizationTrial[]{
+export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], saved:readonly StabilizationProbeResult[],requireImage=false):StabilizationTrial[]{
  const trials:StabilizationTrial[]=[];
  const keys=new Set<string>();
  for(const c of profiles.slice(0,64)){
@@ -29,7 +29,7 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
    const output=c.videoOutputSizes?.find(m=>m.width===width&&m.height===height);
    if(!yuv&&output&&typeof output.theoreticalMaxFps==="number"&&Number.isFinite(output.theoreticalMaxFps)&&output.theoreticalMaxFps+.5<fps)continue;
    const trial={cameraId:c.cameraId,width,height,fps},key=JSON.stringify(trial);
-   if(keys.has(key)||saved.some(p=>p.cameraId===trial.cameraId&&p.width===width&&p.height===height&&p.fpsRequested===fps&&previewFramesConfirmed(p)))continue;
+   if(keys.has(key)||saved.some(p=>p.cameraId===trial.cameraId&&p.width===width&&p.height===height&&p.fpsRequested===fps&&previewFramesConfirmed(p)&&(!requireImage||(previewImageObservation(p)?.matched??0)>0)))continue;
    keys.add(key);trials.push(trial);
   }
  }
