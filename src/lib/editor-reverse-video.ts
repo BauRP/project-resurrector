@@ -10,11 +10,12 @@ import {releaseExportColor,assertExportColorBudget} from "./editor-render-color"
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
 export const REVERSE_FRAME_BUDGET=48*1024*1024;
+export const REVERSE_FILE_BUDGET=32*1024*1024;
 export interface ReverseFrameWindow {first:number;end:number;startTime:number;endTime:number}
 /** One bounded frame cache plus one replacement frame during two-layer
  * compositing. A window never exceeds three seconds; the project may. */
 export function reverseFrameWindows(width:number,height:number,fps:number,duration:number):ReverseFrameWindow[]{
- if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||fps<=0||fps>30||duration<=0||duration>12)
+ if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30].includes(fps)||duration<=0||duration>24)
   throw Error("Некорректный объём обратного монтажа.");
  const count=Math.ceil(duration*fps);
  const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-1,Math.floor(3*fps));
@@ -27,9 +28,12 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="1080p"?3:config.resolution==="720p"?6:12;
+ const limit=config.resolution==="1080p"?6:config.resolution==="720p"?12:24;
  if(!["360p","720p","1080p"].includes(config.resolution)||![24,25,30].includes(fps)||duration>limit)
-  throw Error("Обратный монтаж: 360p до 12 с, 720p до 6 с или 1080p до 3 с, 24–30 FPS.");
+  throw Error("Обратный монтаж: 360p до 24 с, 720p до 12 с или 1080p до 6 с, 24–30 FPS.");
+ // Reserve headroom for container overhead and variable-rate output before decoding.
+ if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
+  throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
  return reverseFrameWindows(output.width,output.height,fps,duration);
 }
 export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:number})[],overlays:readonly SimpleOverlay[],transitions:number,muted:boolean,hidden:boolean,config:EditorExportConfig,mutedAudio:Readonly<Record<string,boolean>>={}){
@@ -207,7 +211,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   recorder=new MediaRecorder(stream,{mimeType:encoding.mime,videoBitsPerSecond:output.bitrate,...(encoding.audioBitrate!==undefined?{audioBitsPerSecond:encoding.audioBitrate}:{})});
   const chunks:Blob[]=[];let bytes=0,completed=false;
   const finished=new Promise<Blob>((resolve,reject)=>{
-   recorder!.ondataavailable=e=>{if(controller.signal.aborted||!e.data.size)return;bytes+=e.data.size;if(bytes>32*1024*1024){abort();return;}chunks.push(e.data);};
+   recorder!.ondataavailable=e=>{if(controller.signal.aborted||!e.data.size)return;bytes+=e.data.size;if(bytes>REVERSE_FILE_BUDGET){abort();return;}chunks.push(e.data);};
    recorder!.onerror=()=>{abort();reject(Error("Ошибка кодировщика обратного видео."));};
    recorder!.onstop=()=>completed&&!controller.signal.aborted?resolve(new Blob(chunks,{type:container.type})):reject(Error("Обратный экспорт прерван."));
   });

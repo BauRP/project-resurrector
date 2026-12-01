@@ -427,6 +427,12 @@ export function startDisplayAdaptation(): () => void {
     const usableWidth=typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0?Math.min(currentWidth,visibleWidth):currentWidth;
     writeCss("--app-visible-height",usableHeight+"px");
     writeCss("--app-visible-width",usableWidth+"px");
+    // VisualViewport pans while pinch-zoomed even if the layout viewport is unchanged.
+    // Clamp offsets to actual remaining layout space; never move camera geometry.
+    const visibleLeft=usableWidth<currentWidth&&Number.isFinite(viewport?.offsetLeft)?Math.max(0,Math.min(currentWidth-usableWidth,viewport!.offsetLeft)):0;
+    const visibleTop=usableHeight<currentHeight&&Number.isFinite(viewport?.offsetTop)?Math.max(0,Math.min(currentHeight-usableHeight,viewport!.offsetTop)):0;
+    writeCss("--app-visible-left",visibleLeft+"px");
+    writeCss("--app-visible-top",visibleTop+"px");
     // Native folding bounds are stable in their own coordinate system, but
     // the CSS viewport and camera region can change independently.
     // Avoid repeatedly publishing identical pane geometry on mutation storms.
@@ -793,7 +799,7 @@ export function startDisplayAdaptation(): () => void {
     if (activeAdaptation === token) {
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
-      ["--app-viewport-height","--app-visible-height","--app-visible-width","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
+      ["--app-viewport-height","--app-visible-height","--app-visible-width","--app-visible-left","--app-visible-top","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
     }
   };
 }

@@ -60,7 +60,7 @@ export async function runEncoderProbe(mode:EncoderProbeMode,signal:AbortSignal,
 
 /** Select at most three distinct unfinished exact modes. A fresh safety
  * check happens before each native trial, and failure stops the batch. */
-export function pendingEncoderProbeModes(modes:readonly EncoderProbeMode[],proofs:readonly EncoderProbeProof[],limit:number):EncoderProbeMode[]{
+export function pendingEncoderProbeModes(modes:readonly EncoderProbeMode[],proofs:readonly EncoderProbeProof[],limit:number,attempts:ReadonlyMap<string,number>=new Map()):EncoderProbeMode[]{
  if(!Number.isSafeInteger(limit)||limit<=0)return [];
  const seen=new Set<string>();
  return modes.filter(m=>{
@@ -68,7 +68,7 @@ export function pendingEncoderProbeModes(modes:readonly EncoderProbeMode[],proof
   const key=encoderProbeKey(m);
   if(seen.has(key)||encoderProbeConfirmed(m,proofs))return false;
   seen.add(key);return true;
- }).slice(0,Math.min(3,limit));
+ }).sort((a,b)=>(attempts.get(encoderProbeKey(a))??0)-(attempts.get(encoderProbeKey(b))??0)).slice(0,Math.min(3,limit));
 }
 export async function runEncoderProbeBatch(modes:readonly EncoderProbeMode[],signal:AbortSignal,deps:{
  before:(mode:EncoderProbeMode)=>Promise<boolean>;
@@ -132,4 +132,33 @@ export function replaceEncoderQueryCandidates(previous:readonly EncoderProbeMode
  if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return mergeEncoderProbeModes(previous);
  const key=encoderQueryKey(request);
  return mergeEncoderProbeModes(encoderModesFromQuery(request,response),previous.filter(m=>encoderQueryKey(m)!==key));
+}
+
+
+const ENCODER_ATTEMPTS_KEY="multicam-encoder-attempts-v1";
+const ENCODER_ATTEMPTS_LIMIT=256;
+/** Scheduling history only. Failed/cancelled attempts never become proof. */
+export function readEncoderAttempts():Map<string,number>{
+ try{
+  const raw=localStorage.getItem(ENCODER_ATTEMPTS_KEY);if(!raw||raw.length>262144)return new Map();
+  const parsed=JSON.parse(raw);
+  if(parsed?.context!==cameraPassportContext()||!Array.isArray(parsed.rows))return new Map();
+  const rows=new Map<string,number>();
+  for(const row of parsed.rows.slice(-ENCODER_ATTEMPTS_LIMIT)){
+   if(!Array.isArray(row)||row.length!==2||typeof row[0]!=="string"||row[0].length>1024||!Number.isSafeInteger(row[1])||row[1]<1||row[1]>10000)continue;
+   rows.set(row[0],row[1]);
+  }
+  return rows;
+ }catch{return new Map();}
+}
+export function recordEncoderAttempt(mode:EncoderProbeMode):void{
+ if(!validMode(mode))return;
+ try{
+  const rows=readEncoderAttempts(),key=encoderProbeKey(mode),count=Math.min(10000,(rows.get(key)??0)+1);
+  rows.delete(key);rows.set(key,count);
+  localStorage.setItem(ENCODER_ATTEMPTS_KEY,JSON.stringify({context:cameraPassportContext(),rows:[...rows].slice(-ENCODER_ATTEMPTS_LIMIT)}));
+ }catch{/* History is not evidence and must not block an actual probe. */}
+}
+export function clearEncoderAttempts():void{
+ try{localStorage.removeItem(ENCODER_ATTEMPTS_KEY);}catch{/* no stored history */}
 }

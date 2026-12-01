@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -101,4 +101,18 @@ it("offers exact cinematic, SD and portrait queries without turning requests int
  expect(new Set(queries.map(encoderQueryKey)).size).toBe(queries.length);
  expect(encoderProbePlan(null)).toEqual([]);
  expect(pendingEncoderProbeModes([],[],3)).toEqual([]);
+});
+
+
+it("resumes different pending encoders fairly after failed attempts without changing evidence",()=>{
+ const store=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)});
+ const a={...mode,fps:24},b={...mode,fps:25},c={...mode,fps:60};
+ recordEncoderAttempt(a);recordEncoderAttempt(a);recordEncoderAttempt(b);
+ expect(pendingEncoderProbeModes([a,b,c],[],3,readEncoderAttempts())).toEqual([c,b,a]);
+ expect(readEncoderProbeProofs()).toEqual([]);
+ const key=[...store.keys()][0]!;
+ store.set(key,JSON.stringify({...JSON.parse(store.get(key)!),context:"obsolete"}));
+ expect(readEncoderAttempts().size).toBe(0);
+ recordEncoderAttempt(c);clearEncoderAttempts();expect(readEncoderAttempts().size).toBe(0);
 });

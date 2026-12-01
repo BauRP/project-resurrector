@@ -13,8 +13,8 @@ it("plans actual descending source samples at the selected speed and preserves t
 });
 it("refuses unsupported workload before decoding instead of silently downgrading or dropping sound",()=>{
  expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"2K"})).toThrow();
- expect(()=>planReverseVideo([{...item,out:10,speed:.5}],[],0,false,false,cfg)).toThrow();
- expect(()=>planReverseVideo([{...item,out:10,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
+ expect(()=>planReverseVideo([{...item,out:15,speed:.5}],[],0,false,false,cfg)).toThrow();
+ expect(()=>planReverseVideo([{...item,out:15,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
  expect(()=>planReverseVideo([item,item],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([item],[],1,false,false,cfg)).toThrow();
  expect(planReverseVideo([item],[],0,false,false,cfg).part.muteSource).toBe(false);
@@ -113,8 +113,20 @@ it("renders a bounded Full HD reverse plan without silently lowering resolution 
  expect(full.windows[0]?.first).toBe(0);
  expect(full.windows[full.windows.length-1]?.end).toBe(90);
  for(const w of full.windows)expect((w.end-w.first+1)*full.output.width*full.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
- expect(()=>planReverseVideo([{...item,in:0,out:3.01,speed:1}],[],0,true,false,{...cfg,resolution:"1080p"})).toThrow();
+ expect(()=>planReverseVideo([{...item,in:0,out:6.01,speed:1}],[],0,true,false,{...cfg,resolution:"1080p"})).toThrow();
  const portrait=planReverseTimeline([{...item,in:0,out:2,speed:1,track:1}],[],[],{}, {},{...cfg,resolution:"1080p",aspect:"9:16"});
  expect(portrait.output).toMatchObject({width:1080,height:1920});
  expect(portrait.windows[portrait.windows.length-1]?.end).toBe(portrait.count);
+});
+
+
+it("extends reverse timelines using bounded windows while rejecting excess predicted output bytes",()=>{
+ for(const [resolution,duration] of [["360p",24],["720p",12],["1080p",6]] as const){
+  const plan=planReverseVideo([{...item,in:0,out:duration,speed:1}],[],0,true,false,{...cfg,resolution,fps:"30"});
+  expect(plan.count).toBe(duration*30);
+  expect(plan.windows[plan.windows.length-1]?.end).toBe(plan.count);
+  for(const w of plan.windows)expect((w.end-w.first+1)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+ }
+ expect(()=>planReverseVideo([{...item,in:0,out:24,speed:1}],[],0,true,false,{...cfg,bitrate:12})).toThrow("объём файла");
+ expect(()=>reverseFrameWindows(640,360,24,24.01)).toThrow();
 });

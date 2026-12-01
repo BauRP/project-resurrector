@@ -42,7 +42,15 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     handlers.get("resize")!(new Event("resize"));flush();
     expect(document.documentElement.dataset["windowHeight"]).toBe("short");
     expect(document.documentElement.style.getPropertyValue("--app-visible-height")).toBe("360px");
-    viewport.height=1200;
+    viewport.width=500;viewport.offsetLeft=200;viewport.offsetTop=300;
+    handlers.get("scroll")!(new Event("scroll"));flush();
+    expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("200px");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("300px");
+    viewport.offsetLeft=999;viewport.offsetTop=-50;
+    handlers.get("scroll")!(new Event("scroll"));flush();
+    expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("300px");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("0px");
+    viewport.height=1200;viewport.width=800;viewport.offsetLeft=0;viewport.offsetTop=0;
     handlers.get("resize")!(new Event("resize"));
     flush();
     expect(document.documentElement.dataset["windowHeight"]).toBe("regular");
@@ -50,6 +58,8 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
     dispose();dispose=undefined;
     expect(handlers.size).toBe(0);
+    expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("");
   }finally{
     dispose?.();
     if(originalW)Object.defineProperty(window,"innerWidth",originalW);

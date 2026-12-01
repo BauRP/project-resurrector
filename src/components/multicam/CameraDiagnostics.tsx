@@ -24,7 +24,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { CameraDiscoveryEpoch } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -133,7 +133,7 @@ export function CameraDiagnostics() {
         previewAttempts.sensor.clear();previewAttempts.image.clear();savePreviewAttempts(previewAttempts);
         setEvidencePages({});
         setCameraModePlans({});
-        setEncoder(null);setEncoderModes([]);setEncoderChoice("");saveEncoderCandidates([]);
+        setEncoder(null);setEncoderModes([]);setEncoderChoice("");saveEncoderCandidates([]);clearEncoderAttempts();
       }
       refresh();
     };
@@ -405,7 +405,7 @@ export function CameraDiagnostics() {
   const testEncoderMode=async(batch=false)=>{
     const selected=encoderModes.find(m=>encoderProbeKey(m)===encoderChoice);
     if((!batch&&!selected)||encoderBusy||encoderJob.current||recording||running||document.hidden)return;
-    const requested=batch?pendingEncoderProbeModes(encoderModes,readEncoderProbeProofs(),3):selected?[selected]:[];
+    const requested=batch?pendingEncoderProbeModes(encoderModes,readEncoderProbeProofs(),3,readEncoderAttempts()):selected?[selected]:[];
     if(!requested.length)return;
     if(!window.confirm(batch?"Последовательно проверить до трёх ещё не подтверждённых кодировщиков? Камера и микрофон не открываются.":"Проверить выбранный кодировщик на четырёх искусственных YUV-кадрах? Камера и микрофон не открываются."))return;
     const lease=gate.current.acquire("mode-scan");if(!lease)return;
@@ -434,7 +434,7 @@ export function CameraDiagnostics() {
           setEncoderNotice("Кодировщик обрабатывает четыре кадра: "+mode.width+"×"+mode.height+" / "+mode.fps+" FPS…");
           return true;
         },
-        run:runEncoderProbe,
+        run:(mode,signal)=>{recordEncoderAttempt(mode);return runEncoderProbe(mode,signal);},
         completed:()=>{count++;if(mounted.current)setEncoderProofs(readEncoderProbeProofs());},
       });
       if(mounted.current)setEncoderNotice("Подтверждено проб: "+done+"/"+requested.length+". Это не проверка реальной записи камеры или HDR. "+(done<requested.length?"Остальные отложены.":""));
@@ -635,13 +635,13 @@ export function CameraDiagnostics() {
     </div>
     {isNative()&&<details className="mt-3 min-w-0 rounded-md border border-border p-2 text-xs">
       <summary className="min-h-11 cursor-pointer break-words">Практическая диагностика кодировщиков</summary>
-      <p className="break-words text-muted-foreground">Четыре искусственных кадра, прямой YUV-вход, до 4K/60 FPS при подтверждённых безопасных ресурсах. Проверка не доказывает запись с камеры, реальный FPS или HDR. Прежние результаты сохраняются.</p>
+      <p className="break-words text-muted-foreground">Четыре искусственных кадра, прямой YUV-вход, до 4K/60 FPS при подтверждённых безопасных ресурсах. Проверка не доказывает запись с камеры, реальный FPS или HDR. Прежние результаты сохраняются. При продолжении сначала выбираются режимы с меньшим числом попыток.</p>
       <label className="encoder-query-choice">Разрешение и FPS для запроса MediaCodec<select aria-label="Режим запроса MediaCodec" disabled={encoderBusy||running||recording} value={encoderQuery} onChange={e=>{setEncoderQuery(e.target.value);setEncoder(null);}} className="w-full min-w-0 rounded-md border border-border bg-secondary p-2">{encoderQueries.map(m=><option key={encoderQueryKey(m)} value={encoderQueryKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</select></label><Button type="button" variant="outline" disabled={encoderBusy||running||recording} onClick={()=>void checkEncoder()}>Запросить заявленные возможности</Button>
       <p role="status">Подтверждено: {encoderModes.filter(m=>encoderProbeConfirmed(m,encoderProofs)).length}/{encoderModes.length}</p>
       <div className="mt-2 flex flex-wrap gap-2 high-speed-diagnostic-actions">
         <Button type="button" variant="outline" disabled={encoderBusy||recording||running} onClick={()=>void loadEncoderPlan()}>Загрузить сохранённый план</Button>
         <select aria-label="Кодировщик и режим" className="min-w-0 max-w-full rounded-md border border-border bg-secondary p-2" value={encoderChoice} disabled={encoderBusy} onChange={e=>setEncoderChoice(e.target.value)}><option value="">Выберите кодировщик</option>{encoderModes.map(m=><option key={encoderProbeKey(m)} value={encoderProbeKey(m)}>{m.name} · {m.mime} · {m.width}×{m.height} · {m.fps} FPS · {encoderProbeConfirmed(m,encoderProofs)?"подтверждён":"не проверен"}</option>)}</select>
-        <Button type="button" variant="outline" disabled={encoderBusy||recording||!encoderModes.some(m=>!encoderProbeConfirmed(m,encoderProofs))} onClick={()=>{const next=encoderModes.find(m=>!encoderProbeConfirmed(m,encoderProofs));if(next)setEncoderChoice(encoderProbeKey(next));}}>Выбрать следующий непроверенный</Button>
+        <Button type="button" variant="outline" disabled={encoderBusy||recording||!encoderModes.some(m=>!encoderProbeConfirmed(m,encoderProofs))} onClick={()=>{const next=pendingEncoderProbeModes(encoderModes,encoderProofs,1,readEncoderAttempts())[0];if(next)setEncoderChoice(encoderProbeKey(next));}}>Выбрать следующий непроверенный</Button>
         <Button type="button" disabled={encoderBusy||recording||running||!encoderModes.some(m=>encoderProbeKey(m)===encoderChoice)} onClick={()=>void testEncoderMode()}>Проверить кодировщик</Button>
         <Button type="button" variant="outline" disabled={encoderBusy||recording||running||!encoderModes.some(m=>!encoderProbeConfirmed(m,encoderProofs))} onClick={()=>void testEncoderMode(true)}>Продолжить до трёх непроверенных кодировщиков</Button>
         <Button type="button" variant="outline" disabled={!encoderBusy} onClick={()=>encoderJob.current?.abort()}>Отменить пробу</Button>
