@@ -54,3 +54,11 @@ it("validates manual color edits instead of silently ignoring or rejecting valid
  expect(planSimpleVideoRender([{...base,color}],[],0,false,false).segment.color).toEqual(color);
  expect(()=>planSimpleVideoRender([{...base,color:{gamma:101}}],[],0,false,false)).toThrow();
 });
+
+it("requests actual H.264/AAC MP4 without accepting mixed incompatible codecs",()=>{
+ const cfg={videoCodec:"H.264",audioCodec:"AAC",resolution:"1080p",fps:"30",aspect:"16:9",bitrate:8,sampleRate:"48kHz",audioBitrate:192};
+ expect(webmEncodingOptions(cfg)).toEqual({mime:"video/mp4;codecs=avc1,mp4a.40.2",fps:30,sampleRate:48000,audioBitrate:192000});
+ expect(webmOutputSize(cfg)).toEqual({width:1920,height:1080,bitrate:8000000});
+ expect(()=>webmEncodingOptions({...cfg,audioCodec:"Opus"})).toThrow();
+ expect(()=>webmEncodingOptions({...cfg,videoCodec:"VP9"})).toThrow();
+});

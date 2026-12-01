@@ -15,7 +15,8 @@ describe("real editor color export",()=>{
   const red=new Uint8ClampedArray([255,0,0,255]);
   createExportColorTransform({saturation:-100})(red);expect(red[0]).toBe(red[1]);expect(red[1]).toBe(red[2]);
   const rotated=new Uint8ClampedArray([255,0,0,255]);
-  createExportColorTransform({hue:50})(rotated);expect(rotated[2]).toBeGreaterThan(rotated[0]!);
+  // SVG hueRotate +90° maps red to (0, .356, 0) after clipping.
+  createExportColorTransform({hue:50})(rotated);expect([...rotated]).toEqual([0,91,0,255]);
   expect(()=>validateExportColor({gamma:Infinity})).toThrow();
   expect(()=>validateExportColor({unknown:1})).toThrow();
   expect(()=>assertExportColorBudget([{brightness:20}],1280,720,30)).not.toThrow();

@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials} from "./stabilization-trial-plan";
+import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials,availablePreviewTrials,previewTrialCoverage} from "./stabilization-trial-plan";
 import type {NativeCameraProfile} from "./native";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const c={cameraId:"rear",sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]} as NativeCameraProfile;
@@ -64,4 +64,15 @@ it("continues to other pending configurations instead of getting stuck on a fail
  expect(prioritizePreviewTrials(trials,attempts).slice(-2)).toEqual([trials[1],trials[0]]);
  expect(prioritizePreviewTrials(trials.slice(0,1),attempts)).toEqual(trials.slice(0,1));
  expect(trials[0]?.cameraId).toBe("rear");
+});
+
+it("skips currently unavailable lenses without treating them as verified and keeps unknown availability eligible",()=>{
+ const trials=stabilizationTrialPlan([c,{...c,cameraId:"front"}],[]);
+ expect(availablePreviewTrials(trials,{rear:false}).map(t=>t.cameraId)).toEqual(["front","front","front"]);
+ expect(availablePreviewTrials(trials,{rear:true})).toEqual(trials);
+ expect(availablePreviewTrials(trials.slice(0,1),{rear:false})).toEqual([]);
+ const sensor=stabilizationTrialPlan([c,{...c,cameraId:"front"}],[saved]);
+ const image=stabilizationTrialPlan([c,{...c,cameraId:"front"}],[saved],true);
+ expect(previewTrialCoverage(trials,sensor,image).get("rear")).toEqual({total:3,sensor:1,image:0});
+ expect(previewTrialCoverage(trials,sensor,image).get("front")).toEqual({total:3,sensor:0,image:0});
 });

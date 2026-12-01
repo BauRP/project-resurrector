@@ -58,3 +58,21 @@ export function prioritizePreviewTrials(trials:readonly StabilizationTrial[],att
  return trials.map((trial,index)=>({trial,index,count:attempts.get(stabilizationTrialKey(trial))??0}))
   .sort((a,b)=>a.count-b.count||a.index-b.index).map(row=>row.trial);
 }
+
+/** Availability is a live hint, not proof. Leave busy modes pending, but
+ * do not spend an automatic batch opening a known unavailable lens. */
+export function availablePreviewTrials(trials:readonly StabilizationTrial[],availability:Readonly<Record<string,boolean>>):StabilizationTrial[]{
+ return trials.filter(t=>!Object.prototype.hasOwnProperty.call(availability,t.cameraId)||availability[t.cameraId]!==false);
+}
+export function previewTrialCoverage(all:readonly StabilizationTrial[],sensorPending:readonly StabilizationTrial[],imagePending:readonly StabilizationTrial[]){
+ const coverage=new Map<string,{total:number;sensor:number;image:number}>();
+ const sensor=new Set(sensorPending.map(stabilizationTrialKey)),image=new Set(imagePending.map(stabilizationTrialKey));
+ for(const t of all){
+  const row=coverage.get(t.cameraId)??{total:0,sensor:0,image:0};
+  const key=stabilizationTrialKey(t);row.total++;
+  if(!sensor.has(key))row.sensor++;
+  if(!image.has(key))row.image++;
+  coverage.set(t.cameraId,row);
+ }
+ return coverage;
+}

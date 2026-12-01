@@ -4,6 +4,7 @@
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
 import type { EditorExportConfig } from "./editor-render-bridge";
+import { editorOutputContainer, verifyEditorOutputContainer } from "./editor-output-container";
 import { assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
 import { webmOutputSize, webmEncodingOptions, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
@@ -246,7 +247,7 @@ export async function renderSequentialVideoWebm(
   for(const part of plan.parts)assertExportColorBudget([part.segment.color,part.layer?.segment.color],output.width,output.height,encoding.fps);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
     throw Error("Неверная последовательность клипов или экспорт отменён.");
-  const mime=encoding.mime;
+  const mime=encoding.mime,container=editorOutputContainer(mime);
   if(typeof MediaRecorder==="undefined"||!MediaRecorder.isTypeSupported(mime)||
      typeof AudioContext==="undefined")
     throw Error("Устройство не поддерживает локальный WebM/Opus энкодер.");
@@ -480,7 +481,7 @@ export async function renderSequentialVideoWebm(
       recorder!.onerror=()=>reject(Error("Ошибка MediaRecorder"));
       recorder!.onstop=()=>{
         if(stopped||!completed){reject(Error("Склейка не завершилась"));return;}
-        const result=new Blob(blobs,{type:"video/webm"});
+        const result=new Blob(blobs,{type:container.type});
         result.size>=1024?resolve(result):reject(Error("Видеофайл получился пустым"));
       };
     });
@@ -501,9 +502,10 @@ export async function renderSequentialVideoWebm(
     watchdog=setTimeout(()=>stop("Локальная склейка превысила ограничение времени"),
       plan.duration*1700+plan.parts.length*22000+plan.parts.filter(p=>p.layer).length*32000+15000);
     const blob=await finished;
+    await bounded(verifyEditorOutputContainer(blob,mime,recorder.mimeType,pendingWork.signal),3500,"Проверка контейнера не завершена.");
     if(stopped||signal.aborted)throw Error("Склейка отменена");
     progressOnce(100);
-    return {blob,filename:`multicam-joined-${Date.now()}.webm`};
+    return {blob,filename:`multicam-joined-${Date.now()}.${container.extension}`};
   }finally{
     releaseExportColor(ctx);
     stopped=true;
