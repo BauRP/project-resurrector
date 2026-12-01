@@ -55,18 +55,21 @@ export function planSimpleVideoRender(
  */
 export function webmOutputSize(config: EditorExportConfig): {width:number;height:number;bitrate:number} {
   webmEncodingOptions(config);
-  // Preserve the established 720p dimensions; use even pixels for all
-  // layouts and bound Full HD output to about 2.21 million canvas pixels.
+  // Preserve existing SD/HD dimensions. UHD uses a bounded long edge
+  // and even pixels; no automatic downgrade to a smaller canvas.
   const dims:Record<string,[number,number]>={
     "16:9":[1280,720],"9:16":[720,1280],"1:1":[720,720],"21:9":[1512,648],
     "4:3":[960,720],"4:5":[720,900],
   };
   const base=Object.prototype.hasOwnProperty.call(dims,config.aspect)?dims[config.aspect]:undefined;
-  const factor=config.resolution==="1080p"?1.5:config.resolution==="360p"?.5:1;
-  const output=base?.map(v=>v*factor);
-  if(!output)throw Error("Неизвестное соотношение сторон для видеорендера.");
-  if(!Number.isFinite(config.bitrate) || config.bitrate<1.5 || config.bitrate>12)
-    throw Error("Выберите битрейт 1.5–12 Мбит/с для WebM-рендера.");
+  if(!base)throw Error("Неизвестное соотношение сторон для видеорендера.");
+  const high=config.resolution==="2K"||config.resolution==="4K";
+  const nominal=config.resolution==="4K"?3:config.resolution==="2K"?2:config.resolution==="1080p"?1.5:config.resolution==="360p"?.5:1;
+  const factor=high?Math.min(nominal,(config.resolution==="4K"?3840:2560)/Math.max(...base)):nominal;
+  const output=base.map(v=>Math.round(v*factor/2)*2);
+  const maxBitrate=config.resolution==="4K"?24:config.resolution==="2K"?18:12;
+  if(!Number.isFinite(config.bitrate) || config.bitrate<1.5 || config.bitrate>maxBitrate)
+    throw Error("Выберите битрейт 1.5–"+maxBitrate+" Мбит/с для выбранного разрешения.");
   return {width:output[0]!,height:output[1]!,
     bitrate:Math.round(config.bitrate*1000000)};
 }
@@ -75,10 +78,10 @@ export function webmOutputSize(config: EditorExportConfig): {width:number;height
 export function webmEncodingOptions(config:EditorExportConfig):{mime:string;fps:number;audioBitrate?:number;sampleRate?:number}{
  const webm=["VP8","VP9"].includes(config.videoCodec)&&config.audioCodec==="Opus";
  const mp4=config.videoCodec==="H.264"&&config.audioCodec==="AAC";
- if((!webm&&!mp4)||!["360p","720p","1080p"].includes(config.resolution)||!["24","25","30","48","50","60"].includes(config.fps))
-  throw Error("Выберите WebM VP8/VP9 + Opus либо MP4 H.264 + AAC, 360p/720p/1080p и 24–60 FPS.");
+ if((!webm&&!mp4)||!["360p","720p","1080p","2K","4K"].includes(config.resolution)||!["24","25","30","48","50","60"].includes(config.fps))
+  throw Error("Выберите WebM VP8/VP9 + Opus либо MP4 H.264 + AAC, 360p/720p/1080p/2K/4K и 24–60 FPS.");
  const fps=Number(config.fps);
- if(config.resolution==="1080p"&&fps>30)throw Error("Для Full HD выберите до 30 FPS; 48–60 FPS доступны до 720p.");
+ if(["1080p","2K","4K"].includes(config.resolution)&&fps>30)throw Error("Для Full HD, 2K и 4K выберите до 30 FPS; 48–60 FPS доступны до 720p.");
  const rate=config.sampleRate===undefined?undefined:({"44.1kHz":44100,"48kHz":48000} as Record<string,number>)[config.sampleRate];
  if(config.sampleRate!==undefined&&(rate!==44100&&rate!==48000))throw Error("Для микшера WebM выберите 44.1 или 48 кГц.");
  if(config.audioBitrate!==undefined&&(!Number.isFinite(config.audioBitrate)||config.audioBitrate<64||config.audioBitrate>320))
@@ -86,6 +89,17 @@ export function webmEncodingOptions(config:EditorExportConfig):{mime:string;fps:
  return {mime:mp4?"video/mp4;codecs=avc1,mp4a.40.2":"video/webm;codecs="+config.videoCodec.toLowerCase()+",opus",fps,
   ...(rate!==undefined?{sampleRate:rate}:{}),
   ...(config.audioBitrate!==undefined?{audioBitrate:Math.round(config.audioBitrate*1000)}:{})};
+}
+export const MAX_HIGH_RES_EXPORT_BYTES=96*1024*1024;
+/** Limit high-resolution jobs before acquiring decoders; actual recorder
+ * chunks are independently bounded. Existing HD limits are unchanged. */
+export function highResolutionExportLimit(config:EditorExportConfig,duration:number,hasOverlap:boolean):number{
+ if(config.resolution!=="2K"&&config.resolution!=="4K")return Infinity;
+ const maxSeconds=config.resolution==="4K"?30:60;
+ if(hasOverlap||!Number.isFinite(duration)||duration<=0||duration>maxSeconds||
+    (config.bitrate+(config.audioBitrate??320)/1000)*1000000*duration/8>MAX_HIGH_RES_EXPORT_BYTES*.9)
+  throw Error("2K/4K: один активный видеослой, до "+maxSeconds+" с и ограниченный объём файла. Уменьшите длительность или битрейт.");
+ return MAX_HIGH_RES_EXPORT_BYTES;
 }
 export const LOOK_FILTER:Record<string,string>={
   "Без цвета":"none","Тёплый":"sepia(.25) saturate(1.2)",
@@ -101,6 +115,7 @@ export async function renderSimpleVideoWebm(
   if(signal.aborted)throw Error("Экспорт отменён");
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
   const container=editorOutputContainer(encoding.mime);
+  const byteLimit=highResolutionExportLimit(config,plan.duration,false);
   assertExportColorBudget([plan.segment.color],output.width,output.height,encoding.fps);
   if(typeof MediaRecorder==="undefined"||typeof HTMLCanvasElement==="undefined"||
      !MediaRecorder.isTypeSupported(encoding.mime))
@@ -169,10 +184,10 @@ export async function renderSimpleVideoWebm(
       throw Error("Не удалось создать видео- и звуковую дорожки");
     recorder=new MediaRecorder(stream,{mimeType:encoding.mime,
       videoBitsPerSecond:output.bitrate,...(encoding.audioBitrate!==undefined?{audioBitsPerSecond:encoding.audioBitrate}:{})});
-    const pieces:Blob[]=[];
+    const pieces:Blob[]=[];let recordedBytes=0;
     const finished=new Promise<Blob>((resolve,reject)=>{
       failRender=reject;
-      recorder!.ondataavailable=e=>{if(e.data.size)pieces.push(e.data);};
+      recorder!.ondataavailable=e=>{if(halted||!e.data.size)return;recordedBytes+=e.data.size;if(recordedBytes>byteLimit){terminate("Превышен безопасный объём файла 2K/4K.");return;}pieces.push(e.data);};
       recorder!.onerror=()=>reject(Error("Ошибка WebM-кодировщика"));
       recorder!.onstop=()=>{if(halted)reject(Error("Экспорт прерван"));
         else {const result=new Blob(pieces,{type:container.type});

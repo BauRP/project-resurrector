@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions} from "./editor-webm-render";
+import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions,highResolutionExportLimit,MAX_HIGH_RES_EXPORT_BYTES} from "./editor-webm-render";
 const base={kind:"video" as const,mediaId:"clip",start:0,in:2,out:9,speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 describe("real offline one-clip render planning",()=>{
  it("accepts a trimmed video with actual duration",()=>{
@@ -35,7 +35,7 @@ it("renders bounded Full HD and both additional editor aspect ratios without sil
   expect(width*height).toBeLessThan(2210000);
  }
  expect(webmOutputSize({...config,resolution:"720p",aspect:"4:5"})).toMatchObject({width:720,height:900});
- expect(()=>webmOutputSize({...config,resolution:"4K"})).toThrow();
+ expect(()=>webmOutputSize({...config,resolution:"8K"})).toThrow();
  expect(()=>webmOutputSize({...config,aspect:"constructor"})).toThrow();
 });
 
@@ -61,4 +61,19 @@ it("requests actual H.264/AAC MP4 without accepting mixed incompatible codecs",(
  expect(webmOutputSize(cfg)).toEqual({width:1920,height:1080,bitrate:8000000});
  expect(()=>webmEncodingOptions({...cfg,audioCodec:"Opus"})).toThrow();
  expect(()=>webmEncodingOptions({...cfg,videoCodec:"VP9"})).toThrow();
+});
+
+it("uses actual bounded 2K/UHD canvas pixels and rejects unsafe workloads before opening media",()=>{
+ const config={videoCodec:"H.264",audioCodec:"AAC",resolution:"4K",fps:"30",aspect:"16:9",bitrate:24};
+ expect(webmOutputSize(config)).toEqual({width:3840,height:2160,bitrate:24000000});
+ expect(webmOutputSize({...config,resolution:"2K",bitrate:12})).toMatchObject({width:2560,height:1440});
+ expect(webmOutputSize({...config,aspect:"9:16"})).toMatchObject({width:2160,height:3840});
+ expect(webmOutputSize({...config,aspect:"21:9"})).toMatchObject({width:3840,height:1646});
+ expect(highResolutionExportLimit(config,20,false)).toBe(MAX_HIGH_RES_EXPORT_BYTES);
+ expect(()=>highResolutionExportLimit(config,31,false)).toThrow();
+ expect(()=>highResolutionExportLimit(config,10,true)).toThrow();
+ expect(()=>highResolutionExportLimit({...config,resolution:"2K",bitrate:18},60,false)).toThrow();
+ expect(highResolutionExportLimit({...config,resolution:"720p"},120,true)).toBe(Infinity);
+ expect(()=>webmOutputSize({...config,fps:"60"})).toThrow();
+ expect(()=>webmOutputSize({...config,bitrate:25})).toThrow();
 });

@@ -2194,3 +2194,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 /* Long diagnostic labels and actual availability stay readable in a narrow pane. */
 .preview-diagnostic-camera-choice select,.preview-diagnostic-mode-choice select {text-overflow:ellipsis;}
 [data-fold-workspace="pane"] .export-fold-overlay .export-settings-grid {grid-template-columns:minmax(0,1fr);}
+
+/* Fit long pending notices and extra export presets into measured panes. */
+.preview-unavailable-notice {min-width:0;max-width:100%;overflow-wrap:anywhere;}
+.export-fold-overlay button {min-width:0;max-width:100%;white-space:normal;height:auto;min-height:2.25rem;overflow-wrap:anywhere;}

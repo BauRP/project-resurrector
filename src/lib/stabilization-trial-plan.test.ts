@@ -76,3 +76,11 @@ it("skips currently unavailable lenses without treating them as verified and kee
  expect(previewTrialCoverage(trials,sensor,image).get("rear")).toEqual({total:3,sensor:1,image:0});
  expect(previewTrialCoverage(trials,sensor,image).get("front")).toEqual({total:3,sensor:0,image:0});
 });
+
+it("covers declared low-light AE modes without guessing legacy or unadvertised configurations",()=>{
+ const lens={...c,previewYuvSizes:["640x480","1280x720"],fpsRanges:["5-10","10-15","15-20","15-30"]};
+ const trials=stabilizationTrialPlan([lens],[]);
+ expect(trials.map(t=>[t.width,t.height,t.fps])).toEqual([[1280,720,30],[640,480,30],[640,480,10],[640,480,15],[640,480,20],[1280,720,10],[1280,720,15],[1280,720,20]]);
+ expect(stabilizationTrialPlan([{...c,fpsRanges:["5-10"]}],[])).toEqual([]);
+ expect(stabilizationTrialPlan([lens],[{...saved,width:640,height:480,fpsRequested:15,fpsRangeMax:15}]).some(t=>t.width===640&&t.fps===15)).toBe(false);
+});

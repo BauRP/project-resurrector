@@ -6,7 +6,7 @@
 import type { EditorExportConfig } from "./editor-render-bridge";
 import { editorOutputContainer, verifyEditorOutputContainer } from "./editor-output-container";
 import { assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
-import { webmOutputSize, webmEncodingOptions, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
+import { webmOutputSize, webmEncodingOptions, highResolutionExportLimit, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
@@ -244,13 +244,14 @@ export async function renderSequentialVideoWebm(
   signal:AbortSignal, report:(percent:number)=>void, audioLoader?:SequentialAudioLoader,
 ):Promise<{blob:Blob;filename:string}> {
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+  const byteLimit=highResolutionExportLimit(config,plan.duration,plan.parts.some(p=>!!p.layer));
   for(const part of plan.parts)assertExportColorBudget([part.segment.color,part.layer?.segment.color],output.width,output.height,encoding.fps);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
     throw Error("Неверная последовательность клипов или экспорт отменён.");
   const mime=encoding.mime,container=editorOutputContainer(mime);
   if(typeof MediaRecorder==="undefined"||!MediaRecorder.isTypeSupported(mime)||
      typeof AudioContext==="undefined")
-    throw Error("Устройство не поддерживает локальный WebM/Opus энкодер.");
+    throw Error("Устройство не поддерживает выбранную комбинацию кодеков.");
   const video=document.createElement("video");
   video.playsInline=true;video.preload="auto";video.muted=false;
   video.style.cssText="position:fixed;left:-9999px;top:0;width:1px;height:1px;pointer-events:none";
@@ -474,10 +475,10 @@ export async function renderSequentialVideoWebm(
     if(!stream.getAudioTracks().length||!stream.getVideoTracks().length)
       throw Error("Энкодер не создал аудио- и видеодорожки.");
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:output.bitrate,...(encoding.audioBitrate!==undefined?{audioBitsPerSecond:encoding.audioBitrate}:{})});
-    const blobs:Blob[]=[];
+    const blobs:Blob[]=[];let recordedBytes=0;
     const finished=new Promise<Blob>((resolve,reject)=>{
       rejectFinish=reject;
-      recorder!.ondataavailable=e=>{if(e.data.size)blobs.push(e.data);};
+      recorder!.ondataavailable=e=>{if(stopped||!e.data.size)return;recordedBytes+=e.data.size;if(recordedBytes>byteLimit){stop("Превышен безопасный объём файла 2K/4K.");return;}blobs.push(e.data);};
       recorder!.onerror=()=>reject(Error("Ошибка MediaRecorder"));
       recorder!.onstop=()=>{
         if(stopped||!completed){reject(Error("Склейка не завершилась"));return;}
