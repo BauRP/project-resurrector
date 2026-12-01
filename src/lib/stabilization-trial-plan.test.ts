@@ -84,3 +84,13 @@ it("covers declared low-light AE modes without guessing legacy or unadvertised c
  expect(stabilizationTrialPlan([{...c,fpsRanges:["5-10"]}],[])).toEqual([]);
  expect(stabilizationTrialPlan([lens],[{...saved,width:640,height:480,fpsRequested:15,fpsRangeMax:15}]).some(t=>t.width===640&&t.fps===15)).toBe(false);
 });
+
+it("includes exact non-widescreen sensor formats and keeps evidence tied to the full mode",()=>{
+ const lens={...c,previewYuvSizes:["1280x720","1024x768","1440x1080","1080x1080"],fpsRanges:["15-30"]};
+ const all=stabilizationTrialPlan([lens],[]);
+ expect(all.map(t=>[t.width,t.height])).toEqual([[1280,720],[1024,768],[1440,1080],[1080,1080]]);
+ const proof={...saved,width:1024,height:768,imageObservation:{received:3,matched:2}};
+ expect(stabilizationTrialPlan([lens],[proof],true).map(t=>t.width)).toEqual([1280,1440,1080]);
+ expect(stabilizationTrialPlan([lens],[{...proof,cameraId:"other"}],true)).toEqual(all);
+ expect(stabilizationTrialPlan([{...c,sizes:["1024x768"]}],[])).toEqual([]);
+});

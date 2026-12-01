@@ -1,27 +1,33 @@
 import {canDecodeWaveformInMemory} from "./waveform-memory-budget";
 export interface SequentialAudioItem{mediaId:string;kind:"video"|"audio";track:number;start:number;in:number;out:number;speed:number;reverse:boolean}
-export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:number}
+export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:number;speed?:number}
 export interface SequentialAudioSlice{offset:number;delay:number;duration:number}
+/** Duration passed to AudioBufferSourceNode.start is in source seconds. */
+const audioTimelineDuration=(p:SequentialAudioPart)=>(p.out-p.in)/(p.speed??1);
 export function planSequentialAudio(items:readonly SequentialAudioItem[],muted:Readonly<Record<string,boolean>>,duration:number):SequentialAudioPart[]{
  const audible=items.filter(i=>i.kind==="audio"&&!muted[`a${i.track}`]);
  if(audible.length>8)throw Error("Локальный экспорт поддерживает до восьми отдельных звуковых клипов.");
  const parts=audible.map(i=>{
-  if(!i.mediaId||![i.start,i.in,i.out].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||
-     i.speed!==1||i.reverse||i.start+i.out-i.in>duration+.001)
+  if(!i.mediaId||![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||
+     i.speed<.25||i.speed>4||i.reverse||i.start+(i.out-i.in)/i.speed>duration+.001)
    throw Error("Звуковой клип выходит за границы видео или имеет неподдерживаемую скорость.");
-  return {mediaId:i.mediaId,start:i.start,in:i.in,out:i.out};
+  return {mediaId:i.mediaId,start:i.start,in:i.in,out:i.out,...(i.speed!==1?{speed:i.speed}:{})};
  });
  // End events precede starts at a shared boundary: back-to-back clips do
  // not overlap. Bound simultaneous mix load, not the length of a playlist.
- const events=parts.flatMap(p=>[{time:p.start,delta:1},{time:p.start+p.out-p.in,delta:-1}]).sort((a,b)=>a.time-b.time||a.delta-b.delta);
+ const events=parts.flatMap(p=>[{time:p.start,delta:1},{time:p.start+audioTimelineDuration(p),delta:-1}]).sort((a,b)=>a.time-b.time||a.delta-b.delta);
  let active=0;
  for(const e of events){active+=e.delta;if(active>3)throw Error("Одновременно могут звучать не более трёх отдельных клипов.");}
  return parts;
 }
 /** Source-relative trim and timeline-relative delay are separate. */
 export function sequentialAudioSlice(part:SequentialAudioPart,start:number,end:number):SequentialAudioSlice|null{
- const a=Math.max(start,part.start),b=Math.min(end,part.start+part.out-part.in);
- return b>a?{offset:part.in+a-part.start,delay:a-start,duration:b-a}:null;
+ const speed=part.speed??1;
+ const a=Math.max(start,part.start),b=Math.min(end,part.start+audioTimelineDuration(part));
+ if(!(b>a))return null;
+ const offset=part.in+(a-part.start)*speed;
+ const duration=Math.min(part.out-offset,(b-a)*speed);
+ return duration>0?{offset,delay:a-start,duration}:null;
 }
 export interface SequentialAudioSource{blob:Blob;duration:number}
 export type SequentialAudioLoader=(mediaId:string)=>Promise<SequentialAudioSource>;
@@ -67,6 +73,8 @@ export function scheduleSequentialAudio(parts:readonly PreparedSequentialAudio[]
   for(const part of parts){
    const slice=sequentialAudioSlice(part.part,start,end);if(!slice)continue;
    const node=audio.createBufferSource();nodes.push(node);node.buffer=part.buffer;node.connect(destination);
+   const speed=part.part.speed??1;
+   if(speed!==1)node.playbackRate.value=speed;
    node.start(anchor+slice.delay,slice.offset,slice.duration);
   }
   return nodes;

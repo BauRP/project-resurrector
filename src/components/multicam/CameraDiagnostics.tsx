@@ -60,6 +60,7 @@ export function CameraDiagnostics() {
   const [highSpeedCamera, setHighSpeedCamera] = useState("");
   const [highSpeedMode, setHighSpeedMode] = useState("");
   const [availability, setAvailability] = useState<Record<string, boolean>>({});
+  const liveAvailability=useRef<Record<string,boolean>>({});
   const [rawBusy, setRawBusy] = useState(false);
   const [rawMessage, setRawMessage] = useState("");
   const [stabilizationBusy, setStabilizationBusy] = useState(false);
@@ -115,6 +116,7 @@ export function CameraDiagnostics() {
         // Android/WebView enumerateDevices is still pending.
         setDevices([]);
         setNativeCameras([]);
+        liveAvailability.current={};setAvailability({});
         setPreviewTrialCamera("");
         setPreviewTrialMode("");
         previewAttempts.current.clear();
@@ -128,7 +130,8 @@ export function CameraDiagnostics() {
     if (isNative()) {
       void MultiCamNative.addListener("cameraAvailabilityChanged", event => {
         if (mounted.current) {
-          setAvailability(previous => ({ ...previous, [event.cameraId]: event.available }));
+          liveAvailability.current={...liveAvailability.current,[event.cameraId]:event.available};
+          setAvailability(liveAvailability.current);
           refresh();
         }
       }).then(listener => {
@@ -478,7 +481,7 @@ export function CameraDiagnostics() {
   const runStabilizationPlan = async (requireImage=false) => {
     if(stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle")return;
     const pending=selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,loadStabilizationEvidence(),requireImage),previewTrialMode);
-    const planned=prioritizePreviewTrials(availablePreviewTrials(pending,availability),previewAttempts.current);
+    const planned=prioritizePreviewTrials(availablePreviewTrials(pending,liveAvailability.current),previewAttempts.current);
     if(!planned.length){setStabilizationMessage(pending.length?"Выбранные камеры сейчас недоступны; режимы остаются непроверенными.":"Нет новых заявленных режимов для этой проверки.");return;}
     if(!window.confirm(requireImage?"Продолжить проверку получения изображения в режимах без совпавших YUV-кадров? До четырёх коротких сессий, без записи файлов.":"Продолжить проверку стабилизации доступных режимов Camera2? До четырёх коротких YUV-сессий за запуск, без записи файлов. Готовые результаты пропускаются."))return;
     const lease=gate.current.acquire("stabilization");
@@ -486,10 +489,13 @@ export function CameraDiagnostics() {
     stabilizationStop.current=false;setStabilizationBusy(true);
     let attempted=0,savedCount=0,imageCount=0;
     try {
-      for(const trial of planned.slice(0,4)){
+      for(const trial of planned){
+        if(attempted>=4)break;
         if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent())break;
+        if(liveAvailability.current[trial.cameraId]===false)continue;
         const safety=await checkDiagnosticSafety(false);
         if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent())break;
+        if(liveAvailability.current[trial.cameraId]===false)continue;
         if(!safety.proceed){setSafetyNotice(safety.reason);break;}
         if(attempted>=diagnosticProbeLimit(safety,4))break;
         attempted++;
@@ -654,7 +660,7 @@ export function CameraDiagnostics() {
         <p className="font-medium">ID {c.cameraId} · {c.facing} · {availability[c.cameraId] === true ? "сейчас доступна" : availability[c.cameraId] === false ? "сейчас занята или недоступна" : "текущая доступность неизвестна"}</p>
         <p className="text-muted-foreground">Физические участники: {declaredPhysicalCameraMembers(c,nativeCameras).length===0?"не раскрыты":declaredPhysicalCameraMembers(c,nativeCameras).map(m=>`${m.id} (${m.publicId?"есть отдельный системный ID":"только участник группы"})`).join("; ")}</p>
         <p className="text-muted-foreground">EIS: {c.eisDeclared ? "заявлена" : "состояние неизвестно"} · OIS: {c.oisDeclared ? "заявлена" : "состояние неизвестно"}</p>
-        <p className="text-muted-foreground">Разрешения: {c.sizes.length}; заявленные высокоскоростные режимы: {c.highSpeed.length}</p><p className="preview-mode-coverage text-muted-foreground">Практические режимы: {coverageByCamera.get(c.cameraId)?.sensor??0}/{coverageByCamera.get(c.cameraId)?.total??0} · изображения: {coverageByCamera.get(c.cameraId)?.image??0}/{coverageByCamera.get(c.cameraId)?.total??0}</p>
+        <p className="text-muted-foreground break-words">Разрешения: {c.sizes.length}; заявленные высокоскоростные режимы: {c.highSpeed.length}</p><p className="preview-mode-coverage text-muted-foreground">Практические режимы: {coverageByCamera.get(c.cameraId)?.sensor??0}/{coverageByCamera.get(c.cameraId)?.total??0} · изображения: {coverageByCamera.get(c.cameraId)?.image??0}/{coverageByCamera.get(c.cameraId)?.total??0}</p>
         <p className="text-muted-foreground">HDR Camera2: {c.dynamicRangeApiAvailable ? (c.dynamicRangeProfiles?.map(p => p.name).join(", ") || "нет раскрытых профилей") : "API недоступен"} · 10-бит: {c.tenBitOutputDeclared ? "заявлено" : "не подтверждено"}</p>
         <p className="text-muted-foreground">HDR-файл, редактор и экспорт не проверены. Цветовые фильтры не считаются аппаратным HDR/LOG.</p>
         <div className="mt-2 flex flex-wrap gap-2">

@@ -879,6 +879,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const el = audioRefs.current[i.id]; if (!el) continue;
       const inRange = t >= i.start && t < i.start + len(i);
       const target = i.in + (t - i.start) * i.speed;
+      // Separate audio uses the same natural pitch change as the bounded
+      // AudioBufferSourceNode export; attached video sound stays unchanged.
+      if(i.kind==="audio"&&"preservesPitch" in el)el.preservesPitch=false;
       syncEditorAudioElement(el, target, i.speed, playing && inRange && !i.reverse);
     }
   }, [t, playing, audible]);

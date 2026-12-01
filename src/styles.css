@@ -2198,3 +2198,8 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 /* Fit long pending notices and extra export presets into measured panes. */
 .preview-unavailable-notice {min-width:0;max-width:100%;overflow-wrap:anywhere;}
 .export-fold-overlay button {min-width:0;max-width:100%;white-space:normal;height:auto;min-height:2.25rem;overflow-wrap:anywhere;}
+
+/* Keep longer mode labels and mixed audio/export notices accessible in
+   measured fold panes and tablet layouts. */
+.preview-diagnostic-mode-choice,.preview-mode-coverage {max-width:100%;min-width:0;}
+.export-fold-overlay [role="alert"] {overflow-wrap:anywhere;min-width:0;}

@@ -7,7 +7,9 @@ it("preserves actual trim, starts only intersecting audio, and rejects an unsupp
  expect(sequentialAudioSlice(part,3,8)).toEqual({offset:6,delay:0,duration:3});
  expect(sequentialAudioSlice(part,6,8)).toBeNull();
  expect(planSequentialAudio([clip],{a1:true},10)).toEqual([]);
- expect(()=>planSequentialAudio([{...clip,speed:2}],{},10)).toThrow();
+ expect(planSequentialAudio([{...clip,speed:2}],{},10)[0]?.speed).toBe(2);
+ expect(()=>planSequentialAudio([{...clip,speed:0}],{},10)).toThrow();
+ expect(()=>planSequentialAudio([{...clip,speed:Infinity}],{},10)).toThrow();
  expect(()=>planSequentialAudio([{...clip,reverse:true}],{},10)).toThrow();
  expect(()=>planSequentialAudio([clip],{},5)).toThrow();
 });
@@ -29,4 +31,25 @@ it("supports eight separate consecutive audio clips but bounds simultaneous over
  expect(planSequentialAudio(clips.slice(0,3).map(c=>({...c,start:0})),{},8)).toHaveLength(3);
  expect(()=>planSequentialAudio(clips.slice(0,4).map(c=>({...c,start:0})),{},8)).toThrow();
  expect(planSequentialAudio(clips.slice(0,4).map((c,i)=>({...c,start:0,track:i===3?2:1})),{a2:true},8)).toHaveLength(3);
+});
+
+it("maps changed speed across clip boundaries to source offsets, source duration and real playback rate",()=>{
+ const fast=planSequentialAudio([{...clip,speed:2}],{},10)[0]!;
+ expect(sequentialAudioSlice(fast,0,3)).toEqual({offset:5,delay:2,duration:2});
+ expect(sequentialAudioSlice(fast,3,7)).toEqual({offset:7,delay:0,duration:2});
+ expect(sequentialAudioSlice(fast,4,7)).toBeNull();
+ const slow=planSequentialAudio([{...clip,speed:.5}],{},10)[0]!;
+ expect(sequentialAudioSlice(slow,4,6)).toEqual({offset:6,delay:0,duration:1});
+ const node={buffer:null,playbackRate:{value:1},start:vi.fn(),stop:vi.fn(),connect:vi.fn(),disconnect:vi.fn()};
+ const ctx={currentTime:20,createBufferSource:()=>node} as unknown as AudioContext;
+ scheduleSequentialAudio([{part:fast,buffer:{} as AudioBuffer}],ctx,{} as AudioNode,3,4);
+ expect(node.playbackRate.value).toBe(2);
+ expect(node.start).toHaveBeenCalledWith(20,7,2);
+ expect(()=>planSequentialAudio([{...clip,speed:.5}],{},9)).toThrow();
+});
+it("counts concurrent tracks by their speed-adjusted timeline ends",()=>{
+ const first=Array.from({length:3},(_,i)=>({...clip,mediaId:String(i),start:0,in:0,out:4,speed:2}));
+ const next={...clip,start:2,in:0,out:2};
+ expect(planSequentialAudio([...first,next],{},4)).toHaveLength(4);
+ expect(()=>planSequentialAudio([...first,{...next,start:1.9}],{},4)).toThrow();
 });

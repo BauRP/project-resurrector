@@ -252,3 +252,9 @@ it("applies a transition only to the upper lane even across a lower-layer bounda
  paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,video,video,plan.parts[1]!,[],1280,720,3,plan.transitions);
  expect(alpha).toEqual([1,0]);
 });
+
+it("retains separate audio speed and rejects a slowed sound that extends past video",()=>{
+ const sound={...one,kind:"audio" as const,mediaId:"music",track:1,start:1,in:2,out:6,speed:2};
+ expect(planSequentialVideoRender([one,two,sound],[],0,{},{}).audioParts).toEqual([{mediaId:"music",start:1,in:2,out:6,speed:2}]);
+ expect(()=>planSequentialVideoRender([one,two,{...sound,speed:.5}],[],0,{},{})).toThrow();
+});

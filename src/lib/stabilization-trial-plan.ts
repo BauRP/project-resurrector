@@ -13,6 +13,7 @@ export function selectStabilizationTrials(trials:readonly StabilizationTrial[],k
 export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], saved:readonly StabilizationProbeResult[],requireImage=false):StabilizationTrial[]{
  const trials:StabilizationTrial[]=[];
  const keys=new Set<string>();
+ const confirmed=new Set(saved.filter(p=>previewFramesConfirmed(p)&&(!requireImage||(previewImageObservation(p)?.matched??0)>0)).map(p=>stabilizationTrialKey({cameraId:p.cameraId,width:p.width,height:p.height,fps:p.fpsRequested})));
  for(const c of profiles.slice(0,64)){
   if(!c?.cameraId||!Array.isArray(c.sizes)||!Array.isArray(c.fpsRanges))continue;
   const ranges=c.fpsRanges.map(r=>typeof r==="string"?r.split("-").map(Number):[]).filter(r=>r.length===2&&r.every(Number.isSafeInteger)&&r[0]!>0&&r[1]!>=r[0]!);
@@ -34,6 +35,11 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
   if(yuv)for(const [w,h] of [[640,480],[1280,720],[1920,1080]] as const){
    if(sizes.includes(w+"x"+h))for(const f of [10,15,20])if(ranges.some(r=>r[1]===f))candidates.push([w,h,f]);
   }
+  // Common 4:3, square and non-HD sensor streams: exact YUV declarations
+  // only, within the existing FHD pixel budget. Do not infer from recording.
+  if(yuv)for(const [w,h] of [[320,240],[800,600],[1024,768],[1280,960],[1440,1080],[1080,1080]] as const){
+   if(sizes.includes(w+"x"+h))for(const f of [15,24,25,30,60])if(ranges.some(r=>r[1]===f))candidates.push([w,h,f]);
+  }
   // A small/secondary lens may expose only a non-HD YUV preview. Choose
   // an actual bounded stream and an advertised AE upper limit, not a fake HD mode.
   if(yuv&&!candidates.some(([w,h,f])=>sizes.includes(w+"x"+h)&&ranges.some(r=>r[1]===f))){
@@ -50,7 +56,7 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
    const output=c.videoOutputSizes?.find(m=>m.width===width&&m.height===height);
    if(!yuv&&output&&typeof output.theoreticalMaxFps==="number"&&Number.isFinite(output.theoreticalMaxFps)&&output.theoreticalMaxFps+.5<fps)continue;
    const trial={cameraId:c.cameraId,width,height,fps},key=stabilizationTrialKey(trial);
-   if(keys.has(key)||saved.some(p=>p.cameraId===trial.cameraId&&p.width===width&&p.height===height&&p.fpsRequested===fps&&previewFramesConfirmed(p)&&(!requireImage||(previewImageObservation(p)?.matched??0)>0)))continue;
+   if(keys.has(key)||confirmed.has(key))continue;
    keys.add(key);trials.push(trial);
   }
  }
