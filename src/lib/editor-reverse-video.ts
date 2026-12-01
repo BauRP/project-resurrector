@@ -27,9 +27,9 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="720p"?6:12;
- if(!["360p","720p"].includes(config.resolution)||fps>30||duration>limit)
-  throw Error("Обратный монтаж: 360p до 12 с или 720p до 6 с, 24–30 FPS.");
+ const limit=config.resolution==="1080p"?3:config.resolution==="720p"?6:12;
+ if(!["360p","720p","1080p"].includes(config.resolution)||![24,25,30].includes(fps)||duration>limit)
+  throw Error("Обратный монтаж: 360p до 12 с, 720p до 6 с или 1080p до 3 с, 24–30 FPS.");
  return reverseFrameWindows(output.width,output.height,fps,duration);
 }
 export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:number})[],overlays:readonly SimpleOverlay[],transitions:number,muted:boolean,hidden:boolean,config:EditorExportConfig,mutedAudio:Readonly<Record<string,boolean>>={}){
@@ -53,7 +53,7 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts,windows};
 }
 export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
-/** A short contiguous mixed-direction timeline shares the same existing
+/** A bounded mixed-direction timeline shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);

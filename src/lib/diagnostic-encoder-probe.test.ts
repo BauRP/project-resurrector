@@ -92,3 +92,13 @@ it("restores declared candidates separately from proofs and replaces obsolete de
  storage.set(key,JSON.stringify({...JSON.parse(storage.get(key)!),context:"different-device-context"}));
  expect(readEncoderCandidates()).toEqual([]);
 });
+
+
+it("offers exact cinematic, SD and portrait queries without turning requests into evidence",()=>{
+ const queries=encoderQueryModes([]);
+ for(const [width,height] of [[640,360],[640,480],[720,1280],[1080,1920],[3840,2160]])
+  for(const fps of [24,25,30,60])expect(queries).toContainEqual({width,height,fps});
+ expect(new Set(queries.map(encoderQueryKey)).size).toBe(queries.length);
+ expect(encoderProbePlan(null)).toEqual([]);
+ expect(pendingEncoderProbeModes([],[],3)).toEqual([]);
+});

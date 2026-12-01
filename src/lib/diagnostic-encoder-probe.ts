@@ -89,6 +89,10 @@ export type EncoderQueryMode={width:number;height:number;fps:number};
 export const encoderQueryKey=(m:EncoderQueryMode)=>JSON.stringify([m.width,m.height,m.fps]);
 export function encoderQueryModes(modes:readonly EncoderProbeMode[]):EncoderQueryMode[]{
  const defaults:EncoderQueryMode[]=[{width:1920,height:1080,fps:30},{width:1280,height:720,fps:30},{width:1920,height:1080,fps:60},{width:2560,height:1440,fps:30},{width:3840,height:2160,fps:30},{width:3840,height:2160,fps:60}];
+ // Queries are requests, not declarations or measured support. Include exact
+ // cinematic rates and common portrait/SD sizes without inferring compatibility.
+ for(const [width,height] of [[640,360],[640,480],[1280,720],[720,1280],[1920,1080],[1080,1920],[2560,1440],[3840,2160]] as const)
+  for(const fps of [24,25,30,60])defaults.push({width,height,fps});
  const rows=new Map(defaults.map(m=>[encoderQueryKey(m),m]));
  for(const mode of modes)if(validMode(mode)){
   const {width,height,fps}=mode;const row={width,height,fps};rows.set(encoderQueryKey(row),row);

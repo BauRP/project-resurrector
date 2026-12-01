@@ -544,3 +544,12 @@ it("clips adaptive workspace to the real shell even when scroll geometry extends
  expect(foldVisibleContentBounds(shell,content,0,null)).toEqual(shell);
  expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:100,offsetTop:600,width:500,height:250})).toEqual({left:100,top:600,width:500,height:80});
 });
+
+
+it("keeps valid horizontal and vertical viewport restrictions independently during partial resize",()=>{
+ const shell={left:80,top:40,width:600,height:640};
+ const content={left:0,top:0,width:900,height:900};
+ expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:200,width:300,offsetTop:0,height:0})).toEqual({left:200,top:40,width:300,height:640});
+ expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:700,width:0,offsetTop:200,height:300})).toEqual({left:80,top:200,width:600,height:300});
+ expect(foldVisibleContentBounds(shell,content,0,{offsetLeft:200,width:300,offsetTop:NaN,height:500})).toEqual({left:200,top:40,width:300,height:640});
+});

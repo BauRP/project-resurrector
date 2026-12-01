@@ -12,7 +12,7 @@ it("plans actual descending source samples at the selected speed and preserves t
  expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
 });
 it("refuses unsupported workload before decoding instead of silently downgrading or dropping sound",()=>{
- expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"1080p"})).toThrow();
+ expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"2K"})).toThrow();
  expect(()=>planReverseVideo([{...item,out:10,speed:.5}],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([{...item,out:10,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
  expect(()=>planReverseVideo([item,item],[],0,false,false,cfg)).toThrow();
@@ -103,4 +103,18 @@ it("partitions long reverse timelines into bounded contiguous frame windows with
  expect(()=>reverseFrameWindows(8192,8192,30,1)).toThrow();
  const fractional=reverseFrameWindows(640,360,24,5.01);
  expect(fractional[fractional.length-1]?.endTime).toBe(5.01);
+});
+
+
+it("renders a bounded Full HD reverse plan without silently lowering resolution or increasing the frame budget",()=>{
+ const full=planReverseVideo([{...item,in:0,out:3,speed:1}],[],0,true,false,{...cfg,resolution:"1080p",fps:"30"});
+ expect(full.output).toMatchObject({width:1920,height:1080});
+ expect(full.count).toBe(90);
+ expect(full.windows[0]?.first).toBe(0);
+ expect(full.windows[full.windows.length-1]?.end).toBe(90);
+ for(const w of full.windows)expect((w.end-w.first+1)*full.output.width*full.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+ expect(()=>planReverseVideo([{...item,in:0,out:3.01,speed:1}],[],0,true,false,{...cfg,resolution:"1080p"})).toThrow();
+ const portrait=planReverseTimeline([{...item,in:0,out:2,speed:1,track:1}],[],[],{}, {},{...cfg,resolution:"1080p",aspect:"9:16"});
+ expect(portrait.output).toMatchObject({width:1080,height:1920});
+ expect(portrait.windows[portrait.windows.length-1]?.end).toBe(portrait.count);
 });

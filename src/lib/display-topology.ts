@@ -279,15 +279,18 @@ export function foldVisibleContentBounds(
 ):Region {
   const safeVisual=!!visual && Number.isFinite(visual.offsetTop) &&
     Number.isFinite(visual.height) && visual.height>0;
+  // Rotation/keyboard updates can temporarily invalidate just one axis.
+  // Retain the other valid restriction independently, with no invented hinge.
+  const safeVisualX=!!visual && Number.isFinite(visual.offsetLeft) &&
+    Number.isFinite(visual.width) && visual.width!>0;
   const top=Math.max(shell.top,content.top,Number.isFinite(headerBottom)?headerBottom:content.top,
     safeVisual?visual!.offsetTop:content.top);
   const bottom=Math.min(shell.top+shell.height,content.top+content.height,
     safeVisual?visual!.offsetTop+visual!.height:content.top+content.height);
   const left=Math.max(shell.left,content.left,
-    safeVisual && Number.isFinite(visual?.offsetLeft) ? visual!.offsetLeft! : content.left);
+    safeVisualX ? visual!.offsetLeft! : content.left);
   const right=Math.min(shell.left+shell.width,content.left+content.width,
-    safeVisual && Number.isFinite(visual?.offsetLeft) && Number.isFinite(visual?.width)
-      && visual!.width!>0 ? visual!.offsetLeft!+visual!.width! : content.left+content.width);
+    safeVisualX ? visual!.offsetLeft!+visual!.width! : content.left+content.width);
   return {left,top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
 }
 
