@@ -2220,3 +2220,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 .preview-evidence-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.375rem;}
 .preview-evidence-buttons > button {min-width:0;min-height:2.75rem;height:auto;white-space:normal;overflow-wrap:anywhere;}
 @media (max-width:359px) {.preview-evidence-buttons {grid-template-columns:minmax(0,1fr);}}
+
+/* Camera-specific actions wrap within the measured pane instead of spilling
+   across a hinge or into a neighboring tablet column. */
+.camera-diagnostic-catalog-grid .flex.flex-wrap > button {flex:1 1 9rem;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;height:auto;}

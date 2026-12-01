@@ -161,3 +161,13 @@ it("restores bounded manual timeline scale and the last editor tool panel with t
   expect(loadEditorProject().editorPanel).toBeUndefined();
  }finally{flushQueuedEditorProject();vi.unstubAllGlobals();vi.useRealTimers();}
 });
+
+it("restores exact selected transition and title across fold recreation without selecting deleted or ambiguous entries",()=>{
+ const transition={id:"t",aId:"one",bId:"two",track:1,type:"fade",dur:.5};
+ const overlay={id:"o",text:"Title",x:50,y:50,size:24,start:0,end:2};
+ const project={items:[item,{...item,id:"two",start:10}],transitions:[transition],overlays:[overlay],hidden:{},muted:{},selectedTransitionId:"t",selectedOverlayId:"o"};
+ expect(sanitizeEditorProject(project)).toMatchObject({selectedTransitionId:"t",selectedOverlayId:"o"});
+ expect(sanitizeEditorProject({...project,transitions:[transition,transition]}).selectedTransitionId).toBeUndefined();
+ expect(sanitizeEditorProject({...project,overlays:[]}).selectedOverlayId).toBeUndefined();
+ expect(sanitizeEditorProject({...project,selectedItemId:"one"}).selectedTransitionId).toBeUndefined();
+});

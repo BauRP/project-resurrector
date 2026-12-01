@@ -3,7 +3,7 @@ import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
 import { ReverseAudioPreview } from "./ReverseAudioPreview";
 import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
-import { planReverseVideo, renderReverseVideo } from "@/lib/editor-reverse-video";
+import { planReverseVideo, planReverseTimeline, renderReverseVideo } from "@/lib/editor-reverse-video";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
 import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
@@ -351,7 +351,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const playbackActive = useRef(playing);
   playbackActive.current = playing;
   const [selected, setSelected] = useState<string | null>(() => initialEditorProject.selectedItemId ?? null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(()=>initialEditorProject.selectedOverlayId??null);
   const [subState, setSubState] = useState<"off" | "working" | "on">("off");
   const [loading, setLoading] = useState(true);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -656,11 +656,11 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const { vTracks, aTracks, setVTracks, setATracks, addTrack } = useTimelineTracks({
     video: initialEditorProject.vTracks, audio: initialEditorProject.aTracks,
   });
-  const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(null);
+  const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(()=>initialEditorProject.selectedTransitionId??null);
   // Preserve the editor timeline across fold-driven Activity/WebView
   // recreation. Only local metadata; original media stays in IndexedDB.
-  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,timelineZoom:preferredZoom,editorPanel:panel});
-  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,timelineZoom:preferredZoom,editorPanel:panel};
+  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,timelineZoom:preferredZoom,editorPanel:panel});
+  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,timelineZoom:preferredZoom,editorPanel:panel};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
   const flushEditorProject = useCallback(() => {
@@ -677,7 +677,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
-  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,preferredZoom,panel,flushEditorProject]);
+  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,preferredZoom,panel,flushEditorProject]);
   useEffect(() => {
     const onHidden = () => { if (document.hidden) flushEditorProject(); };
     window.addEventListener("pagehide", flushEditorProject);
@@ -1029,9 +1029,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const renderRequested=config.outputMode==="render"||!choice.allowed;
       const videoItems=items.filter(i=>i.kind==="video");
       const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
-      if(renderRequested&&reverseEntry?.reverse){
-        const plan=planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted);
-        const file=await readPersistedClip(reverseEntry.mediaId);
+      if(renderRequested&&videoItems.some(i=>i.reverse)){
+        const plan=reverseEntry?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
+        const file=await readPersistedClip(plan.part.segment.mediaId);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderReverseVideo(plan,file.blob,file.duration,signal,progress,async mediaId=>{
           const audioFile=await readPersistedClip(mediaId);

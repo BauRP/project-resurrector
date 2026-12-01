@@ -7,7 +7,7 @@ import { buildAnonymousCameraReport } from "@/lib/diagnostic-export";
 import { loadStabilizationEvidence, saveStabilizationEvidence } from "@/lib/stabilization-evidence-store";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "@/lib/preview-sensor-observation";
 import { STABILIZATION_EVIDENCE_LIMIT } from "@/lib/stabilization-evidence-store";
-import { stabilizationTrialPlan, stabilizationTrialKey, selectStabilizationTrials, prioritizePreviewTrials, availablePreviewTrials, previewTrialCoverage, groupPreviewTrials } from "@/lib/stabilization-trial-plan";
+import { stabilizationTrialPlan, stabilizationTrialKey, selectStabilizationTrials, prioritizePreviewTrials, availablePreviewTrials, previewTrialCoverage, groupPreviewTrials, quickPreviewTrial } from "@/lib/stabilization-trial-plan";
 import { decideStabilizationForRecordedMode } from "@/lib/stabilization-policy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMulticamStore } from "@/lib/multicam-store";
@@ -443,7 +443,11 @@ export function CameraDiagnostics() {
   };
   const checkStabilization = async (cameraId: string) => {
     if (stabilizationBusy || rawBusy || recording || running || highSpeedState !== "idle") return;
-    if (!window.confirm("Проверить реальную EIS/OIS через Camera2 CaptureResult на " + cameraId + " в тестовой YUV 1280×720 сессии? Файл не записывается, WebView-камера должна быть свободна.")) return;
+    const modes=stabilizationTrialPlan(publicProfiles,[]);
+    const pending=stabilizationTrialPlan(publicProfiles,loadStabilizationEvidence());
+    const trial=quickPreviewTrial(modes,pending,cameraId,previewTrialCamera===cameraId?previewTrialMode:"");
+    if(!trial||liveAvailability.current[cameraId]===false){setStabilizationMessage("Для этой камеры нет доступного выбранного режима. Выберите заявленный режим вручную.");return;}
+    if (!window.confirm("Проверить реальную EIS/OIS через Camera2 CaptureResult на " + cameraId + " в YUV "+trial.width+"×"+trial.height+" / "+trial.fps+" FPS? Файл не записывается, WebView-камера должна быть свободна.")) return;
     const lease = gate.current.acquire("stabilization");
     if (!lease) return;
     stabilizationStop.current=false;
@@ -454,10 +458,11 @@ export function CameraDiagnostics() {
         if (mounted.current) setStabilizationMessage("Проверка EIS/OIS отложена: камера или ресурсы заняты.");
         return;
       }
-      if(stabilizationStop.current)return;
-      const result = await probeStabilization(cameraId, 1280, 720, 30);
-      const saved = result.cameraId === cameraId && result.width === 1280 &&
-        result.height === 720 && result.fpsRequested === 30 &&
+      if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent()||liveAvailability.current[cameraId]===false)return;
+      recordPreviewAttempt(previewAttempts,trial,false);savePreviewAttempts(previewAttempts);
+      const result = await probeStabilization(cameraId, trial.width, trial.height, trial.fps);
+      const saved = result.cameraId === cameraId && result.width === trial.width &&
+        result.height === trial.height && result.fpsRequested === trial.fps &&
         saveStabilizationEvidence(result);
       if (mounted.current) {
         if (saved) setStabilizationResults(loadStabilizationEvidence());
@@ -683,7 +688,8 @@ export function CameraDiagnostics() {
         <p className="text-muted-foreground">HDR-файл, редактор и экспорт не проверены. Цветовые фильтры не считаются аппаратным HDR/LOG.</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {c.raw && <Button size="sm" variant="outline" disabled={rawBusy || stabilizationBusy || recording || running || highSpeedState !== "idle"} onClick={() => void testRaw(c.cameraId)}>Снять настоящий DNG · CAM {c.cameraId}</Button>}
-          <Button size="sm" variant="outline" disabled={stabilizationBusy || rawBusy || recording || running || highSpeedState !== "idle"} onClick={() => void checkStabilization(c.cameraId)}>Проверить OIS/EIS · CAM {c.cameraId}</Button>
+          <Button size="sm" variant="outline" disabled={stabilizationBusy || rawBusy || recording || running || highSpeedState !== "idle"||availability[c.cameraId]===false||!quickPreviewTrial(allPreviewTrials,sensorPendingTrials,c.cameraId,previewTrialCamera===c.cameraId?previewTrialMode:"")} onClick={() => void checkStabilization(c.cameraId)}>Проверить OIS/EIS · CAM {c.cameraId}</Button>
+          <Button size="sm" variant="outline" disabled={stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle"} onClick={()=>choosePreview(c.cameraId,"")}>Выбрать режимы CAM {c.cameraId}</Button>
         </div>
         {evidence.length>0&&<div className="preview-evidence-navigation" aria-label={"Результаты камеры "+c.cameraId}>
           <p className="font-medium">Сохранённые пробы: {evidence.length} · страница {view.page+1}/{view.pages}</p>

@@ -1,6 +1,6 @@
 import type {EditorExportConfig} from "./editor-render-bridge";
 import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions,type SimpleVideoSegment,type SimpleOverlay} from "./editor-webm-render";
-import {paintSequentialFrame,type SequentialPart} from "./editor-sequential-render";
+import {paintSequentialFrame,planSequentialVideoRender,type SequentialPart,type SequentialTransition,type SequentialTransitionWindow} from "./editor-sequential-render";
 import {awaitEditorExportStep} from "./editor-export-deadline";
 import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
@@ -29,19 +29,47 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  const part:SequentialPart={segment:{...item},timelineStart:0,timelineEnd:validated.duration,muteSource,hideSource:hidden};
  const audioParts=planSequentialAudio(separate,mutedAudio,validated.duration);
  if(!muteSource)audioParts.unshift({mediaId:item.mediaId,start:0,in:item.in,out:item.out,speed:item.speed,reverse:true});
- return {part,overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts};
+ return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts};
 }
 export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
+/** A short contiguous mixed-direction timeline shares the same existing
+ * decoded-frame budget, transition model, and original audio ownership. */
+export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
+ const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
+ if(ordered.length<2||!ordered.some(i=>i.reverse))throw Error("Нужны несколько клипов, включая обратный.");
+ let end=0;
+ for(const clip of ordered){
+  if(Math.abs(clip.start-end)>1e-6)throw Error("Обратный монтаж пока поддерживает последовательные клипы без пропусков и наложения.");
+  end=clip.start+(clip.out-clip.in)/clip.speed;
+ }
+ const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden);
+ const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+ const count=Math.ceil(base.duration*encoding.fps);
+ if(!["360p","720p"].includes(config.resolution)||encoding.fps>30||base.duration>3||count*output.width*output.height*4>REVERSE_FRAME_BUDGET)
+  throw Error("Обратный монтаж: 360p/720p, 24–30 FPS, до 3 с в пределах 48 МиБ кадров.");
+ const parts=base.parts.map((p,i)=>({...p,segment:{...p.segment,reverse:ordered[i]!.reverse}}));
+ const audioParts=[...(base.audioParts??[])];
+ for(const p of parts){
+  assertExportColorBudget([p.hideSource?undefined:p.segment.color],output.width,output.height,encoding.fps);
+  if(!p.muteSource)audioParts.push({mediaId:p.segment.mediaId,start:p.timelineStart,in:p.segment.in,out:p.segment.out,speed:p.segment.speed,...(p.segment.reverse?{reverse:true}:{})});
+ }
+ return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts};
+}
 /** Sample the middle of each output interval, never the exclusive source end. */
-export function reverseVideoSampleTime(plan:ReverseVideoPlan,index:number):number{
+export function reverseTimelineSample(plan:ReverseVideoPlan,index:number):{part:SequentialPart;time:number;sourceTime:number}{
  if(!Number.isInteger(index)||index<0||index>=plan.count)throw Error("Некорректный номер кадра.");
- const s=plan.part.segment;
- const from=index/plan.encoding.fps,to=Math.min(plan.duration,(index+1)/plan.encoding.fps);
- return Math.max(s.in,s.out-(from+to)/2*s.speed);
+ const from=index/plan.encoding.fps,to=Math.min(plan.duration,(index+1)/plan.encoding.fps),time=(from+to)/2;
+ const part=plan.parts.find(p=>time>=p.timelineStart&&time<p.timelineEnd)??plan.parts[plan.parts.length-1]!;
+ const s=part.segment,elapsed=Math.max(0,time-part.timelineStart)*s.speed;
+ return {part,time,sourceTime:Math.max(s.in,Math.min(s.out,s.reverse?s.out-elapsed:s.in+elapsed))};
+}
+export function reverseVideoSampleTime(plan:ReverseVideoPlan,index:number):number{
+ return reverseTimelineSample(plan,index).sourceTime;
 }
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void,audioLoader?:SequentialAudioLoader):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");
  const {output,encoding,part}=plan,container=editorOutputContainer(encoding.mime);
+ const decodedDurations=new Map<string,number>();
  if(typeof MediaRecorder==="undefined"||!MediaRecorder.isTypeSupported(encoding.mime)||typeof AudioContext==="undefined")
   throw Error("Кодировщик обратного видео недоступен.");
  if(!source.type.startsWith("video/")||source.size<1024)throw Error("Исходное видео недоступно.");
@@ -63,43 +91,56 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   timer=setTimeout(abort,65000);
   video.muted=true;video.playsInline=true;video.preload="auto";
   video.style.cssText="position:fixed;left:-9999px;top:0;width:1px;height:1px;pointer-events:none";
-  document.body.appendChild(video);url=URL.createObjectURL(source);
-  await guard(new Promise<void>((resolve,reject)=>{
-   video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(Error("Исходное видео не декодируется."));
-   video.src=url!;video.load();
-  }),6500,"Исходное видео не открылось.");
-  if(video.videoWidth*video.videoHeight>1920*1080||!video.videoWidth||!video.videoHeight||
-     !canExportSegmentThrough(video.duration,storedDuration,part.segment.out))
-   throw Error("Для обратного видео нужен декодируемый источник до Full HD с известными границами.");
-  const decodedDuration=video.duration;
-  // Seek in forward source order for decoder locality; store into reverse
-  // output order. Every snapshot is made only from an actual decoded frame.
-  for(let index=plan.count-1;index>=0;index--){
-   const target=reverseVideoSampleTime(plan,index);
-   if(controller.signal.aborted)throw Error("Экспорт отменён.");
-   if(video.seeking||Math.abs(video.currentTime-target)>.001||!isEditorDecodedFrameReady(video)){
-    await guard(new Promise<void>((resolve,reject)=>{
-     const ready=()=>{if(!video.seeking&&Math.abs(video.currentTime-target)<.08&&isEditorDecodedFrameReady(video))resolve();};
-     video.onseeked=ready;video.onloadeddata=ready;video.oncanplay=ready;
-     video.onerror=()=>reject(Error("Кадр обратного видео недоступен."));
-     try{video.currentTime=target;ready();}catch(error){reject(error);}
-    }),3500,"Не удалось получить кадр обратного видео.");
+  document.body.appendChild(video);
+  const samples=Array.from({length:plan.count},(_,index)=>({index,...reverseTimelineSample(plan,index)}));
+  let captured=0;
+  for(const current of plan.parts){
+   const selected=samples.filter(s=>s.part===current).sort((a,b)=>a.sourceTime-b.sourceTime);
+   if(!selected.length)continue;
+   const original=current.segment.mediaId===part.segment.mediaId?{blob:source,duration:storedDuration}:
+    await guard((async()=>{if(!audioLoader)throw Error("Источник видеоклипа недоступен.");return audioLoader(current.segment.mediaId);})(),13500,"Исходный клип не загрузился.");
+   if(!original.blob.type.startsWith("video/")||original.blob.size<1024)throw Error("Исходный клип недоступен.");
+   url=URL.createObjectURL(original.blob);
+   await guard(new Promise<void>((resolve,reject)=>{
+    video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(Error("Исходное видео не декодируется."));
+    video.src=url!;video.load();
+   }),6500,"Исходное видео не открылось.");
+   if(video.videoWidth*video.videoHeight>1920*1080||!video.videoWidth||!video.videoHeight||
+      !canExportSegmentThrough(video.duration,original.duration,current.segment.out))
+    throw Error("Для обратного видео нужен декодируемый источник до Full HD с известными границами.");
+   decodedDurations.set(current.segment.mediaId,Number.isFinite(video.duration)&&video.duration>0?video.duration:original.duration??0);
+   for(const sample of selected){
+    const target=sample.sourceTime;
+    if(controller.signal.aborted)throw Error("Экспорт отменён.");
+    if(video.seeking||Math.abs(video.currentTime-target)>.001||!isEditorDecodedFrameReady(video)){
+     await guard(new Promise<void>((resolve,reject)=>{
+      const ready=()=>{if(!video.seeking&&Math.abs(video.currentTime-target)<.08&&isEditorDecodedFrameReady(video))resolve();};
+      video.onseeked=ready;video.onloadeddata=ready;video.oncanplay=ready;
+      video.onerror=()=>reject(Error("Кадр обратного видео недоступен."));
+      try{video.currentTime=target;ready();}catch(error){reject(error);}
+     }),3500,"Не удалось получить кадр обратного видео.");
+    }
+    if(!isEditorDecodedFrameReady(video))throw Error("Кадр обратного видео не декодирован.");
+    video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
+    paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,sample.time,plan.transitions);
+    frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
+    progress(45*++captured/plan.count);
    }
-   if(!isEditorDecodedFrameReady(video))throw Error("Кадр обратного видео не декодирован.");
-   paintSequentialFrame(ctx,video,part,plan.overlays,output.width,output.height,index/encoding.fps);
-   frames[index]=ctx.getImageData(0,0,output.width,output.height);
-   progress(45*(plan.count-index)/plan.count);
+   video.onloadedmetadata=null;video.pause();video.removeAttribute("src");video.load();
+   URL.revokeObjectURL(url);url=undefined;
   }
-  video.pause();video.removeAttribute("src");video.load();video.remove();URL.revokeObjectURL(url);url=undefined;
+  if(captured!==plan.count)throw Error("Не все кадры монтажного проекта получены.");
+  video.remove();
   releaseExportColor(ctx);
   audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
   if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Частота аудиомикшера недоступна.");
   destination=audio.createMediaStreamDestination();
-  const sourceDuration=Number.isFinite(decodedDuration)&&decodedDuration>0?decodedDuration:storedDuration??0;
+  const sourceDuration=decodedDurations.get(part.segment.mediaId)??storedDuration??0;
   const prepared=await prepareSequentialAudio(plan.audioParts,async mediaId=>{
    if(mediaId===part.segment.mediaId)return {blob:source,duration:sourceDuration};
    if(!audioLoader)throw Error("Источник отдельного звукового клипа недоступен.");
-   return audioLoader(mediaId);
+   const original=await audioLoader(mediaId);
+   return {...original,duration:decodedDurations.get(mediaId)??original.duration};
   },audio,guard);
   await guard(audio.resume(),3500,"Аудиомикшер не запущен.");
   if(audio.state!=="running")throw Error("Аудиомикшер недоступен.");

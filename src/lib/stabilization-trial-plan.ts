@@ -115,3 +115,13 @@ export function groupPreviewTrials(trials:readonly StabilizationTrial[],pendingI
   {label:"Изображение подтверждено",trials:trials.filter(t=>!pendingImages.has(stabilizationTrialKey(t)))},
  ].filter(g=>g.trials.length>0);
 }
+
+/** Quick stabilization always uses the current lens's actual plan.
+ * An explicit exact choice is never substituted; otherwise prefer a
+ * still-unconfirmed mode, then a previously declared mode for repeat checks. */
+export function quickPreviewTrial(all:readonly StabilizationTrial[],pending:readonly StabilizationTrial[],cameraId:string,exactKey:string):StabilizationTrial|undefined{
+ const modes=all.filter(t=>t.cameraId===cameraId);
+ if(exactKey)return modes.find(t=>stabilizationTrialKey(t)===exactKey);
+ const pendingKeys=new Set(pending.map(stabilizationTrialKey));
+ return modes.find(t=>pendingKeys.has(stabilizationTrialKey(t)))??modes[0];
+}

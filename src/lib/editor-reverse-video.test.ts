@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,reverseVideoSampleTime,REVERSE_FRAME_BUDGET} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,REVERSE_FRAME_BUDGET} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -38,4 +38,18 @@ it("mixes original and independent audio for reverse video without duplicating d
  expect(planReverseVideo([item,detached],[],0,false,false,cfg,{a2:true}).audioParts).toEqual([]);
  expect(()=>planReverseVideo([item,{...music,out:2}],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([item,{...music,track:0}],[],0,false,false,cfg)).toThrow();
+});
+
+it("renders a mixed-direction contiguous timeline with exact cuts, audio ownership and supported transitions",()=>{
+ const a={...item,id:"a",track:1},b={...item,id:"b",mediaId:"b",track:1,start:1,in:1,out:2,speed:1,reverse:false};
+ const plan=planReverseTimeline([b,a],[],[{id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:.5}],{}, {},cfg);
+ expect(plan.count).toBe(48);
+ expect(reverseTimelineSample(plan,23).part.segment.mediaId).toBe("a");
+ expect(reverseTimelineSample(plan,24).part.segment.mediaId).toBe("b");
+ expect(reverseVideoSampleTime(plan,24)).toBeCloseTo(1+1/48);
+ expect(plan.transitions[0]?.center).toBe(1);
+ expect(plan.audioParts.map(p=>[p.mediaId,p.start,!!p.reverse])).toEqual([["a",0,true],["b",1,false]]);
+ expect(()=>planReverseTimeline([a,{...b,start:1.1}],[],[],{}, {},cfg)).toThrow();
+ expect(()=>planReverseTimeline([a,{...b,start:.9}],[],[],{}, {},cfg)).toThrow();
+ expect(()=>planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution:"720p"})).toThrow();
 });

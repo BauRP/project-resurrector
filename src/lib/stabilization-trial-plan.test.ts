@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials,availablePreviewTrials,previewTrialCoverage,groupPreviewTrials} from "./stabilization-trial-plan";
+import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials,availablePreviewTrials,previewTrialCoverage,groupPreviewTrials,quickPreviewTrial} from "./stabilization-trial-plan";
 import type {NativeCameraProfile} from "./native";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const c={cameraId:"rear",sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]} as NativeCameraProfile;
@@ -116,4 +116,12 @@ it("groups real modes by image evidence without altering their exact identities"
  const groups=groupPreviewTrials(all,new Set(all.slice(1).map(stabilizationTrialKey)));
  expect(groups[0]?.trials).toEqual(all.slice(1));
  expect(groups[1]?.trials.map(stabilizationTrialKey)).toEqual([key]);
+});
+
+it("chooses a pending declared mode for a specific lens without inventing HD or substituting an exact request",()=>{
+ const modes=[{cameraId:"rear",width:640,height:480,fps:25},{cameraId:"rear",width:800,height:600,fps:30},{cameraId:"front",width:1280,height:720,fps:30}];
+ expect(quickPreviewTrial(modes,modes.slice(1),"rear","")).toEqual(modes[1]);
+ expect(quickPreviewTrial(modes,[],"rear","")).toEqual(modes[0]);
+ expect(quickPreviewTrial(modes,modes,"rear",stabilizationTrialKey(modes[2]!))).toBeUndefined();
+ expect(quickPreviewTrial(modes,modes,"missing","")).toBeUndefined();
 });
