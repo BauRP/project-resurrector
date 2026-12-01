@@ -91,3 +91,10 @@ it("exports only anonymous observed physical member counts, not local physical I
  expect(report.stabilizationTests[0]?.physicalObservation).toEqual({observedMemberCount:2,memberFrameCounts:[2,1],unknownFrames:0,recordingVerified:false});
  expect(JSON.stringify(report)).not.toContain("private-");
 });
+
+it("includes live encoder candidates anonymously and distinguishes declarations from measured synthetic frames",()=>{
+ const mode={name:"SECRET-ENCODER-LIVE",mime:"video/avc",width:1280,height:720,fps:30};
+ const report=buildAnonymousCameraReport({nativeCameras:[],modes:[],mp4:null,checkedAt:"2026-12-01",encoderCandidates:[mode,mode]});
+ expect(report.encoderPracticalCoverage).toEqual([{mime:"video/avc",width:1280,height:720,fps:30,syntheticFramesConfirmed:false,cameraRecordingVerified:false}]);
+ expect(JSON.stringify(report)).not.toContain("SECRET-ENCODER-LIVE");
+});

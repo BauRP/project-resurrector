@@ -49,7 +49,10 @@ it("renders a mixed-direction contiguous timeline with exact cuts, audio ownersh
  expect(reverseVideoSampleTime(plan,24)).toBeCloseTo(1+1/48);
  expect(plan.transitions[0]?.center).toBe(1);
  expect(plan.audioParts.map(p=>[p.mediaId,p.start,!!p.reverse])).toEqual([["a",0,true],["b",1,false]]);
- expect(()=>planReverseTimeline([a,{...b,start:1.1}],[],[],{}, {},cfg)).toThrow();
+ const withGap=planReverseTimeline([a,{...b,start:1.2}],[],[],{}, {},cfg);
+ expect(reverseTimelineSample(withGap,25).gap).toBe(true);
+ expect(()=>reverseVideoSampleTime(withGap,25)).toThrow();
+ expect(withGap.duration).toBeCloseTo(2.2);
  expect(()=>planReverseTimeline([a,{...b,start:.9}],[],[],{}, {},cfg)).toThrow();
  expect(()=>planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution:"720p"})).toThrow();
 });
@@ -66,4 +69,18 @@ it("composites mixed reverse/forward layers with correct sliced source time and 
  expect(()=>planReverseTimeline([a,b,{...b,id:"c",mediaId:"c",track:3}],[],[],{}, {},cfg)).toThrow();
  const hidden=planReverseTimeline([a,b],[],[],{v2:true},{v2:true},cfg);
  expect(hidden.parts[1]?.layer?.hideSource).toBe(true);expect(hidden.audioParts).toHaveLength(1);
+});
+
+it("keeps leading and interior black intervals at their exact timeline positions without shifting audio or permitting a transition across a gap",()=>{
+ const a={...item,id:"a",track:1,start:.25,in:2,out:3,speed:2};
+ const b={...item,id:"b",mediaId:"b",track:1,start:1,in:0,out:.5,speed:1,reverse:false};
+ const plan=planReverseTimeline([a,b],[],[],{}, {},cfg);
+ expect(plan.duration).toBe(1.5);expect(plan.count).toBe(36);
+ expect(reverseTimelineSample(plan,0).gap).toBe(true);
+ expect(reverseTimelineSample(plan,6).sourceTime).toBeCloseTo(3-1/24);
+ expect(reverseTimelineSample(plan,20).gap).toBe(true);
+ expect(reverseTimelineSample(plan,24).sourceTime).toBeCloseTo(1/48);
+ expect(plan.audioParts.map(p=>p.start)).toEqual([.25,1]);
+ expect(()=>planReverseTimeline([a,b],[],[{id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:.2}],{}, {},cfg)).toThrow();
+ expect(planReverseTimeline([a],[],[],{}, {},cfg).duration).toBe(.75);
 });

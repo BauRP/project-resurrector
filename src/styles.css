@@ -2236,3 +2236,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 @media (min-width:800px) {
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .encoder-query-choice {max-width:32rem;}
 }
+
+/* The camera-card shortcut focuses the existing mode selector inside its pane. */
+.preview-diagnostic-camera-choice select:focus-visible {outline:2px solid hsl(var(--primary));outline-offset:2px;}
+.preview-diagnostic-camera-choice select {scroll-margin-block:1rem;}

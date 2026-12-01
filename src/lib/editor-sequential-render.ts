@@ -65,6 +65,7 @@ export function planSequentialVideoRender(
   overlays: readonly SimpleOverlay[],
   transitions: number|readonly SequentialTransition[],
   muted:Record<string,boolean>, hidden:Record<string,boolean>,
+  preserveGaps=false,
 ): SequentialRenderPlan {
   const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
   if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
@@ -94,11 +95,12 @@ export function planSequentialVideoRender(
     // Each interval can use the existing bounded two-decoder renderer.
     const times=originalParts.flatMap(p=>[p.timelineStart,p.timelineEnd]).sort((a,b)=>a-b);
     const boundaries=times.filter((t,i)=>i===0||t-times[i-1]!>1e-6);
-    if(boundaries[0]!==0)throw Error("Монтаж с наложением должен начинаться с нуля.");
+    if(!preserveGaps&&boundaries[0]!==0)throw Error("Монтаж с наложением должен начинаться с нуля.");
     const track=(p:SequentialPart)=>(p.segment as SimpleVideoSegment&{track:number}).track;
     for(let i=0;i<boundaries.length-1;i++){
       const start=boundaries[i]!,end=boundaries[i+1]!;
       const active=originalParts.filter(p=>p.timelineStart<=start+1e-6&&p.timelineEnd>=end-1e-6).sort((a,b)=>track(a)-track(b));
+      if(preserveGaps&&!active.length)continue;
       if(end-start<.25||!active.length||active.length>2||(active.length===2&&track(active[0]!)===track(active[1]!)))
         throw Error("Наложение поддерживает две разные дорожки, без пропусков и участков короче 0,25 секунды.");
       const slice=(p:SequentialPart):SequentialPart=>({
@@ -113,10 +115,10 @@ export function planSequentialVideoRender(
     expected=boundaries[boundaries.length-1]!;
   }else{
     for(const p of originalParts){
-      if(Math.abs(p.timelineStart-expected)>.08)throw Error("На таймлайне есть пропуск.");
+      if(!preserveGaps&&Math.abs(p.timelineStart-expected)>.08)throw Error("На таймлайне есть пропуск.");
       const duration=p.timelineEnd-p.timelineStart;
-      parts.push({...p,timelineStart:expected,timelineEnd:expected+duration});
-      expected+=duration;
+      if(preserveGaps){parts.push(p);expected=p.timelineEnd;}
+      else{parts.push({...p,timelineStart:expected,timelineEnd:expected+duration});expected+=duration;}
     }
   }
   if(expected>120)
@@ -140,7 +142,7 @@ export function planSequentialVideoRender(
          b.id!==tr.bId||a.track!==tr.track||b.track!==tr.track||
          ordered.filter(x=>x.id===tr.aId).length!==1||ordered.filter(x=>x.id===tr.bId).length!==1||
          boundaries.has(index)||tr.dur>Math.min(left.timelineEnd-left.timelineStart,right.timelineEnd-right.timelineStart)+1e-8||
-         (hasOverlap&&Math.abs(left.timelineEnd-right.timelineStart)>1e-6))
+         ((hasOverlap||preserveGaps)&&Math.abs(left.timelineEnd-right.timelineStart)>1e-6))
         throw Error("Переход не связан с двумя соседними клипами или имеет недопустимую длительность.");
       const window:SequentialTransitionWindow={type:tr.type,center:right.timelineStart,duration:tr.dur,...(hasOverlap?{track:tr.track}:{})};
       // A single lane cannot apply two distinct effects at once. Different

@@ -1032,7 +1032,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const videoItems=items.filter(i=>i.kind==="video");
       const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
       if(renderRequested&&videoItems.some(i=>i.reverse)){
-        const plan=reverseEntry?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
+        const plan=reverseEntry&&reverseEntry.start===0?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
         const file=await readPersistedClip(plan.part.segment.mediaId);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderReverseVideo(plan,file.blob,file.duration,signal,progress,async mediaId=>{

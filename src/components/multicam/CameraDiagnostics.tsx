@@ -24,7 +24,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { CameraDiscoveryEpoch } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -74,6 +74,7 @@ export function CameraDiagnostics() {
   const [evidencePages,setEvidencePages]=useState<Record<string,number>>({});
   const [previewSelection,setPreviewSelection]=useState(readPreviewSelection);
   const previewTrialCamera=previewSelection.cameraId,previewTrialMode=previewSelection.modeKey;
+  const previewCameraSelect=useRef<HTMLSelectElement|null>(null);
   const choosePreview=(cameraId:string,modeKey:string)=>{const choice={cameraId,modeKey};setPreviewSelection(choice);savePreviewSelection(choice);};
   const [stabilizationResults, setStabilizationResults] = useState<StabilizationProbeResult[]>(() => loadStabilizationEvidence());
   const [stabilizationMessage, setStabilizationMessage] = useState("");
@@ -117,6 +118,7 @@ export function CameraDiagnostics() {
       // and an in-progress scan must not finish for a disconnected lens.
       job.current?.abort();
       dualJob.current?.abort();
+      encoderJob.current?.abort();
       stabilizationStop.current=true;
       if (mounted.current) {
         // The old UI must not offer a lens that was just unplugged while
@@ -128,6 +130,7 @@ export function CameraDiagnostics() {
         previewAttempts.sensor.clear();previewAttempts.image.clear();savePreviewAttempts(previewAttempts);
         setEvidencePages({});
         setCameraModePlans({});
+        setEncoder(null);setEncoderModes([]);setEncoderChoice("");
       }
       refresh();
     };
@@ -375,7 +378,12 @@ export function CameraDiagnostics() {
       setEncoder(null);
       const result = await MultiCamNative.getEncoderSupport(mode);
       if(!encoderQueryMatches(mode,result))throw Error("Получен ответ другого режима.");
-      if (mounted.current) setEncoder(result);
+      if (mounted.current){
+        setEncoder(result);
+        const candidates=encoderModesFromQuery(mode,result);
+        setEncoderModes(old=>mergeEncoderProbeModes(candidates,old));
+        setEncoderNotice("Заявлено кандидатов для практической пробы: "+candidates.length+". Реальные кадры ещё не проверены.");
+      }
     } catch (e) {
       if (mounted.current) setError("Не удалось запросить кодировщики: " + String(e));
     } finally { if (mounted.current) setEncoderBusy(false); }
@@ -385,7 +393,7 @@ export function CameraDiagnostics() {
     setEncoderBusy(true);
     try{
       const {audit}=await cameraAudit.getPassport();
-      if(mounted.current){setEncoderModes(encoderProbePlan(audit));setEncoderProofs(readEncoderProbeProofs());setEncoderNotice("План доступных прямых YUV-проб загружен. Камера не открывалась.");}
+      if(mounted.current){setEncoderModes(old=>mergeEncoderProbeModes(encoderProbePlan(audit),old));setEncoderProofs(readEncoderProbeProofs());setEncoderNotice("План доступных прямых YUV-проб загружен. Камера не открывалась.");}
     }catch{if(mounted.current)setEncoderNotice("Сохранённый план кодировщиков недоступен.");}
     finally{if(mounted.current)setEncoderBusy(false);}
   };
@@ -414,8 +422,9 @@ export function CameraDiagnostics() {
           const large=mode.width*mode.height>1920*1080;
           const uncertain=current.thermal==="unknown"||current.storage==="unknown"||current.battery==="unknown";
           if((large||count>0)&&uncertain)return false;
-          const {audit}=await cameraAudit.getPassport();
-          if(!active()||!encoderProbePlan(audit).some(m=>encoderProbeKey(m)===encoderProbeKey(mode)))return false;
+          const request={width:mode.width,height:mode.height,fps:mode.fps};
+          const live=await MultiCamNative.getEncoderSupport(request);
+          if(!active()||!encoderModesFromQuery(request,live).some(m=>encoderProbeKey(m)===encoderProbeKey(mode)))return false;
           setEncoderChoice(encoderProbeKey(mode));
           setEncoderNotice("Кодировщик обрабатывает четыре кадра: "+mode.width+"×"+mode.height+" / "+mode.fps+" FPS…");
           return true;
@@ -596,6 +605,7 @@ export function CameraDiagnostics() {
         fullMp4Proofs:(await import("@/lib/native-diagnostic-frame-decode")).readDiagnosticFrameDecodeProofs(),
         fullWebmProofs:(await import("@/lib/diagnostic-full-decode-evidence")).readDiagnosticWebmDecodeProofs(),
         encoderProofs:readEncoderProbeProofs(),
+        encoderCandidates:encoderModes,
       });
       const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
       const a = document.createElement("a");
@@ -678,7 +688,7 @@ export function CameraDiagnostics() {
       <p className="pt-2 text-xs font-semibold break-words">Camera2: {catalogSummary.publicIdCount} отдельных системных ID; логических групп с раскрытыми физическими участниками: {catalogSummary.logicalGroupsWithMembers}.</p>
       <p className="text-xs break-words text-muted-foreground">Раскрыто уникальных физических ID: {catalogSummary.declaredPhysicalIdCount}; из них отдельно перечислены: {catalogSummary.separatelyListedPhysicalIdCount}, только внутри групп: {catalogSummary.physicalOnlyIdCount}. Эти числа не являются количеством объективов телефона.</p>
       {catalogSummary.ambiguousPublicIdCount>0&&<p role="status" className="text-xs break-words text-muted-foreground">Повторяющиеся системные ID: {catalogSummary.ambiguousPublicIdCount}. Их отдельные пробы недоступны до обновления списка.</p>}
-      {isNative()&&<div className="preview-diagnostic-actions flex flex-wrap gap-2"><label className="preview-diagnostic-camera-choice text-xs">Камера для практической проверки<select aria-label="Камера для практической проверки" value={previewTrialCamera} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>choosePreview(e.target.value,"")} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все доступные камеры (по очереди)</option>{previewTrialCamera&&!publicProfiles.some(c=>c.cameraId===previewTrialCamera)&&<option value={previewTrialCamera} disabled>Сохранённая камера недоступна</option>}{publicProfiles.map(c=><option key={c.cameraId} value={c.cameraId}>CAM {c.cameraId} · {c.facing}{availability[c.cameraId]===false?" · недоступна":""}</option>)}</select></label>{previewTrialCamera&&<label className="preview-diagnostic-mode-choice text-xs">Режим предпросмотра<select aria-label="Режим предпросмотра" value={previewTrialMode} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>choosePreview(previewTrialCamera,e.target.value)} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все заявленные режимы камеры</option>{previewTrialMode&&!selectedPreviewModes.some(m=>stabilizationTrialKey(m)===previewTrialMode)&&<option value={previewTrialMode} disabled>Сохранённый режим недоступен</option>}{previewModeGroups.map(g=><optgroup key={g.label} label={g.label}>{g.trials.map(m=><option key={stabilizationTrialKey(m)} value={stabilizationTrialKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</optgroup>)}</select></label>}<Button size="sm" disabled={!selectedPreviewRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации ({selectedPreviewRemaining})</Button><Button size="sm" variant="outline" disabled={!selectedImageRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan(true)}>Продолжить проверку изображения ({selectedImageRemaining})</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
+      {isNative()&&<div className="preview-diagnostic-actions flex flex-wrap gap-2"><label className="preview-diagnostic-camera-choice text-xs">Камера для практической проверки<select ref={previewCameraSelect} aria-label="Камера для практической проверки" value={previewTrialCamera} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>choosePreview(e.target.value,"")} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все доступные камеры (по очереди)</option>{previewTrialCamera&&!publicProfiles.some(c=>c.cameraId===previewTrialCamera)&&<option value={previewTrialCamera} disabled>Сохранённая камера недоступна</option>}{publicProfiles.map(c=><option key={c.cameraId} value={c.cameraId}>CAM {c.cameraId} · {c.facing}{availability[c.cameraId]===false?" · недоступна":""}</option>)}</select></label>{previewTrialCamera&&<label className="preview-diagnostic-mode-choice text-xs">Режим предпросмотра<select aria-label="Режим предпросмотра" value={previewTrialMode} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>choosePreview(previewTrialCamera,e.target.value)} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все заявленные режимы камеры</option>{previewTrialMode&&!selectedPreviewModes.some(m=>stabilizationTrialKey(m)===previewTrialMode)&&<option value={previewTrialMode} disabled>Сохранённый режим недоступен</option>}{previewModeGroups.map(g=><optgroup key={g.label} label={g.label}>{g.trials.map(m=><option key={stabilizationTrialKey(m)} value={stabilizationTrialKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</optgroup>)}</select></label>}<Button size="sm" disabled={!selectedPreviewRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации ({selectedPreviewRemaining})</Button><Button size="sm" variant="outline" disabled={!selectedImageRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan(true)}>Продолжить проверку изображения ({selectedImageRemaining})</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
       {(selectedSensorPending.length>selectedPreviewRemaining||selectedImagePending.length>selectedImageRemaining)&&<p role="status" className="preview-unavailable-notice text-xs text-muted-foreground break-words">Часть выбранных режимов сейчас недоступна. Они остаются в списке непроверенных и станут доступны при освобождении камеры.</p>}
       {previewSelectionUnavailable&&<p role="status" className="preview-unavailable-notice text-xs text-muted-foreground">Сохранённый выбор пока отсутствует в каталоге. Выберите другую камеру или режим вручную; автоматической подмены не будет.</p>}
       {previewTrialTotal>STABILIZATION_EVIDENCE_LIMIT&&<p className="preview-unavailable-notice text-xs text-muted-foreground">Каталог содержит больше режимов, чем журнал хранит одновременно ({STABILIZATION_EVIDENCE_LIMIT}). Подтверждённые изображения сохраняются приоритетно; при заполнении журнала старые результаты могут быть вытеснены.</p>}
@@ -699,7 +709,7 @@ export function CameraDiagnostics() {
         <div className="mt-2 flex flex-wrap gap-2">
           {c.raw && <Button size="sm" variant="outline" disabled={rawBusy || stabilizationBusy || recording || running || highSpeedState !== "idle"} onClick={() => void testRaw(c.cameraId)}>Снять настоящий DNG · CAM {c.cameraId}</Button>}
           <Button size="sm" variant="outline" disabled={stabilizationBusy || rawBusy || recording || running || highSpeedState !== "idle"||availability[c.cameraId]===false||!quickPreviewTrial(allPreviewTrials,sensorPendingTrials,c.cameraId,previewTrialCamera===c.cameraId?previewTrialMode:"")} onClick={() => void checkStabilization(c.cameraId)}>Проверить OIS/EIS · CAM {c.cameraId}</Button>
-          <Button size="sm" variant="outline" disabled={stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle"} onClick={()=>choosePreview(c.cameraId,"")}>Выбрать режимы CAM {c.cameraId}</Button>
+          <Button size="sm" variant="outline" disabled={stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle"} onClick={()=>{choosePreview(c.cameraId,"");previewCameraSelect.current?.focus({preventScroll:true});previewCameraSelect.current?.scrollIntoView({block:"nearest"});}}>Выбрать режимы CAM {c.cameraId}</Button>
         </div>
         {evidence.length>0&&<div className="preview-evidence-navigation" aria-label={"Результаты камеры "+c.cameraId}>
           <p className="font-medium">Сохранённые пробы: {evidence.length} · страница {view.page+1}/{view.pages}</p>

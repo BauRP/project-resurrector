@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -65,4 +65,14 @@ it("offers exact SD/HD/UHD declaration queries plus saved vendor modes and rejec
  expect(modes.some(m=>m.width===99999)).toBe(false);
  expect(encoderQueryMatches(custom,{...custom,fps:30})).toBe(false);
  expect(encoderQueryMatches(custom,custom)).toBe(true);
+});
+
+it("turns exact fresh MediaCodec declarations into distinct practical candidates without counting them as proof",()=>{
+ const request={width:1280,height:720,fps:30};
+ const row={encoderName:mode.name,mime:mode.mime,declaredSizeRate:true};
+ const response={...request,source:"native",encoders:[row,row,{...row,encoderName:"rejected",declaredSizeRate:false},{...row,mime:"audio/aac"}]} as import("./native").NativeEncoderSupport;
+ expect(encoderModesFromQuery(request,response)).toEqual([mode]);
+ expect(encoderModesFromQuery({...request,fps:60},response)).toEqual([]);
+ expect(mergeEncoderProbeModes([mode],encoderModesFromQuery(request,response))).toEqual([mode]);
+ expect(encoderProbeConfirmed(mode,[])).toBe(false);
 });

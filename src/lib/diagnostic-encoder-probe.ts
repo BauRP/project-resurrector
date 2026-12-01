@@ -97,3 +97,13 @@ export function encoderQueryModes(modes:readonly EncoderProbeMode[]):EncoderQuer
 export function encoderQueryMatches(request:EncoderQueryMode,response:EncoderQueryMode):boolean{
  return !!response&&request.width===response.width&&request.height===response.height&&request.fps===response.fps;
 }
+
+export function mergeEncoderProbeModes(...groups:readonly (readonly EncoderProbeMode[])[]):EncoderProbeMode[]{
+ const modes=new Map<string,EncoderProbeMode>();
+ for(const group of groups)for(const mode of group)if(validMode(mode))modes.set(encoderProbeKey(mode),mode);
+ return [...modes.values()].slice(0,256);
+}
+export function encoderModesFromQuery(request:EncoderQueryMode,response:import("./native").NativeEncoderSupport):EncoderProbeMode[]{
+ if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return [];
+ return mergeEncoderProbeModes(response.encoders.slice(0,256).filter(e=>e?.declaredSizeRate===true).map(e=>({name:e.encoderName,mime:e.mime,width:request.width,height:request.height,fps:request.fps})));
+}

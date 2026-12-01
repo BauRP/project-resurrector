@@ -402,7 +402,10 @@ export function startDisplayAdaptation(): () => void {
     lastMeasurement = signature;
     lastGoodWidth = currentWidth; lastGoodHeight = currentHeight;
     if (root.dataset["windowClass"] !== (windowClass(currentWidth))) root.dataset["windowClass"] = windowClass(currentWidth);
-    if (root.dataset["windowHeight"] !== (currentHeight < 480 ? "short" : "regular")) root.dataset["windowHeight"] = currentHeight < 480 ? "short" : "regular";
+    const visibleHeight=viewport?.height;
+    const usableHeight=typeof visibleHeight==="number"&&Number.isFinite(visibleHeight)&&visibleHeight>0?Math.min(currentHeight,visibleHeight):currentHeight;
+    const windowHeight=usableHeight<480?"short":"regular";
+    if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
     // One existing RAF measurement drives both tablets and foldables.
     // Never add a second ResizeObserver, a UI subscription or a camera lease.
     const tabletMode = tabletLayoutForWindow({
