@@ -25,7 +25,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { createCameraDiscoveryQueue, uniqueWebViewVideoDevices } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -55,7 +55,8 @@ export function CameraDiagnostics() {
   const [encoderModes,setEncoderModes]=useState<EncoderProbeMode[]>(readEncoderCandidates);
   const encoderCatalogueRevision=useRef(0);
   useEffect(()=>saveEncoderCandidates(encoderModes),[encoderModes]);
-  const encoderQueries=useMemo(()=>encoderQueryModes(encoderModes),[encoderModes]);
+  const encoderQueries=useMemo(()=>encoderQueryModes(encoderModes,nativeCameras),[encoderModes,nativeCameras]);
+  const encoderDeclarationAttempts=useRef(new Map<string,number>());
   const [encoderQuery,setEncoderQuery]=useState(encoderQueryKey({width:1920,height:1080,fps:30}));
   const [encoderChoice,setEncoderChoice]=useState("");
   const [encoderProofs,setEncoderProofs]=useState(readEncoderProbeProofs);
@@ -137,7 +138,7 @@ export function CameraDiagnostics() {
         previewAttempts.sensor.clear();previewAttempts.image.clear();savePreviewAttempts(previewAttempts);
         setEvidencePages({});
         setCameraModePlans({});
-        setEncoder(null);setEncoderModes([]);setEncoderChoice("");setEncoderQueried(new Set());saveEncoderCandidates([]);clearEncoderAttempts();
+        setEncoder(null);setEncoderModes([]);setEncoderChoice("");setEncoderQueried(new Set());encoderDeclarationAttempts.current.clear();saveEncoderCandidates([]);clearEncoderAttempts();
       }
       refresh();
     };
@@ -399,7 +400,7 @@ export function CameraDiagnostics() {
   };
   const queryEncoderBatch=async()=>{
     if(!isNative()||encoderBusy||encoderJob.current||recording||running||document.hidden)return;
-    const pending=encoderQueries.filter(m=>!encoderQueried.has(encoderQueryKey(m))).slice(0,4);
+    const pending=nextEncoderDeclarationQueries(encoderQueries,encoderQueried,encoderDeclarationAttempts.current);
     if(!pending.length)return;
     const controller=new AbortController(),revision=encoderCatalogueRevision.current;
     encoderJob.current=controller;setEncoderBusy(true);setError("");
@@ -408,7 +409,7 @@ export function CameraDiagnostics() {
     document.addEventListener("visibilitychange",hidden);
     try{
       const result=await queryEncoderDeclarationsBatch(pending,controller.signal,{
-        active,query:mode=>MultiCamNative.getEncoderSupport(mode),
+        active,query:mode=>{const key=encoderQueryKey(mode);const attempts=encoderDeclarationAttempts.current;attempts.set(key,(attempts.get(key)??0)+1);return MultiCamNative.getEncoderSupport(mode);},
         accepted:(mode,response)=>{
           setEncoderModes(old=>replaceEncoderQueryCandidates(old,mode,response));
           setEncoderQueried(old=>new Set([...old,encoderQueryKey(mode)]));
@@ -667,9 +668,9 @@ export function CameraDiagnostics() {
     {isNative()&&<details className="mt-3 min-w-0 rounded-md border border-border p-2 text-xs">
       <summary className="min-h-11 cursor-pointer break-words">Практическая диагностика кодировщиков</summary>
       <p className="break-words text-muted-foreground">Четыре искусственных кадра, прямой YUV-вход, до 4K/60 FPS при подтверждённых безопасных ресурсах. Проверка не доказывает запись с камеры, реальный FPS или HDR. Прежние результаты сохраняются. При продолжении сначала выбираются режимы с меньшим числом попыток.</p>
-      <label className="encoder-query-choice">Разрешение и FPS для запроса MediaCodec<select aria-label="Режим запроса MediaCodec" disabled={encoderBusy||running||recording} value={encoderQuery} onChange={e=>{setEncoderQuery(e.target.value);setEncoder(null);}} className="w-full min-w-0 rounded-md border border-border bg-secondary p-2">{encoderQueries.map(m=><option key={encoderQueryKey(m)} value={encoderQueryKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</select></label><Button type="button" variant="outline" disabled={encoderBusy||running||recording} onClick={()=>void checkEncoder()}>Запросить заявленные возможности</Button>
+      <div className="encoder-declaration-grid"><label className="encoder-query-choice">Разрешение и FPS для запроса MediaCodec<select aria-label="Режим запроса MediaCodec" disabled={encoderBusy||running||recording} value={encoderQuery} onChange={e=>{setEncoderQuery(e.target.value);setEncoder(null);}} className="w-full min-w-0 rounded-md border border-border bg-secondary p-2">{encoderQueries.map(m=><option key={encoderQueryKey(m)} value={encoderQueryKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</select></label><Button type="button" variant="outline" disabled={encoderBusy||running||recording} onClick={()=>void checkEncoder()}>Запросить заявленные возможности</Button>
       <p role="status" className="break-words">Получены декларации режимов: {encoderQueries.filter(m=>encoderQueried.has(encoderQueryKey(m))).length}/{encoderQueries.length}. Практически подтверждено: {encoderModes.filter(m=>encoderProbeConfirmed(m,encoderProofs)).length}/{encoderModes.length}</p>
-      <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal break-words" disabled={encoderBusy||running||recording||!encoderQueries.some(m=>!encoderQueried.has(encoderQueryKey(m)))} onClick={()=>void queryEncoderBatch()}>Запросить следующие четыре режима без записи</Button>
+      <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal break-words" disabled={encoderBusy||running||recording||!encoderQueries.some(m=>!encoderQueried.has(encoderQueryKey(m)))} onClick={()=>void queryEncoderBatch()}>Запросить следующие четыре режима без записи</Button></div>
       <div className="mt-2 flex flex-wrap gap-2 high-speed-diagnostic-actions">
         <Button type="button" variant="outline" disabled={encoderBusy||recording||running} onClick={()=>void loadEncoderPlan()}>Загрузить сохранённый план</Button>
         <select aria-label="Кодировщик и режим" className="min-w-0 max-w-full rounded-md border border-border bg-secondary p-2" value={encoderChoice} disabled={encoderBusy} onChange={e=>setEncoderChoice(e.target.value)}><option value="">Выберите кодировщик</option>{encoderModes.map(m=><option key={encoderProbeKey(m)} value={encoderProbeKey(m)}>{m.name} · {m.mime} · {m.width}×{m.height} · {m.fps} FPS · {encoderProbeConfirmed(m,encoderProofs)?"подтверждён":"не проверен"}</option>)}</select>

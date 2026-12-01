@@ -12,7 +12,7 @@ it("plans actual descending source samples at the selected speed and preserves t
  expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
 });
 it("refuses unsupported workload before decoding instead of silently downgrading or dropping sound",()=>{
- expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"2K"})).toThrow();
+ expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"4K"})).toThrow();
  expect(()=>planReverseVideo([{...item,out:15,speed:.5}],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([{...item,out:15,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
  expect(()=>planReverseVideo([item,item],[],0,false,false,cfg)).toThrow();
@@ -162,4 +162,23 @@ it("renders short intersections of two different forward or reverse layers witho
  expect(reverseTimelineSample(reversed,21).layerSourceTime).toBeCloseTo(3-1/48);
  expect(()=>planReverseTimeline([a,{...b,track:1}],[],[],{}, {},cfg)).toThrow();
  expect(()=>planReverseTimeline([a,b,{...b,id:"c",track:3}],[],[],{}, {},cfg)).toThrow();
+});
+
+
+it("supports exact 2K and high-rate SD/HD window plans while retaining memory and duration limits",()=>{
+ const clip={...item,in:0,out:3,speed:1};
+ const uhd=planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"2K",fps:"30"});
+ expect(uhd.output).toMatchObject({width:2560,height:1440});
+ expect(uhd.count).toBe(90);
+ for(const w of uhd.windows)expect((w.end-w.first+1)*uhd.output.width*uhd.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+ expect(()=>planReverseVideo([{...clip,out:3.01}],[],0,true,false,{...cfg,resolution:"2K"})).toThrow();
+ for(const fps of ["48","50","60"]){
+  const plan=planReverseVideo([{...clip,out:6}],[],0,true,false,{...cfg,resolution:"720p",fps});
+  expect(plan.count).toBe(6*Number(fps));
+  expect(plan.windows[plan.windows.length-1]?.end).toBe(plan.count);
+  for(const w of plan.windows)expect((w.end-w.first+1)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+  expect(()=>planReverseVideo([{...clip,out:6.01}],[],0,true,false,{...cfg,resolution:"720p",fps})).toThrow();
+  expect(()=>planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"1080p",fps})).toThrow();
+ }
+ expect(()=>planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b"}],[],[],{}, {},{...cfg,resolution:"2K"})).toThrow();
 });

@@ -172,3 +172,13 @@ it("returns to compact controls during pinch zoom and restores tablet layout aft
  expect(decide({...base,visibleScale:NaN})).toBe("landscape");
  expect(decide({...base,visibleScale:1,reportedFoldCount:1})).toBe("none");
 });
+
+
+it("keeps actual camera declaration actions accessible on tablets and within one fold pane",()=>{
+ const css=readFileSync("src/styles.css","utf8").split("/* Exact declaration controls")[1]!;
+ expect(css).toContain('[data-fold-workspace="pane"] .encoder-declaration-grid');
+ expect(css).toContain('grid-template-columns:repeat(2,minmax(0,1fr))');
+ expect(css).toContain("min-height:2.75rem");
+ expect(css).toContain("overflow-wrap:anywhere");
+ expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain('className="encoder-declaration-grid"');
+});

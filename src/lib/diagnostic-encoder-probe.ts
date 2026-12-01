@@ -2,6 +2,8 @@ import {registerPlugin} from "@capacitor/core";
 import {bounded} from "./async";
 import {cameraPassportContext} from "./camera-passport";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
+import {nativeFpsCandidates,uniquePublicCameraProfiles} from "./native-mode-selection";
+import type {NativeCameraProfile} from "./native";
 export interface EncoderProbeMode {name:string;mime:string;width:number;height:number;fps:number}
 export interface EncoderProbeProof extends EncoderProbeMode {submitted:4;encoded:4;bytes:number;complete:true;inputEnded:true;outputEnded:true;formatMatches:true;checkedAt:number}
 const KEY="multicam-encoder-probe-v1";
@@ -87,7 +89,7 @@ export async function runEncoderProbeBatch(modes:readonly EncoderProbeMode[],sig
 
 export type EncoderQueryMode={width:number;height:number;fps:number};
 export const encoderQueryKey=(m:EncoderQueryMode)=>JSON.stringify([m.width,m.height,m.fps]);
-export function encoderQueryModes(modes:readonly EncoderProbeMode[]):EncoderQueryMode[]{
+export function encoderQueryModes(modes:readonly EncoderProbeMode[],profiles:readonly NativeCameraProfile[]=[]):EncoderQueryMode[]{
  const defaults:EncoderQueryMode[]=[{width:1920,height:1080,fps:30},{width:1280,height:720,fps:30},{width:1920,height:1080,fps:60},{width:2560,height:1440,fps:30},{width:3840,height:2160,fps:30},{width:3840,height:2160,fps:60}];
  // Queries are requests, not declarations or measured support. Include exact
  // cinematic rates and common portrait/SD sizes without inferring compatibility.
@@ -97,7 +99,23 @@ export function encoderQueryModes(modes:readonly EncoderProbeMode[]):EncoderQuer
  for(const mode of modes)if(validMode(mode)){
   const {width,height,fps}=mode;const row={width,height,fps};rows.set(encoderQueryKey(row),row);
  }
+ // Real public Camera2 output sizes add exact candidates; no sensor/codec
+ // support is asserted by a query. Exclude ambiguous IDs and unsafe sizes.
+ for(const profile of uniquePublicCameraProfiles(profiles)){
+  for(const size of (profile.videoOutputSizes??[]).slice(0,128)){
+   const {width,height}=size;
+   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<160||height<120||width>3840||height>3840||width*height>3840*2160||width%2||height%2)continue;
+   for(const fps of nativeFpsCandidates(profile,width+"x"+height)){
+    const row={width,height,fps};rows.set(encoderQueryKey(row),row);
+   }
+   if(rows.size>=256)break;
+  }
+  if(rows.size>=256)break;
+ }
  return [...rows.values()].slice(0,256);
+}
+export function nextEncoderDeclarationQueries(modes:readonly EncoderQueryMode[],completed:ReadonlySet<string>,attempts:ReadonlyMap<string,number>):EncoderQueryMode[]{
+ return modes.filter(m=>!completed.has(encoderQueryKey(m))).sort((a,b)=>(attempts.get(encoderQueryKey(a))??0)-(attempts.get(encoderQueryKey(b))??0)).slice(0,4);
 }
 export function encoderQueryMatches(request:EncoderQueryMode,response:EncoderQueryMode):boolean{
  return !!response&&request.width===response.width&&request.height===response.height&&request.fps===response.fps;

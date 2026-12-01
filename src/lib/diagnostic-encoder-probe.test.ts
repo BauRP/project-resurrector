@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -140,4 +140,17 @@ it("queries four exact declarations sequentially, keeps empty valid replies, and
  accepted.mockClear();
  expect(await queryEncoderDeclarationsBatch(modes,ctrl.signal,{query:stopped,active:()=>true,accepted})).toEqual({completed:0,failed:0});
  expect(stopped).toHaveBeenCalledTimes(1);expect(accepted).not.toHaveBeenCalled();
+});
+
+
+it("includes actual nonstandard Camera2 sizes, excludes ambiguous lenses and advances failed declaration requests",()=>{
+ const profile={cameraId:"rear",sizes:["1600x900","4096x2160"],videoOutputSizes:[{width:1600,height:900,theoreticalMaxFps:30},{width:4096,height:2160,theoreticalMaxFps:30}],fpsRanges:["15-30"]} as import("./native").NativeCameraProfile;
+ const queries=encoderQueryModes([], [profile]);
+ expect(queries).toContainEqual({width:1600,height:900,fps:25});
+ expect(queries).not.toContainEqual({width:1600,height:900,fps:60});
+ expect(queries.some(q=>q.width===4096)).toBe(false);
+ expect(encoderQueryModes([], [profile,profile]).some(q=>q.width===1600)).toBe(false);
+ const first=queries.slice(0,4),attempts=new Map(first.map(m=>[encoderQueryKey(m),1]));
+ expect(nextEncoderDeclarationQueries(queries,new Set(),attempts)).toEqual(queries.slice(4,8));
+ expect(nextEncoderDeclarationQueries(queries,new Set([encoderQueryKey(queries[4]!)]),attempts)).toEqual(queries.slice(5,9));
 });
