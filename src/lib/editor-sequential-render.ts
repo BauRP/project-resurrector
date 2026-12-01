@@ -1,7 +1,6 @@
-/** A deliberately limited but REAL multi-clip exporter: non-overlapping video lanes,
- * contiguous clips, per-clip speed and supported visual edits, original audio,
- * centered transition effects and bounded separate audio, no overlapping video clips.
- * A single HTMLVideoElement/WebAudio source feeds one Canvas+MediaRecorder,
+/** A deliberately limited but REAL multi-clip exporter: contiguous clips,
+ * optional coextensive second video layer, per-clip edits and original audio.
+ * At most two HTMLVideoElements feed one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
 import type { EditorExportConfig } from "./editor-render-bridge";
@@ -19,6 +18,7 @@ export interface SequentialPart {
   timelineStart: number;
   timelineEnd: number;
   muteSource?:boolean;
+  layer?:SequentialPart;
 }
 export interface SequentialTransition {id:string;track:number;aId:string;bId:string;type:string;dur:number}
 export interface SequentialTransitionWindow {type:string;center:number;duration:number}
@@ -63,7 +63,7 @@ export function planSequentialVideoRender(
   transitions: number|readonly SequentialTransition[],
   muted:Record<string,boolean>, hidden:Record<string,boolean>,
 ): SequentialRenderPlan {
-  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start);
+  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
   if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
     throw Error("Последовательный экспорт поддерживает до восьми видеоклипов и точные данные переходов.");
   if(ordered.some(x=>!Number.isSafeInteger(x.track)||x.track<1||hidden[`v${x.track}`]))
@@ -77,12 +77,22 @@ export function planSequentialVideoRender(
     // Reuse the same validated subset as the existing single-clip renderer.
     // Do not silently accept reverse, custom color adjustment or broken crop.
     const validated=planSimpleVideoRender([{...item,start:0}],[],0,false,false);
-    if(Math.abs(item.start-expected)>.08)
-      throw Error("На таймлайне есть пропуск или наложение: простая склейка не изменяет монтаж.");
     const duration=validated.duration;
     if(duration<.25 || duration>120)
       throw Error("Недопустимая длина одного клипа.");
-    parts.push({segment:{...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})},timelineStart:expected,timelineEnd:expected+duration,muteSource:!!muted[`v${item.track}`]||detached.has(item.mediaId)});
+    const segment={...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})};
+    const muteSource=!!muted[`v${item.track}`]||detached.has(item.mediaId);
+    const prior=parts[parts.length-1];
+    if(prior&&Math.abs(item.start-prior.segment.start)<1e-6){
+      const priorTrack=(prior.segment as SimpleVideoSegment&{track:number}).track;
+      if(prior.layer||item.track===priorTrack||Math.abs(duration-(prior.timelineEnd-prior.timelineStart))>1e-6)
+        throw Error("Две видеодорожки должны точно совпадать по времени; частичное наложение пока недоступно.");
+      prior.layer={segment,timelineStart:prior.timelineStart,timelineEnd:prior.timelineEnd,muteSource};
+      continue;
+    }
+    if(Math.abs(item.start-expected)>.08)
+      throw Error("На таймлайне есть пропуск или частичное наложение.");
+    parts.push({segment,timelineStart:expected,timelineEnd:expected+duration,muteSource});
     expected+=duration;
   }
   if(expected>120)
@@ -93,6 +103,7 @@ export function planSequentialVideoRender(
     throw Error("Некорректные титры монтажного проекта.");
   const windows:SequentialTransitionWindow[]=[];
   if(typeof transitions!=="number"){
+    if(transitions.length&&parts.some(p=>p.layer))throw Error("Переходы в проекте с наложением пока не поддерживаются.");
     if(transitions.length>ordered.length-1)throw Error("Слишком много переходов для склейки.");
     const ids=new Set<string>(),boundaries=new Set<number>();
     for(const tr of transitions){
@@ -137,11 +148,11 @@ export function sequentialTransitionVisual(windows:readonly SequentialTransition
  * the same cover/crop semantics as the single-clip renderer. */
 export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,
  part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,timelineTime:number,
- transitions:readonly SequentialTransitionWindow[]=[]):void{
+ transitions:readonly SequentialTransitionWindow[]=[],clear=true):void{
  const item=part.segment;
  ctx.save();
  try{
-  ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);
+  if(clear){ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);}
   const edited=!!item.crop||item.scale!==100||item.posX!==0;
   const crop=item.crop??{x:0,y:0,w:100,h:100};
   const sx=video.videoWidth*crop.x/100,sy=video.videoHeight*crop.y/100;
@@ -182,6 +193,16 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
  }
 }
 
+/** Draw lower then upper lane, and titles once above both. */
+export function paintSequentialComposite(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,layerVideo:HTMLVideoElement|null,
+ part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,time:number,transitions:readonly SequentialTransitionWindow[]=[]):void{
+ if(part.layer){
+  if(!layerVideo)throw Error("Второй видеослой недоступен");
+  paintSequentialFrame(ctx,video,part,[],w,h,time,transitions);
+  paintSequentialFrame(ctx,layerVideo,part.layer,overlays,w,h,time,[],false);
+ }else paintSequentialFrame(ctx,video,part,overlays,w,h,time,transitions);
+}
+
 /** Uses real video/audio decoders and the device WebM encoder. The pause between
  * clips prevents background loading/seek from becoming recorded black gaps.
  * This does NOT establish sample-accurate audio/video splice on any device.
@@ -205,6 +226,9 @@ export async function renderSequentialVideoWebm(
   const ctx=canvas.getContext("2d",{alpha:false});
   if(!ctx||typeof canvas.captureStream!=="function")
     throw Error("Кодирование из Canvas недоступно.");
+  const layerVideo=plan.parts.some(p=>p.layer)?document.createElement("video"):null;
+  if(layerVideo){layerVideo.playsInline=true;layerVideo.preload="auto";layerVideo.muted=false;layerVideo.style.cssText=video.style.cssText;}
+  let layerUrl:string|null=null,layerGain:GainNode|null=null;
   let currentUrl:string|null=null;
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
   let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
@@ -222,7 +246,7 @@ export async function renderSequentialVideoWebm(
     pendingWork.abort();
     stopSequentialAudio(scheduled);scheduled=[];
     rejectFinish?.(Error(reason));
-    try { video.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
+    try { video.pause();layerVideo?.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
     catch {/* cleanup in finally */}
   };
   const abort=()=>stop("Экспорт отменён или приложение закрыто.");
@@ -281,7 +305,46 @@ export async function renderSequentialVideoWebm(
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
     if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
-    paintSequentialFrame(ctx,video,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
+    if(layerVideo){
+      layerVideo.pause();layerVideo.removeAttribute("src");layerVideo.load();
+      if(layerUrl){URL.revokeObjectURL(layerUrl);layerUrl=null;}
+      if(layerGain)layerGain.gain.value=0;
+      if(current.layer){
+        const layer=current.layer;
+        if(!audioLoader)throw Error("Источник второго видеослоя недоступен.");
+        const originalLayer=await bounded(audioLoader(layer.segment.mediaId),13500,"Второй видеослой не загрузился.");
+        if(!originalLayer.blob.type.startsWith("video/")||originalLayer.blob.size<1024)throw Error("Некорректный второй видеослой.");
+        layerUrl=URL.createObjectURL(originalLayer.blob);
+        const metadataLayer=new Promise<void>((resolve,reject)=>{
+          layerVideo.onloadedmetadata=()=>resolve();
+          layerVideo.onerror=()=>reject(Error("Второй видеослой не декодирован"));
+        });
+        layerVideo.src=layerUrl;layerVideo.load();
+        await bounded(metadataLayer,6500,"Истекло время открытия второго видеослоя.");
+        if(!layerVideo.videoWidth||!layerVideo.videoHeight||layerVideo.videoWidth*layerVideo.videoHeight>1920*1080||
+           video.videoWidth*video.videoHeight>1920*1080||
+           !canExportSegmentThrough(layerVideo.duration,originalLayer.duration,layer.segment.out))
+          throw Error("Два видеослоя поддерживаются до 1080p каждый с точной длительностью.");
+        if(layer.segment.in>.03)await bounded(new Promise<void>((resolve,reject)=>{
+          layerVideo.onseeked=()=>resolve();layerVideo.onerror=()=>reject(Error("Ошибка перемотки второго слоя"));
+          layerVideo.currentTime=layer.segment.in;
+        }),5500,"Не удалось перемотать второй слой.");
+        if(!isEditorDecodedFrameReady(layerVideo))await bounded(new Promise<void>((resolve,reject)=>{
+          layerVideo.onloadeddata=()=>resolve();layerVideo.oncanplay=()=>resolve();layerVideo.onerror=()=>reject(Error("Кадр второго слоя недоступен"));
+          if(isEditorDecodedFrameReady(layerVideo))resolve();
+        }),6500,"Не получен кадр второго слоя.");
+        layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;
+        if(!isEditorDecodedFrameReady(layerVideo))throw Error("Второй видеослой не декодирован.");
+        layerVideo.playbackRate=layer.segment.speed;
+        if(Math.abs(layerVideo.playbackRate-layer.segment.speed)>.001)throw Error("Скорость второго слоя не поддерживается.");
+        if(layerGain)layerGain.gain.value=layer.muteSource?0:1;
+      }
+    }
+    paintSequentialComposite(ctx,video,layerVideo,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
+  };
+  const playCurrent=async(message:string)=>{
+    const current=plan.parts[partIndex]!;
+    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[])]),4500,message);
   };
   const scheduleCurrentAudio=()=>{
     if(!audio||!audioDest||!preparedAudio.length)return;
@@ -293,6 +356,8 @@ export async function renderSequentialVideoWebm(
   const finishCurrentPart=()=>{
     if(stopped||completed||switching)return;
     stopSequentialAudio(scheduled);scheduled=[];
+    const current=plan.parts[partIndex]!;
+    if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
     if(partIndex===plan.parts.length-1){
       completed=true;
       try {recorder!.stop();}catch{stop("Не удалось завершить запись WebM");}
@@ -301,14 +366,14 @@ export async function renderSequentialVideoWebm(
     switching=true;
     void (async()=>{
       try {
-        video.pause();
+        video.pause();layerVideo?.pause();
         if(recorder?.state==="recording")recorder.pause();
         partIndex++;
         lastPaintMs=Number.NEGATIVE_INFINITY;
         await loadPart(partIndex);
         if(stopped)return;
         if(recorder?.state==="paused")recorder.resume();
-        await bounded(video.play(),4500,"Следующий клип не запускается");
+        await playCurrent("Следующий клип не запускается");
         scheduleCurrentAudio();
         switching=false;
         frame=requestAnimationFrame(draw);
@@ -319,6 +384,10 @@ export async function renderSequentialVideoWebm(
     if(stopped||completed||switching)return;
     const part=plan.parts[partIndex]!;
     const position=(video.currentTime-part.segment.in)/part.segment.speed;
+    if(part.layer&&layerVideo){
+      const layerPosition=(layerVideo.currentTime-part.layer.segment.in)/part.layer.segment.speed;
+      if(Math.abs(position-layerPosition)>.25||layerVideo.error){stop("Видеослои потеряли синхронизацию.");return;}
+    }
     if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
     }
@@ -330,12 +399,12 @@ export async function renderSequentialVideoWebm(
     if(!shouldPaintExportFrame(nowMs,lastPaintMs)){
       frame=requestAnimationFrame(draw);return;
     }
-    if(!isEditorDecodedFrameReady(video)){
+    if(!isEditorDecodedFrameReady(video)||(part.layer&&(!layerVideo||!isEditorDecodedFrameReady(layerVideo)))){
       frame=requestAnimationFrame(draw);return;
     }
     lastPaintMs=nowMs;
     const timelineTime=part.timelineStart+Math.max(0,position);
-    try{paintSequentialFrame(ctx,video,part,plan.overlays,output.width,output.height,timelineTime,plan.transitions);}
+    try{paintSequentialComposite(ctx,video,layerVideo,part,plan.overlays,output.width,output.height,timelineTime,plan.transitions);}
     catch(error){stop("Декодер видео перестал отдавать кадры: "+String(error));return;}
     progressOnce(Math.max(0,Math.min(95,Math.floor(timelineTime/plan.duration*95))));
     frame=requestAnimationFrame(draw);
@@ -347,6 +416,7 @@ export async function renderSequentialVideoWebm(
   try {
     if(!document.body)throw Error("Рабочее окно редактора недоступно.");
     document.body.appendChild(video);
+    if(layerVideo)document.body.appendChild(layerVideo);
     await loadPart(0);
     audio=new AudioContext();
     const audioSource=audio.createMediaElementSource(video);
@@ -355,6 +425,10 @@ export async function renderSequentialVideoWebm(
       sourceGain=audio.createGain();sourceGain.gain.value=plan.parts[0]?.muteSource?0:1;
       audioSource.connect(sourceGain);sourceGain.connect(audioDest);
     }else audioSource.connect(audioDest);
+    if(layerVideo){
+      layerGain=audio.createGain();layerGain.gain.value=plan.parts[0]?.layer&&!plan.parts[0].layer.muteSource?1:0;
+      audio.createMediaElementSource(layerVideo).connect(layerGain);layerGain.connect(audioDest);
+    }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
       preparedAudio=await prepareSequentialAudio(plan.audioParts,audioLoader,audio,bounded);
@@ -388,11 +462,11 @@ export async function renderSequentialVideoWebm(
       }else stop("Клип завершился раньше выбранной точки склейки");
     };
     recorder.start(1000);
-    await bounded(video.play(),4500,"Не удалось начать первый клип");
+    await playCurrent("Не удалось начать первый клип");
     scheduleCurrentAudio();
     frame=requestAnimationFrame(draw);
     watchdog=setTimeout(()=>stop("Локальная склейка превысила ограничение времени"),
-      plan.duration*1700+plan.parts.length*22000+15000);
+      plan.duration*1700+plan.parts.length*22000+plan.parts.filter(p=>p.layer).length*32000+15000);
     const blob=await finished;
     if(stopped||signal.aborted)throw Error("Склейка отменена");
     progressOnce(100);
@@ -412,6 +486,8 @@ export async function renderSequentialVideoWebm(
     video.onended=null;video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     video.removeAttribute("src");video.load();video.remove();
     if(currentUrl)URL.revokeObjectURL(currentUrl);
+    if(layerVideo){layerVideo.pause();layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;layerVideo.removeAttribute("src");layerVideo.load();layerVideo.remove();}
+    if(layerUrl)URL.revokeObjectURL(layerUrl);
     if(audio)void audio.close().catch(()=>undefined);
   }
 }

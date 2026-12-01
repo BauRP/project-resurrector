@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it,vi} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual} from "./editor-sequential-render";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -123,7 +123,7 @@ it("does not silently truncate unsupported long titles or claim an unavailable C
  expect(()=>planSequentialVideoRender([one,two],[title],0,{},{})).toThrow();
  const code=readFileSync("src/lib/editor-sequential-render.ts","utf8");
  expect(code).toContain("video.playbackRate=current.segment.speed");
- expect(code).toContain("paintSequentialFrame(ctx,video,current");
+ expect(code).toContain("paintSequentialComposite(ctx,video,layerVideo,current");
  expect(code).toContain("video.onloadeddata=null");
  expect(code).toContain("void finished.catch");
 });
@@ -187,4 +187,28 @@ it("renders consecutive cuts on different visible lanes without changing source 
  expect(()=>planSequentialVideoRender([a,{...b,start:4}],[],0,{},{})).toThrow();
  expect(()=>planSequentialVideoRender([a,b],[],[{id:"t",track:2,aId:"a",bId:"b",type:"fade",dur:1}],{},{})).toThrow();
  expect(()=>planSequentialVideoRender([a,{...b,track:0}],[],0,{},{})).toThrow();
+});
+
+it("groups two coextensive layers in preview lane order, preserves each edit and rejects partial or triple overlap",()=>{
+ const upper={...one,id:"upper",mediaId:"upper",track:2,in:4,out:10,speed:2,opacity:40,scale:80};
+ const plan=planSequentialVideoRender([upper,one,two],[],0,{v2:true},{});
+ expect(plan.duration).toBe(7);expect(plan.parts).toHaveLength(2);
+ expect(plan.parts[0]?.segment.mediaId).toBe("a");
+ expect(plan.parts[0]?.layer).toMatchObject({segment:upper,timelineStart:0,timelineEnd:3,muteSource:true});
+ expect(plan.parts[1]?.layer).toBeUndefined();
+ expect(()=>planSequentialVideoRender([one,{...upper,start:.1}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([one,{...upper,out:9}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([one,upper,{...upper,track:3}],[],0,{},{})).toThrow();
+ expect(()=>planSequentialVideoRender([one,upper,two],[],[{id:"t",track:1,aId:"a",bId:"b",type:"fade",dur:1}],{},{})).toThrow();
+});
+it("paints both real layers in order, clears once and renders titles above them",()=>{
+ const plan=planSequentialVideoRender([one,{...one,mediaId:"upper",track:2,opacity:50}],[],0,{},{});
+ const first={videoWidth:1280,videoHeight:720} as HTMLVideoElement,second={videoWidth:640,videoHeight:360} as HTMLVideoElement;
+ const ctx={save:vi.fn(),restore:vi.fn(),fillRect:vi.fn(),drawImage:vi.fn((..._args:unknown[])=>{}),fillText:vi.fn(),filter:"none",globalAlpha:1,fillStyle:"",font:"",textAlign:""};
+ const title={text:"Title",x:50,y:50,size:20,color:"#ffffff",font:"Arial",bg:false,start:0,end:2};
+ paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,first,second,plan.parts[0]!,[title],1280,720,1);
+ expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+ expect(ctx.drawImage.mock.calls.map(c=>c[0])).toEqual([first,second]);
+ expect(ctx.globalAlpha).toBe(.5);expect(ctx.fillText).toHaveBeenCalledTimes(1);
+ expect(()=>paintSequentialComposite(ctx as unknown as CanvasRenderingContext2D,first,null,plan.parts[0]!,[],1280,720,1)).toThrow();
 });
