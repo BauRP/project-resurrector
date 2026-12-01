@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials} from "./stabilization-trial-plan";
+import {stabilizationTrialPlan,stabilizationTrialKey,selectStabilizationTrials,prioritizePreviewTrials} from "./stabilization-trial-plan";
 import type {NativeCameraProfile} from "./native";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const c={cameraId:"rear",sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]} as NativeCameraProfile;
@@ -22,8 +22,8 @@ it("uses disclosed YUV sizes even on a lens without recording-sized HD streams",
 it("retries a legacy declaration-only result but skips a measured baseline session",()=>{
  const small={...c,sizes:[],previewYuvSizes:["640x480"]};
  const declaration:StabilizationProbeResult={...saved,width:640,height:480,state:"declared-unavailable",selected:"none",eisDeclared:false,previewDeclared:false,oisDeclared:false,fpsRangeApplied:false};
- expect(stabilizationTrialPlan([small],[declaration])).toHaveLength(1);
- expect(stabilizationTrialPlan([small],[{...declaration,fpsRangeApplied:true}])).toEqual([]);
+ expect(stabilizationTrialPlan([small],[declaration]).map(t=>t.fps)).toEqual([30,60]);
+ expect(stabilizationTrialPlan([small],[{...declaration,fpsRangeApplied:true}]).map(t=>t.fps)).toEqual([60]);
 });
 
 it("continues only modes without a matched actual YUV image when explicitly requested",()=>{
@@ -56,4 +56,12 @@ it("adds genuine lower-resolution preview modes even when HD is also declared",(
  const trials=stabilizationTrialPlan([lens],[]);
  expect(trials.map(t=>[t.width,t.height,t.fps])).toEqual([[1280,720,30],[1280,720,60],[640,480,30],[640,480,60],[960,540,30],[960,540,60]]);
  expect(stabilizationTrialPlan([lens],[{...saved,width:640,height:480}]).some(t=>t.width===640&&t.fps===30)).toBe(false);
+});
+
+it("continues to other pending configurations instead of getting stuck on a failed first mode",()=>{
+ const trials=stabilizationTrialPlan([c,{...c,cameraId:"front"}],[]);
+ const attempts=new Map([[stabilizationTrialKey(trials[0]!),2],[stabilizationTrialKey(trials[1]!),1]]);
+ expect(prioritizePreviewTrials(trials,attempts).slice(-2)).toEqual([trials[1],trials[0]]);
+ expect(prioritizePreviewTrials(trials.slice(0,1),attempts)).toEqual(trials.slice(0,1));
+ expect(trials[0]?.cameraId).toBe("rear");
 });

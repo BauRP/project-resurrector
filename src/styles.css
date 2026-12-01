@@ -2185,3 +2185,8 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .export-settings-grid,
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .export-settings-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
+
+.preview-mode-coverage {min-width:0;overflow-wrap:anywhere;line-height:1.5;}
+[data-fold-workspace="pane"] .preview-diagnostic-mode-choice select,
+:root[data-tablet-layout="portrait"] .preview-diagnostic-mode-choice select,
+:root[data-tablet-layout="landscape"] .preview-diagnostic-mode-choice select {text-overflow:ellipsis;}

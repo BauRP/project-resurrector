@@ -4,6 +4,7 @@
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
 import type { EditorExportConfig } from "./editor-render-bridge";
+import { assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
 import { webmOutputSize, webmEncodingOptions, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
@@ -76,7 +77,7 @@ export function planSequentialVideoRender(
     if(!item.mediaId || !Number.isFinite(item.start)||item.start<0)
       throw Error("Неверная позиция или источник клипа.");
     // Reuse the same validated subset as the existing single-clip renderer.
-    // Do not silently accept reverse, custom color adjustment or broken crop.
+    // Do not silently accept reverse or malformed color/crop settings.
     const validated=planSimpleVideoRender([{...item,start:0}],[],0,false,false);
     const duration=validated.duration;
     if(duration<.25 || duration>120)
@@ -202,8 +203,9 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
     ctx.translate(-x-dw/2,-y-dh/2);
   }
   clipTransitionGeometry(ctx,geometry,x,y,dw,dh);
-  if(geometry.perspective)drawPerspectiveVideo(ctx,video,sx,sy,sw,sh,x,y,dw,dh,geometry.perspective.axis,geometry.perspective.angle);
-  else ctx.drawImage(video,sx,sy,sw,sh,x,y,dw,dh);
+  const colored=exportColorSource(ctx,video,item.color,sx,sy,sw,sh,w,h);
+  if(geometry.perspective)drawPerspectiveVideo(ctx,colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh,geometry.perspective.axis,geometry.perspective.angle);
+  else ctx.drawImage(colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh);
  }finally{ctx.restore();}
  for(const overlay of overlays){
   if(timelineTime<overlay.start||timelineTime>=overlay.end)continue;
@@ -241,6 +243,7 @@ export async function renderSequentialVideoWebm(
   signal:AbortSignal, report:(percent:number)=>void, audioLoader?:SequentialAudioLoader,
 ):Promise<{blob:Blob;filename:string}> {
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+  for(const part of plan.parts)assertExportColorBudget([part.segment.color,part.layer?.segment.color],output.width,output.height,encoding.fps);
   if((typeof sources!=="function"&&plan.parts.length!==sources.length)||signal.aborted)
     throw Error("Неверная последовательность клипов или экспорт отменён.");
   const mime=encoding.mime;
@@ -502,6 +505,7 @@ export async function renderSequentialVideoWebm(
     progressOnce(100);
     return {blob,filename:`multicam-joined-${Date.now()}.webm`};
   }finally{
+    releaseExportColor(ctx);
     stopped=true;
     pendingWork.abort();
     stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];

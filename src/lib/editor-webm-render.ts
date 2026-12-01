@@ -1,3 +1,4 @@
+import { validateExportColor, assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
 import type { EditorExportConfig } from "./editor-render-bridge";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
@@ -35,8 +36,7 @@ export function planSimpleVideoRender(
      item.start>.05||item.in<0||item.out<=item.in||duration<.2||duration>120||
      item.opacity<0||item.opacity>100||item.scale<1||item.scale>400)
     throw Error("Невозможно обработать выбранные границы клипа (лимит рендера 120 секунд).");
-  if(item.color&&Object.values(item.color).some(v=>v!==0))
-    throw Error("Точная цветокоррекция этого пресета пока не поддерживается в WebM-рендере.");
+  validateExportColor(item.color);
   if(item.crop&&!([item.crop.x,item.crop.y,item.crop.w,item.crop.h].every(Number.isFinite)&&
       item.crop.w>0&&item.crop.h>0&&item.crop.x>=0&&item.crop.y>=0&&
       item.crop.x+item.crop.w<=100.01&&item.crop.y+item.crop.h<=100.01))
@@ -98,6 +98,7 @@ export async function renderSimpleVideoWebm(
 ):Promise<{blob:Blob;filename:string}>{
   if(signal.aborted)throw Error("Экспорт отменён");
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+  assertExportColorBudget([plan.segment.color],output.width,output.height,encoding.fps);
   if(typeof MediaRecorder==="undefined"||typeof HTMLCanvasElement==="undefined"||
      !MediaRecorder.isTypeSupported(encoding.mime))
     throw Error("Устройство не поддерживает выбранный кодек WebM/Opus.");
@@ -108,6 +109,7 @@ export async function renderSimpleVideoWebm(
   video.style.cssText="position:fixed;left:-9999px;width:1px;height:1px;pointer-events:none";
   const url=URL.createObjectURL(source);video.src=url;
   let audio:AudioContext|null=null, recorder:MediaRecorder|null=null, stream:MediaStream|null=null;
+  let colorOwner:CanvasRenderingContext2D|null=null;
   let raf=0, watchdog:ReturnType<typeof setTimeout>|undefined;
   let halted=false,ended=false;
   const pendingWork=new AbortController();
@@ -150,6 +152,7 @@ export async function renderSimpleVideoWebm(
     const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
     const ctx=canvas.getContext("2d",{alpha:false});
     if(!ctx||typeof canvas.captureStream!=="function")throw Error("Canvas-энкодер не поддерживается");
+    colorOwner=ctx;
     audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
     if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Выбранная частота микшера недоступна.");
     const src=audio.createMediaElementSource(video);
@@ -206,7 +209,8 @@ export async function renderSimpleVideoWebm(
         const zoom=plan.segment.scale/100;
         const fill=Math.max(w/sw,h/sh)*zoom;
         const dw=sw*fill,dh=sh*fill;
-        ctx.drawImage(video,sx,sy,sw,sh,
+        const colored=exportColorSource(ctx,video,plan.segment.color,sx,sy,sw,sh,w,h);
+        ctx.drawImage(colored.source,colored.sx,colored.sy,colored.sw,colored.sh,
           (w-dw)/2+plan.segment.posX/100*w,(h-dh)/2,dw,dh);
       }catch(error){
         // Never strand the finished promise after Canvas/MediaCodec throws
@@ -255,6 +259,7 @@ export async function renderSimpleVideoWebm(
     return {blob:result,filename:`multicam-render-${Date.now()}.webm`};
   }finally{
     halted=true;
+    if(colorOwner)releaseExportColor(colorOwner);
     pendingWork.abort();
     if(watchdog!==undefined)clearTimeout(watchdog);
     cancelAnimationFrame(raf);signal.removeEventListener("abort",abort);

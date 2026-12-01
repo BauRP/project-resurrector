@@ -48,3 +48,9 @@ it("selects real VP9/Opus settings and higher frame targets within the canvas bu
  expect(()=>webmEncodingOptions({...cfg,sampleRate:"96kHz"})).toThrow();
  expect(()=>webmEncodingOptions({...cfg,audioBitrate:Infinity})).toThrow();
 });
+
+it("validates manual color edits instead of silently ignoring or rejecting valid controls",()=>{
+ const color={temperature:50,brightness:-20,gamma:30};
+ expect(planSimpleVideoRender([{...base,color}],[],0,false,false).segment.color).toEqual(color);
+ expect(()=>planSimpleVideoRender([{...base,color:{gamma:101}}],[],0,false,false)).toThrow();
+});

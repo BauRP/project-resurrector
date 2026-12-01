@@ -4,7 +4,7 @@ import { highSpeedRecordedModeEvidence,highSpeedDiagnosticPlan,nextHighSpeedDiag
 import { buildAnonymousCameraReport } from "@/lib/diagnostic-export";
 import { loadStabilizationEvidence, saveStabilizationEvidence } from "@/lib/stabilization-evidence-store";
 import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "@/lib/preview-sensor-observation";
-import { stabilizationTrialPlan, stabilizationTrialKey, selectStabilizationTrials } from "@/lib/stabilization-trial-plan";
+import { stabilizationTrialPlan, stabilizationTrialKey, selectStabilizationTrials, prioritizePreviewTrials } from "@/lib/stabilization-trial-plan";
 import { decideStabilizationForRecordedMode } from "@/lib/stabilization-policy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMulticamStore } from "@/lib/multicam-store";
@@ -64,6 +64,7 @@ export function CameraDiagnostics() {
   const [rawMessage, setRawMessage] = useState("");
   const [stabilizationBusy, setStabilizationBusy] = useState(false);
   const stabilizationStop = useRef(false);
+  const previewAttempts=useRef(new Map<string,number>());
   const [previewTrialCamera,setPreviewTrialCamera]=useState("");
   const [previewTrialMode,setPreviewTrialMode]=useState("");
   const [stabilizationResults, setStabilizationResults] = useState<StabilizationProbeResult[]>(() => loadStabilizationEvidence());
@@ -116,6 +117,7 @@ export function CameraDiagnostics() {
         setNativeCameras([]);
         setPreviewTrialCamera("");
         setPreviewTrialMode("");
+        previewAttempts.current.clear();
         setCameraModePlans({});
       }
       refresh();
@@ -470,7 +472,7 @@ export function CameraDiagnostics() {
   const selectedImageRemaining=useMemo(()=>selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,stabilizationResults,true),previewTrialMode).length,[selectedPreviewProfiles,stabilizationResults,previewTrialMode]);
   const runStabilizationPlan = async (requireImage=false) => {
     if(stabilizationBusy||rawBusy||recording||running||highSpeedState!=="idle")return;
-    const planned=selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,loadStabilizationEvidence(),requireImage),previewTrialMode);
+    const planned=prioritizePreviewTrials(selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,loadStabilizationEvidence(),requireImage),previewTrialMode),previewAttempts.current);
     if(!planned.length){setStabilizationMessage("Нет новых заявленных режимов для этой проверки.");return;}
     if(!window.confirm(requireImage?"Продолжить проверку получения изображения в режимах без совпавших YUV-кадров? До четырёх коротких сессий, без записи файлов.":"Продолжить проверку стабилизации доступных режимов Camera2? До четырёх коротких YUV-сессий за запуск, без записи файлов. Готовые результаты пропускаются."))return;
     const lease=gate.current.acquire("stabilization");
@@ -485,6 +487,8 @@ export function CameraDiagnostics() {
         if(!safety.proceed){setSafetyNotice(safety.reason);break;}
         if(attempted>=diagnosticProbeLimit(safety,4))break;
         attempted++;
+        const trialKey=stabilizationTrialKey(trial);
+        previewAttempts.current.set(trialKey,(previewAttempts.current.get(trialKey)??0)+1);
         setStabilizationMessage("CAM "+trial.cameraId+" · "+trial.width+"×"+trial.height+" / "+trial.fps+" FPS");
         try{
           const r=await probeStabilization(trial.cameraId,trial.width,trial.height,trial.fps);
@@ -637,13 +641,13 @@ export function CameraDiagnostics() {
       <p className="pt-2 text-xs font-semibold break-words">Camera2: {catalogSummary.publicIdCount} отдельных системных ID; логических групп с раскрытыми физическими участниками: {catalogSummary.logicalGroupsWithMembers}.</p>
       <p className="text-xs break-words text-muted-foreground">Раскрыто уникальных физических ID: {catalogSummary.declaredPhysicalIdCount}; из них отдельно перечислены: {catalogSummary.separatelyListedPhysicalIdCount}, только внутри групп: {catalogSummary.physicalOnlyIdCount}. Эти числа не являются количеством объективов телефона.</p>
       {catalogSummary.ambiguousPublicIdCount>0&&<p role="status" className="text-xs break-words text-muted-foreground">Повторяющиеся системные ID: {catalogSummary.ambiguousPublicIdCount}. Их отдельные пробы недоступны до обновления списка.</p>}
-      {isNative()&&<div className="preview-diagnostic-actions flex flex-wrap gap-2"><label className="preview-diagnostic-camera-choice text-xs">Камера для практической проверки<select aria-label="Камера для практической проверки" value={previewTrialCamera} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>{setPreviewTrialCamera(e.target.value);setPreviewTrialMode("");}} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все доступные камеры</option>{publicProfiles.map(c=><option key={c.cameraId} value={c.cameraId}>CAM {c.cameraId} · {c.facing}</option>)}</select></label>{previewTrialCamera&&<label className="preview-diagnostic-mode-choice text-xs">Режим предпросмотра<select aria-label="Режим предпросмотра" value={previewTrialMode} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>setPreviewTrialMode(e.target.value)} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все заявленные режимы камеры</option>{selectedPreviewModes.map(m=><option key={stabilizationTrialKey(m)} value={stabilizationTrialKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</select></label>}<Button size="sm" disabled={!selectedPreviewRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации ({selectedPreviewRemaining})</Button><Button size="sm" variant="outline" disabled={!selectedImageRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan(true)}>Продолжить проверку изображения ({selectedImageRemaining})</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
+      {isNative()&&<div className="preview-diagnostic-actions flex flex-wrap gap-2"><label className="preview-diagnostic-camera-choice text-xs">Камера для практической проверки<select aria-label="Камера для практической проверки" value={previewTrialCamera} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>{setPreviewTrialCamera(e.target.value);setPreviewTrialMode("");}} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все доступные камеры</option>{publicProfiles.map(c=><option key={c.cameraId} value={c.cameraId}>CAM {c.cameraId} · {c.facing}</option>)}</select></label>{previewTrialCamera&&<label className="preview-diagnostic-mode-choice text-xs">Режим предпросмотра<select aria-label="Режим предпросмотра" value={previewTrialMode} disabled={stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onChange={e=>setPreviewTrialMode(e.target.value)} className="w-full min-w-0 rounded-md border border-border bg-background p-2"><option value="">Все заявленные режимы камеры</option>{selectedPreviewModes.map(m=><option key={stabilizationTrialKey(m)} value={stabilizationTrialKey(m)}>{m.width}×{m.height} · {m.fps} FPS · {selectStabilizationTrials(stabilizationTrialPlan(selectedPreviewProfiles,stabilizationResults,true),stabilizationTrialKey(m)).length?"ожидает изображения":"изображение подтверждено"}</option>)}</select></label>}<Button size="sm" disabled={!selectedPreviewRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan()}>Продолжить проверку стабилизации ({selectedPreviewRemaining})</Button><Button size="sm" variant="outline" disabled={!selectedImageRemaining||stabilizationBusy||recording||running||rawBusy||highSpeedState!=="idle"} onClick={()=>void runStabilizationPlan(true)}>Продолжить проверку изображения ({selectedImageRemaining})</Button><Button size="sm" variant="outline" disabled={!stabilizationBusy} onClick={()=>{stabilizationStop.current=true;}}>Остановить после текущей пробы</Button></div>}
       {previewTrialTotal>0&&<p role="status" className="text-xs break-words">Практический предпросмотр: ответы сенсора {previewTrialTotal-previewTrialRemaining}/{previewTrialTotal}; реальные совпавшие YUV-изображения {previewTrialTotal-previewImageRemaining}/{previewTrialTotal}. Это не проверка готовых видеофайлов.</p>}
       <div className="camera-diagnostic-catalog-grid">{publicProfiles.map(c => <div key={c.cameraId} className="min-w-0 break-words rounded-md border border-border p-2 text-xs">
         <p className="font-medium">ID {c.cameraId} · {c.facing} · {availability[c.cameraId] === true ? "сейчас доступна" : availability[c.cameraId] === false ? "сейчас занята или недоступна" : "текущая доступность неизвестна"}</p>
         <p className="text-muted-foreground">Физические участники: {declaredPhysicalCameraMembers(c,nativeCameras).length===0?"не раскрыты":declaredPhysicalCameraMembers(c,nativeCameras).map(m=>`${m.id} (${m.publicId?"есть отдельный системный ID":"только участник группы"})`).join("; ")}</p>
         <p className="text-muted-foreground">EIS: {c.eisDeclared ? "заявлена" : "состояние неизвестно"} · OIS: {c.oisDeclared ? "заявлена" : "состояние неизвестно"}</p>
-        <p className="text-muted-foreground">Разрешения: {c.sizes.length}; заявленные высокоскоростные режимы: {c.highSpeed.length}</p>
+        <p className="text-muted-foreground">Разрешения: {c.sizes.length}; заявленные высокоскоростные режимы: {c.highSpeed.length}</p><p className="preview-mode-coverage text-muted-foreground">Практические режимы: {stabilizationTrialPlan([c],[]).length-stabilizationTrialPlan([c],stabilizationResults).length}/{stabilizationTrialPlan([c],[]).length} · изображения: {stabilizationTrialPlan([c],[]).length-stabilizationTrialPlan([c],stabilizationResults,true).length}/{stabilizationTrialPlan([c],[]).length}</p>
         <p className="text-muted-foreground">HDR Camera2: {c.dynamicRangeApiAvailable ? (c.dynamicRangeProfiles?.map(p => p.name).join(", ") || "нет раскрытых профилей") : "API недоступен"} · 10-бит: {c.tenBitOutputDeclared ? "заявлено" : "не подтверждено"}</p>
         <p className="text-muted-foreground">HDR-файл, редактор и экспорт не проверены. Цветовые фильтры не считаются аппаратным HDR/LOG.</p>
         <div className="mt-2 flex flex-wrap gap-2">

@@ -51,3 +51,10 @@ export function stabilizationTrialPlan(profiles:readonly NativeCameraProfile[], 
  }
  return trials;
 }
+
+/** Previously attempted modes stay pending but yield to untried modes in the
+ * current mounted catalogue. A failed/unknown probe never becomes proof. */
+export function prioritizePreviewTrials(trials:readonly StabilizationTrial[],attempts:ReadonlyMap<string,number>):StabilizationTrial[]{
+ return trials.map((trial,index)=>({trial,index,count:attempts.get(stabilizationTrialKey(trial))??0}))
+  .sort((a,b)=>a.count-b.count||a.index-b.index).map(row=>row.trial);
+}

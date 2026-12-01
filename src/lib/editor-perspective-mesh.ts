@@ -21,7 +21,7 @@ export function perspectiveStrips(x:number,y:number,w:number,h:number,axis:Persp
   return {u,v,uw,vh,corners};
  });
 }
-export function drawPerspectiveVideo(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,
+export function drawPerspectiveVideo(ctx:CanvasRenderingContext2D,video:CanvasImageSource,
  sx:number,sy:number,sw:number,sh:number,x:number,y:number,w:number,h:number,
  axis:PerspectiveAxis,angle:number):void{
  if(Math.abs(angle)<1e-6){ctx.drawImage(video,sx,sy,sw,sh,x,y,w,h);return;}

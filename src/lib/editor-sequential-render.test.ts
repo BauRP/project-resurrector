@@ -19,7 +19,8 @@ describe("sequential local WebM rendering",()=>{
  });
  it("rejects edits that would silently disappear and excessive workload",()=>{
   expect(()=>planSequentialVideoRender([one,{...two,reverse:true}],[],0,{},{})).toThrow();
-  expect(()=>planSequentialVideoRender([one,{...two,color:{contrast:10}}],[],0,{},{})).toThrow();
+  expect(planSequentialVideoRender([one,{...two,color:{contrast:10}}],[],0,{},{}).parts[1]?.segment.color).toEqual({contrast:10});
+  expect(()=>planSequentialVideoRender([one,{...two,color:{contrast:Infinity}}],[],0,{},{})).toThrow();
   expect(planSequentialVideoRender([one,two],[],0,{v1:true},{}).parts.every(p=>p.muteSource)).toBe(true);
   expect(()=>planSequentialVideoRender([one,{...two,out:180}],[],0,{},{})).toThrow();
  });

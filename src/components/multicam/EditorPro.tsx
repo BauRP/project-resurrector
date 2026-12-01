@@ -37,6 +37,7 @@ import { generateProxy } from "@/lib/video-proxy";
 import { shouldAutoEncodeFullProxy } from "@/lib/editor-longform-policy";
 import { visibleWaveformColumns } from "@/lib/editor-visible-waveform";
 import { needsEditorColorFilter, editorVideoFilter } from "@/lib/editor-video-filter";
+import { editorToneTable } from "@/lib/editor-render-color";
 import { selectEditorClipDuration } from "@/lib/editor-media-duration";
 import { probeEditorImportDuration } from "@/lib/editor-import-duration";
 import { detachedAudioMediaIds, selectedVideoItemId, transitionAfterSelected, timelineKeyboardTime, timelineNavigationItems, adjacentTimelineItem, timelineRevealClip } from "@/lib/editor-timeline-lookup";
@@ -64,26 +65,9 @@ const TRANSITION_CATS: { id: string; label: string; items: [string, string][] }[
 ];
 const TR_NAME: Record<string, string> = Object.fromEntries(TRANSITION_CATS.flatMap((c) => c.items));
 /** Tone curve sampled into an SVG feComponentTransfer table. */
-function toneTable(c: ColorAdj) {
-  const pts: string[] = [];
-  for (let k = 0; k <= 16; k++) {
-    let x = k / 16;
-    x *= Math.pow(2, c.exposure / 50);
-    x += c.brightness / 200;
-    x = (x - 0.5) * (1 + c.contrast / 100) + 0.5;
-    x += (c.shadows / 250) * (1 - x) * (1 - x);
-    x += (c.highlights / 250) * x * x;
-    x += (c.blacks / 300) * Math.pow(Math.max(0, 1 - x), 4);
-    x += (c.whites / 300) * Math.pow(Math.max(0, x), 4);
-    x = Math.min(1, Math.max(0, x));
-    x = Math.pow(x, 1 / (1 + c.gamma / 125));
-    pts.push(x.toFixed(4));
-  }
-  return pts.join(" ");
-}
 function ColorFilterDef({ id, c }: { id: string; c: ColorAdj }) {
   const r = 1 + c.temperature * 0.003, b = 1 - c.temperature * 0.003, g = 1 - c.tint * 0.002;
-  const table = toneTable(c);
+  const table = editorToneTable(c).map(v=>v.toFixed(4)).join(" ");
   return <filter id={id} colorInterpolationFilters="sRGB">
     <feColorMatrix type="matrix" values={`${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`} />
     <feColorMatrix type="saturate" values={String(Math.max(0, 1 + c.saturation / 100 + c.vibrance / 160))} />

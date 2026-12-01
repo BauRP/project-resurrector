@@ -44,7 +44,8 @@ describe("Editor stops stale WebView encoder waits during navigation",()=>{
      expect(source).toContain("const pendingWork=new AbortController()");
      expect(source).toContain("pendingWork.abort()");
      expect(source).toContain("awaitEditorExportStep(");
-     expect(source).toContain("canvas.captureStream(30)");
+     expect(source).toContain("canvas.captureStream(encoding.fps)");
+     expect(source).toContain("webmEncodingOptions(config)");
    }
    expect(b).toContain("await bounded(loadSequentialSourceInfo(");
    expect(b).toContain("audioSource.connect(audioDest)");
