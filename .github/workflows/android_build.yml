@@ -169,6 +169,7 @@ jobs:
           fi
 
       - name: Upload APK and AAB as workflow artifacts
+        id: android_artifact
         uses: actions/upload-artifact@v4
         with:
           name: multi-cam-pov-${{ github.run_number }}
@@ -177,16 +178,27 @@ jobs:
             output/${{ env.APK_NAME }}
             output/${{ env.AAB_NAME }}
 
-      - name: Explain unsigned CI artifact
-        if: steps.signing.outputs.persistent != 'true'
+      - name: Show download link on Actions summary
+        env:
+          ARTIFACT_URL: ${{ steps.android_artifact.outputs.artifact-url }}
+          PERSISTENT_SIGNING: ${{ steps.signing.outputs.persistent }}
         shell: bash
         run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_URL"
           {
-            echo "## APK/AAB built for CI only"
+            echo "## Скачать сборку MULTI-CAM POV"
             echo
-            echo "Artifacts are unsigned because no persistent Android release keystore is configured."
-            echo "They are not published as a GitHub Release and cannot update an installation signed with a different key."
-            echo "Configure all four repository Actions secrets to publish a signed release."
+            if [[ "$PERSISTENT_SIGNING" == "true" ]]; then
+              printf '### [⬇ Скачать APK и AAB (ZIP, подписанные)](%s)\n\n' "$ARTIFACT_URL"
+              echo "Архив содержит подписанные APK и AAB. Прямая ссылка на APK из Releases появится ниже после публикации."
+            else
+              printf '### [⬇ Скачать APK и AAB (ZIP, без подписи)](%s)\n\n' "$ARTIFACT_URL"
+              echo "**Важно: это неподписанные файлы для CI. APK нельзя установить на Android.**"
+              echo "Для прямой ссылки на устанавливаемый APK необходимо настроить все четыре секрета постоянного ключа Android."
+            fi
+            echo
+            echo "Для скачивания архива войдите в GitHub. Также архив доступен в разделе Artifacts этой сборки."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create GitHub Release and upload files
