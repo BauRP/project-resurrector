@@ -5,7 +5,7 @@ import { highSpeedRecordingOptions,uniquePublicCameraProfiles,cameraCatalogSumma
 import { highSpeedRecordedModeEvidence,highSpeedDiagnosticPlan,nextHighSpeedDiagnosticMode } from "@/lib/native-video-evidence";
 import { buildAnonymousCameraReport } from "@/lib/diagnostic-export";
 import { loadStabilizationEvidence, saveStabilizationEvidence } from "@/lib/stabilization-evidence-store";
-import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation } from "@/lib/preview-sensor-observation";
+import { previewSensorObservation, previewSensorSampleFps, previewFramesConfirmed, currentPreviewPhysicalObservation, previewImageObservation, physicalPreviewCoverage } from "@/lib/preview-sensor-observation";
 import { STABILIZATION_EVIDENCE_LIMIT } from "@/lib/stabilization-evidence-store";
 import { stabilizationTrialPlan, stabilizationTrialKey, selectStabilizationTrials, prioritizePreviewTrials, availablePreviewTrials, previewTrialCoverage, groupPreviewTrials, quickPreviewTrial } from "@/lib/stabilization-trial-plan";
 import { decideStabilizationForRecordedMode } from "@/lib/stabilization-policy";
@@ -24,7 +24,7 @@ import { diagnosticCaptureGate, type DiagnosticLease } from "@/lib/diagnostic-ca
 import { CameraDiscoveryEpoch } from "@/lib/camera-discovery-epoch";
 import { cameraAudit, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeKey,encoderProbeConfirmed,readEncoderProbeProofs,runEncoderProbe,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryKey,encoderQueryMatches,type EncoderProbeMode} from "@/lib/diagnostic-encoder-probe";
 import { matchInitialAuditRecordings, type InitialAuditRecordingObservation } from "@/lib/initial-audit-recording-evidence";
 
 export function CameraDiagnostics() {
@@ -51,6 +51,8 @@ export function CameraDiagnostics() {
   const [encoder, setEncoder] = useState<NativeEncoderSupport | null>(null);
   const [encoderBusy, setEncoderBusy] = useState(false);
   const [encoderModes,setEncoderModes]=useState<EncoderProbeMode[]>([]);
+  const encoderQueries=useMemo(()=>encoderQueryModes(encoderModes),[encoderModes]);
+  const [encoderQuery,setEncoderQuery]=useState(encoderQueryKey({width:1920,height:1080,fps:30}));
   const [encoderChoice,setEncoderChoice]=useState("");
   const [encoderProofs,setEncoderProofs]=useState(readEncoderProbeProofs);
   const [encoderNotice,setEncoderNotice]=useState("");
@@ -368,7 +370,11 @@ export function CameraDiagnostics() {
     if (!isNative() || encoderBusy) return;
     setEncoderBusy(true); setError("");
     try {
-      const result = await MultiCamNative.getEncoderSupport({ width: 1920, height: 1080, fps: 30 });
+      const mode=encoderQueries.find(m=>encoderQueryKey(m)===encoderQuery);
+      if(!mode)throw Error("Выберите точный режим кодировщика.");
+      setEncoder(null);
+      const result = await MultiCamNative.getEncoderSupport(mode);
+      if(!encoderQueryMatches(mode,result))throw Error("Получен ответ другого режима.");
       if (mounted.current) setEncoder(result);
     } catch (e) {
       if (mounted.current) setError("Не удалось запросить кодировщики: " + String(e));
@@ -446,7 +452,8 @@ export function CameraDiagnostics() {
     const modes=stabilizationTrialPlan(publicProfiles,[]);
     const pending=stabilizationTrialPlan(publicProfiles,loadStabilizationEvidence());
     const trial=quickPreviewTrial(modes,pending,cameraId,previewTrialCamera===cameraId?previewTrialMode:"");
-    if(!trial||liveAvailability.current[cameraId]===false){setStabilizationMessage("Для этой камеры нет доступного выбранного режима. Выберите заявленный режим вручную.");return;}
+    const unavailable=()=>liveAvailability.current[cameraId]===false;
+    if(!trial||unavailable()){setStabilizationMessage("Для этой камеры нет доступного выбранного режима. Выберите заявленный режим вручную.");return;}
     if (!window.confirm("Проверить реальную EIS/OIS через Camera2 CaptureResult на " + cameraId + " в YUV "+trial.width+"×"+trial.height+" / "+trial.fps+" FPS? Файл не записывается, WebView-камера должна быть свободна.")) return;
     const lease = gate.current.acquire("stabilization");
     if (!lease) return;
@@ -458,7 +465,7 @@ export function CameraDiagnostics() {
         if (mounted.current) setStabilizationMessage("Проверка EIS/OIS отложена: камера или ресурсы заняты.");
         return;
       }
-      if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent()||liveAvailability.current[cameraId]===false)return;
+      if(stabilizationStop.current||!mounted.current||document.hidden||latestRecording.current||!lease.isCurrent()||unavailable())return;
       recordPreviewAttempt(previewAttempts,trial,false);savePreviewAttempts(previewAttempts);
       const result = await probeStabilization(cameraId, trial.width, trial.height, trial.fps);
       const saved = result.cameraId === cameraId && result.width === trial.width &&
@@ -609,11 +616,12 @@ export function CameraDiagnostics() {
       <Button size="sm" variant="secondary" disabled={running || recording || !canResume} onClick={() => void run(true,true)}>Продолжить сохранённые испытания</Button>
       <Button size="sm" variant="outline" disabled={!running} onClick={() => job.current?.abort()}>Остановить</Button>
       <Button size="sm" variant="outline" disabled={exportBusy || (!isNative() && !nativeCameras.length && !tests.length && !encoder)} onClick={() => void download()}>{exportBusy ? "Подготовка паспорта…" : "Скачать паспорт"}</Button>
-      {isNative() && <Button size="sm" variant="secondary" disabled={encoderBusy || running || recording} onClick={() => void checkEncoder()}>{encoderBusy ? "Проверяю…" : "Кодировщики 1080p30"}</Button>}
+      {isNative() && <Button size="sm" variant="secondary" disabled={encoderBusy || running || recording} onClick={() => void checkEncoder()}>{encoderBusy ? "Проверяю…" : "Запросить кодировщики выбранного режима"}</Button>}
     </div>
     {isNative()&&<details className="mt-3 min-w-0 rounded-md border border-border p-2 text-xs">
       <summary className="min-h-11 cursor-pointer break-words">Практическая диагностика кодировщиков</summary>
       <p className="break-words text-muted-foreground">Четыре искусственных кадра, прямой YUV-вход, до 4K/60 FPS при подтверждённых безопасных ресурсах. Проверка не доказывает запись с камеры, реальный FPS или HDR. Прежние результаты сохраняются.</p>
+      <label className="encoder-query-choice">Разрешение и FPS для запроса MediaCodec<select aria-label="Режим запроса MediaCodec" disabled={encoderBusy||running||recording} value={encoderQuery} onChange={e=>{setEncoderQuery(e.target.value);setEncoder(null);}} className="w-full min-w-0 rounded-md border border-border bg-secondary p-2">{encoderQueries.map(m=><option key={encoderQueryKey(m)} value={encoderQueryKey(m)}>{m.width}×{m.height} · {m.fps} FPS</option>)}</select></label><Button type="button" variant="outline" disabled={encoderBusy||running||recording} onClick={()=>void checkEncoder()}>Запросить заявленные возможности</Button>
       <p role="status">Подтверждено: {encoderModes.filter(m=>encoderProbeConfirmed(m,encoderProofs)).length}/{encoderModes.length}</p>
       <div className="mt-2 flex flex-wrap gap-2 high-speed-diagnostic-actions">
         <Button type="button" variant="outline" disabled={encoderBusy||recording||running} onClick={()=>void loadEncoderPlan()}>Загрузить сохранённый план</Button>
@@ -678,10 +686,12 @@ export function CameraDiagnostics() {
       <div className="camera-diagnostic-catalog-grid">{publicProfiles.map(c => {
         const evidence=evidenceByCamera.get(c.cameraId)??[];
         const view=previewEvidencePage(evidence,evidencePages[c.cameraId]??0);
+        const members=physicalPreviewCoverage(c.cameraId,c.physicalCameraIds,evidence);
         const movePage=(page:number)=>setEvidencePages(old=>({...old,[c.cameraId]:page}));
         return <div key={c.cameraId} className="min-w-0 break-words rounded-md border border-border p-2 text-xs">
         <p className="font-medium">ID {c.cameraId} · {c.facing} · {availability[c.cameraId] === true ? "сейчас доступна" : availability[c.cameraId] === false ? "сейчас занята или недоступна" : "текущая доступность неизвестна"}</p>
         <p className="text-muted-foreground">Физические участники: {declaredPhysicalCameraMembers(c,nativeCameras).length===0?"не раскрыты":declaredPhysicalCameraMembers(c,nativeCameras).map(m=>`${m.id} (${m.publicId?"есть отдельный системный ID":"только участник группы"})`).join("; ")}</p>
+        {members.length>0&&<div className="physical-member-observation rounded-md border border-border p-2"><p className="font-medium">Наблюдалось {members.filter(m=>m.observedModes>0).length}/{members.length} заявленных физических участников</p>{members.map(m=><p key={m.id} className="break-words">ID {m.id}: {m.observedModes?m.observedModes+" подтверждённых режимов сенсора":"ещё не наблюдался"}</p>)}<p className="text-muted-foreground">Это наблюдения логической камеры, не отдельная проверка записи каждого объектива.</p></div>}
         <p className="text-muted-foreground">EIS: {c.eisDeclared ? "заявлена" : "состояние неизвестно"} · OIS: {c.oisDeclared ? "заявлена" : "состояние неизвестно"}</p>
         <p className="text-muted-foreground break-words">Разрешения: {c.sizes.length}; заявленные высокоскоростные режимы: {c.highSpeed.length}</p><p className="preview-mode-coverage text-muted-foreground">Практические режимы: {coverageByCamera.get(c.cameraId)?.sensor??0}/{coverageByCamera.get(c.cameraId)?.total??0} · изображения: {coverageByCamera.get(c.cameraId)?.image??0}/{coverageByCamera.get(c.cameraId)?.total??0}</p>
         <p className="text-muted-foreground">HDR Camera2: {c.dynamicRangeApiAvailable ? (c.dynamicRangeProfiles?.map(p => p.name).join(", ") || "нет раскрытых профилей") : "API недоступен"} · 10-бит: {c.tenBitOutputDeclared ? "заявлено" : "не подтверждено"}</p>
@@ -709,7 +719,7 @@ export function CameraDiagnostics() {
       {stabilizationMessage && <p role="status" className="break-words rounded-md border border-border p-2 text-xs">{stabilizationMessage}</p>}
       {rawMessage && <p role="status" className="break-words rounded-md border border-border p-2 text-xs">{rawMessage}</p>}
       {encoder && <div className="rounded-md border border-border p-2 text-xs">
-        <p className="font-semibold">MediaCodec 1920×1080/30 FPS (заявленные ограничения)</p>
+        <p className="font-semibold">MediaCodec {encoder.width}×{encoder.height}/{encoder.fps} FPS (заявленные ограничения)</p>
         {encoder.encoders.map((item, i) => <p key={i} className="mt-1 text-muted-foreground">
           {item.encoderName} · {item.mime} · {item.declaredSizeRate ? "размер и частота заявлены" : "не заявлены"} · аппаратный: {item.hardwareAccelerated} · HEVC 10-bit: {item.hevcTenBitCandidate ? "профиль заявлен" : "не заявлен"} · HDR10: {item.hdr10ProfileDeclared ? "профиль заявлен" : "не заявлен"}
         </p>)}

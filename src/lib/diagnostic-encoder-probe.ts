@@ -83,3 +83,17 @@ export async function runEncoderProbeBatch(modes:readonly EncoderProbeMode[],sig
  }
  return done;
 }
+
+export type EncoderQueryMode={width:number;height:number;fps:number};
+export const encoderQueryKey=(m:EncoderQueryMode)=>JSON.stringify([m.width,m.height,m.fps]);
+export function encoderQueryModes(modes:readonly EncoderProbeMode[]):EncoderQueryMode[]{
+ const defaults:EncoderQueryMode[]=[{width:1920,height:1080,fps:30},{width:1280,height:720,fps:30},{width:1920,height:1080,fps:60},{width:2560,height:1440,fps:30},{width:3840,height:2160,fps:30},{width:3840,height:2160,fps:60}];
+ const rows=new Map(defaults.map(m=>[encoderQueryKey(m),m]));
+ for(const mode of modes)if(validMode(mode)){
+  const {width,height,fps}=mode;const row={width,height,fps};rows.set(encoderQueryKey(row),row);
+ }
+ return [...rows.values()].slice(0,256);
+}
+export function encoderQueryMatches(request:EncoderQueryMode,response:EncoderQueryMode):boolean{
+ return !!response&&request.width===response.width&&request.height===response.height&&request.fps===response.fps;
+}

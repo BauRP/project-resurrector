@@ -322,6 +322,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [overlays, setOverlays] = useState<Overlay[]>(() => initialEditorProject.overlays as unknown as Overlay[]);
   const [muted, setMuted] = useState<Record<string, boolean>>(() => initialEditorProject.muted);
   const [hidden, setHidden] = useState<Record<string, boolean>>(() => initialEditorProject.hidden);
+  const [pinMon,setPinMon]=useState(()=>initialEditorProject.pinMonitor??false);
+  const [pinTl,setPinTl]=useState(()=>initialEditorProject.pinTimeline??false);
   const [thumbs, setThumbs] = useState<Record<string, string[]>>({});
   const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(()=>initialEditorProject.editorPanel??null);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
@@ -659,8 +661,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(()=>initialEditorProject.selectedTransitionId??null);
   // Preserve the editor timeline across fold-driven Activity/WebView
   // recreation. Only local metadata; original media stays in IndexedDB.
-  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,timelineZoom:preferredZoom,editorPanel:panel});
-  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,timelineZoom:preferredZoom,editorPanel:panel};
+  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel});
+  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
   const flushEditorProject = useCallback(() => {
@@ -677,7 +679,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
-  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,preferredZoom,panel,flushEditorProject]);
+  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,pinMon,pinTl,preferredZoom,panel,flushEditorProject]);
   useEffect(() => {
     const onHidden = () => { if (document.hidden) flushEditorProject(); };
     window.addEventListener("pagehide", flushEditorProject);
@@ -708,7 +710,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     };
   }), [items]);
   const [trCat, setTrCat] = useState("basic"); const [ghost, setGhost] = useState<{ type: string; x: number; y: number } | null>(null); const [dropErr, setDropErr] = useState("");
-  const [pinMon, setPinMon] = useState(false); const [pinTl, setPinTl] = useState(false); const [headerH, setHeaderH] = useState(0); const [monH, setMonH] = useState(0);
+  const [headerH, setHeaderH] = useState(0); const [monH, setMonH] = useState(0);
   const monRef = useRef<HTMLDivElement>(null); const laneRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [cropFor, setCropFor] = useState<string | null>(null); const [cropDraft, setCropDraft] = useState<CropBox | null>(null); const [addOpen, setAddOpen] = useState(false); const [importErr, setImportErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null); const pendingRef = useRef<{ id: string; track: number } | null>(null);

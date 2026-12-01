@@ -53,3 +53,17 @@ it("renders a mixed-direction contiguous timeline with exact cuts, audio ownersh
  expect(()=>planReverseTimeline([a,{...b,start:.9}],[],[],{}, {},cfg)).toThrow();
  expect(()=>planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution:"720p"})).toThrow();
 });
+
+it("composites mixed reverse/forward layers with correct sliced source time and unsplit audio",()=>{
+ const a={...item,id:"a",track:1,in:2,out:4,speed:1},b={...item,id:"b",mediaId:"b",track:2,start:.5,in:5,out:6,speed:1,reverse:false};
+ const plan=planReverseTimeline([a,b],[],[],{}, {},cfg);
+ expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd,!!p.layer])).toEqual([[0,.5,false],[.5,1.5,true],[1.5,2,false]]);
+ const overlap=reverseTimelineSample(plan,12);
+ expect(overlap.sourceTime).toBeCloseTo(3.5-1/48);
+ expect(overlap.layerSourceTime).toBeCloseTo(5+1/48);
+ expect(reverseVideoSampleTime(plan,47)).toBeCloseTo(2+1/48);
+ expect(plan.audioParts.map(p=>[p.mediaId,p.start,p.in,p.out,!!p.reverse])).toEqual([["a",0,2,4,true],["b",.5,5,6,false]]);
+ expect(()=>planReverseTimeline([a,b,{...b,id:"c",mediaId:"c",track:3}],[],[],{}, {},cfg)).toThrow();
+ const hidden=planReverseTimeline([a,b],[],[],{v2:true},{v2:true},cfg);
+ expect(hidden.parts[1]?.layer?.hideSource).toBe(true);expect(hidden.audioParts).toHaveLength(1);
+});

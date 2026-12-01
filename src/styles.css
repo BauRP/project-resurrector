@@ -2224,3 +2224,15 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 /* Camera-specific actions wrap within the measured pane instead of spilling
    across a hinge or into a neighboring tablet column. */
 .camera-diagnostic-catalog-grid .flex.flex-wrap > button {flex:1 1 9rem;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;height:auto;}
+
+/* The user pin setting stays saved; compact/short measured windows never
+   let pinned editor panels consume all available vertical space. */
+:root[data-window-height="short"] .editor-monitor-block,
+:root[data-window-height="short"] .editor-timeline-block,
+:root[data-fold-workspace="pane"] .editor-monitor-block,
+:root[data-fold-workspace="pane"] .editor-timeline-block {position:relative!important;top:auto!important;min-width:0;}
+.encoder-query-choice {display:grid;gap:.375rem;min-width:0;max-width:100%;overflow-wrap:anywhere;margin-block:.5rem;}
+.encoder-query-choice select {min-height:2.75rem;max-width:100%;}
+@media (min-width:800px) {
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .encoder-query-choice {max-width:32rem;}
+}

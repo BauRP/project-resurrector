@@ -74,3 +74,16 @@ export function previewImageObservation(result:StabilizationProbeResult):NonNull
     image.matched>(result.confirmations??0))return undefined;
  return {received:image.received,matched:image.matched};
 }
+
+export function physicalPreviewCoverage(cameraId:string,declared:readonly string[]|undefined,results:readonly StabilizationProbeResult[]){
+ const members=[...new Set((declared??[]).filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==cameraId))].slice(0,64);
+ const observations=new Map(members.map(id=>[id,new Set<string>()]));
+ for(const row of results){
+  if(row.cameraId!==cameraId)continue;
+  const actual=currentPreviewPhysicalObservation(row,members);
+  if(!actual)continue;
+  const mode=JSON.stringify([row.width,row.height,row.fpsRequested]);
+  for(const member of actual.members)observations.get(member.id)?.add(mode);
+ }
+ return members.map(id=>({id,observedModes:observations.get(id)!.size}));
+}

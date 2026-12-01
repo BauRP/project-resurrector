@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {previewSensorObservation,previewSensorSampleFps,previewPhysicalObservation,currentPreviewPhysicalObservation,previewImageObservation} from "./preview-sensor-observation";
+import {previewSensorObservation,previewSensorSampleFps,previewPhysicalObservation,currentPreviewPhysicalObservation,previewImageObservation,physicalPreviewCoverage} from "./preview-sensor-observation";
 import type {StabilizationProbeResult} from "./stabilization-probe";
 const proof:StabilizationProbeResult={cameraId:"rear",width:1280,height:720,fpsRequested:30,source:"camera2-capture-result",selected:"eis",state:"capture-result-confirmed",eisDeclared:true,oisDeclared:false,previewDeclared:false,recordedFileVerified:false,message:"",framesObserved:3,confirmations:3,captureResultEis:1,fpsRangeApplied:true,fpsRangeMin:15,fpsRangeMax:30,sensorObservation:{iso:200,exposureNs:10000000,focusDiopters:0,afState:2,aeState:2,awbState:2}};
 describe("actual Camera2 preview sensor metadata",()=>{
@@ -48,4 +48,12 @@ it("distinguishes actual YUV image buffers from CaptureResult-only evidence",()=
  for(const imageObservation of [{received:1,matched:2},{received:4,matched:4},{received:25,matched:1},{received:-1,matched:0}])
   expect(previewImageObservation({...proof,imageObservation})).toBeUndefined();
  expect(previewImageObservation({...proof,fpsRangeApplied:false,imageObservation:{received:3,matched:3}})).toBeUndefined();
+});
+
+it("counts distinct actual modes for each currently declared physical member, never another logical camera",()=>{
+ const actual={...proof,physicalObservation:{members:[{id:"wide",frames:2},{id:"tele",frames:1}],unknownFrames:0}};
+ expect(physicalPreviewCoverage("rear",["wide","tele","ultra","wide"],[actual,actual,{...actual,width:1920,height:1080},{...actual,cameraId:"front"},{...actual,width:640,height:480,fpsRangeApplied:false}])).toEqual([
+  {id:"wide",observedModes:2},{id:"tele",observedModes:2},{id:"ultra",observedModes:0}
+ ]);
+ expect(physicalPreviewCoverage("rear",["ultra"],[actual])).toEqual([{id:"ultra",observedModes:0}]);
 });

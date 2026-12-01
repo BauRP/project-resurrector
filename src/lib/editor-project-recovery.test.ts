@@ -171,3 +171,13 @@ it("restores exact selected transition and title across fold recreation without 
  expect(sanitizeEditorProject({...project,overlays:[]}).selectedOverlayId).toBeUndefined();
  expect(sanitizeEditorProject({...project,selectedItemId:"one"}).selectedTransitionId).toBeUndefined();
 });
+
+it("restores monitor and timeline pin preferences without storing actual display or recording geometry",()=>{
+ const project={items:[item],overlays:[],transitions:[],muted:{},hidden:{},pinMonitor:true,pinTimeline:false,recording:true,foldHeight:90};
+ expect(sanitizeEditorProject(project)).toMatchObject({pinMonitor:true,pinTimeline:false});
+ expect(sanitizeEditorProject({...project,pinMonitor:"true"}).pinMonitor).toBeUndefined();
+ expect(JSON.stringify(sanitizeEditorProject(project))).not.toContain("foldHeight");
+ const code=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
+ expect(code).toContain("pinMonitor:pinMon,pinTimeline:pinTl");
+ expect(code).toContain("initialEditorProject.pinMonitor??false");
+});

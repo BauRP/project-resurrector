@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -55,4 +55,14 @@ it("keeps completed stages and never launches the following encoder after a fail
  const completed=vi.fn();
  await expect(runEncoderProbeBatch([a,b,c],new AbortController().signal,{before:async()=>true,run,completed})).rejects.toThrow("failed");
  expect(run).toHaveBeenCalledTimes(2);expect(completed).toHaveBeenCalledTimes(1);
+});
+
+it("offers exact SD/HD/UHD declaration queries plus saved vendor modes and rejects stale responses",()=>{
+ const custom={...mode,width:1440,height:1080,fps:25};
+ const modes=encoderQueryModes([mode,custom,custom,{...mode,width:99999}]);
+ expect(modes.some(m=>m.width===3840&&m.fps===60)).toBe(true);
+ expect(modes.filter(m=>encoderQueryKey(m)===encoderQueryKey(custom))).toHaveLength(1);
+ expect(modes.some(m=>m.width===99999)).toBe(false);
+ expect(encoderQueryMatches(custom,{...custom,fps:30})).toBe(false);
+ expect(encoderQueryMatches(custom,custom)).toBe(true);
 });
