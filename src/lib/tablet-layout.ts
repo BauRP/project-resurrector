@@ -50,3 +50,11 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
   if (width>height && width>=800 && height>=600) return "landscape";
   return "none";
 }
+
+
+/** Use the real visible width to size the landscape controls, not the
+ * physical panel or a wide layout viewport behind a floating keyboard. */
+export function tabletCameraRailWidth(layout:TabletLayout,visibleWidth:number):number|null{
+ if(layout!=="landscape"||!Number.isFinite(visibleWidth)||visibleWidth<480)return null;
+ return Math.round(Math.min(360,Math.max(200,visibleWidth*.26),visibleWidth*.36));
+}

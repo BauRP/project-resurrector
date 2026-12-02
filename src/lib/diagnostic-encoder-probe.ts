@@ -223,7 +223,10 @@ export async function queryEncoderDeclarationsBatch(
 // A completed declaration is only recent metadata, not a practical proof.
 // Keep a small context-bound timestamped history, including empty replies.
 const DECLARATION_HISTORY_KEY="multicam-encoder-declarations-v1";
-const DECLARATION_TTL=24*60*60*1000;
+export const DECLARATION_TTL=24*60*60*1000;
+export function recentEncoderDeclarations(rows:ReadonlyMap<string,number>,now=Date.now()):Map<string,number>{
+ return new Map([...rows].filter(([,time])=>Number.isSafeInteger(time)&&time>0&&time<=now&&now-time<DECLARATION_TTL));
+}
 export function readEncoderDeclarationHistory(now=Date.now()):Map<string,number>{
  try{
   const raw=localStorage.getItem(DECLARATION_HISTORY_KEY);
@@ -233,7 +236,7 @@ export function readEncoderDeclarationHistory(now=Date.now()):Map<string,number>
   const result=new Map<string,number>();
   for(const row of value.rows.slice(-256)){
    if(!Array.isArray(row)||row.length!==2||typeof row[0]!=="string"||row[0].length>64||!Number.isSafeInteger(row[1])||row[1]>now||now-row[1]>=DECLARATION_TTL)continue;
-   const parts=JSON.parse(row[0]);
+   let parts:unknown;try{parts=JSON.parse(row[0]);}catch{continue;}
    if(!Array.isArray(parts)||parts.length!==3||!parts.every(Number.isSafeInteger))continue;
    const [width,height,fps]=parts;
    if(width<160||height<120||width>3840||height>3840||width*height>3840*2160||width%2||height%2||![24,25,30,60].includes(fps))continue;

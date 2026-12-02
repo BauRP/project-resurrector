@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {readFileSync} from "node:fs";
-import {tabletLayoutForWindow as decide} from "./tablet-layout";
+import {tabletLayoutForWindow as decide,tabletCameraRailWidth} from "./tablet-layout";
 
 describe("sixth direction: Android tablets in both rotations",()=>{
  it("classifies usable app CSS windows, including rotation in both directions",()=>{
@@ -190,4 +190,14 @@ it("extends the same editor workspace to mid-size landscape tablets without cros
  expect(rule).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
  expect(rule).toContain("minmax(260px,34%)");expect(rule).toContain("grid-row:1/4");
  expect(rule).toContain("grid-column:1/-1");expect(rule).toContain("overflow-y:auto");
+});
+
+
+it("scales the recording controls to actual visible tablet width without claiming a fold pane",()=>{
+ expect(tabletCameraRailWidth("landscape",800)).toBe(208);
+ expect(tabletCameraRailWidth("landscape",1920)).toBe(360);
+ expect(tabletCameraRailWidth("landscape",600)).toBe(200);
+ expect(tabletCameraRailWidth("portrait",800)).toBeNull();
+ expect(tabletCameraRailWidth("none",400)).toBeNull();
+ expect(tabletCameraRailWidth("landscape",NaN)).toBeNull();
 });

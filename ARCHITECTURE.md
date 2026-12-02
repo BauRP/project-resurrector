@@ -961,3 +961,6 @@ CI #1962 SUCCESS on package 83. Sequential video and independent audio planning 
 | 6. ChatGPT Astra — пауза | ▰▰▰▰▰▰▰▰▰▱ | 91,70% | 0 |
 
 Завершено 0 из 5 активных. Индекс первоначальных C/F: 87,97%. В следующих отчётах обновлять значения по факту и переставлять строки, не удаляя ни одну.
+
+### 2026-12-02: package 85 — bounded single-layer 4K, live declaration expiration and smaller landscape tablets
+CI #1963 SUCCESS on package 84. Windowed 4K accepts up to 1s at 24–30 FPS, one active layer only; replacement reserve is not required on this path, a single 3840×2160 RGBA frame fits the existing 48MiB frame-cache cap (canvas and decoder memory separate). Explicit source pixel limits follow requested resolution; 32MiB actual output cap, bitrate preflight, codec, color, cancellation and watchdog unchanged. Declaration timestamp state expires while Settings stays mounted, malformed stored rows are isolated and practical proofs unchanged. Shared display adapter computes landscape recording rail from visible width, clears it on compact/untrusted fold layouts, no change to camera ownership. Existing editor mounts gain a narrow tools rail on 800–959px landscape tablet windows, full-width timeline; measured fold pane remains single column. Three new tests and extended DOM test, local NOT RUN, CI pending. Formal C/F/T unchanged; Astra paused.

@@ -12,7 +12,7 @@ it("plans actual descending source samples at the selected speed and preserves t
  expect(plan.count*plan.output.width*plan.output.height*4).toBeLessThan(REVERSE_FRAME_BUDGET);
 });
 it("refuses unsupported workload before decoding instead of silently downgrading or dropping sound",()=>{
- expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"4K"})).toThrow();
+ expect(()=>planReverseVideo([item],[],0,false,false,{...cfg,resolution:"4K",fps:"60"})).toThrow();
  expect(()=>planReverseVideo([{...item,out:15,speed:.5}],[],0,false,false,cfg)).toThrow();
  expect(()=>planReverseVideo([{...item,out:15,speed:1}],[],0,false,false,{...cfg,resolution:"720p"})).toThrow();
  expect(()=>planReverseVideo([item,item],[],0,false,false,cfg)).toThrow();
@@ -213,4 +213,21 @@ it("renders final title cards after the last video without inventing extra audio
  expect(reverseTimelineSample(plan,71).gap).toBe(true);
  expect(plan.overlays).toEqual([title]);
  expect(()=>planReverseTimeline([a],[{...title,end:25}],[],{}, {},cfg)).toThrow();
+});
+
+
+it("plans exact single-layer 4K without allocating a replacement frame or dropping source resolution",()=>{
+ const clip={...item,in:0,out:1,speed:1};
+ const plan=planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"4K",fps:"30"});
+ expect(plan.output).toMatchObject({width:3840,height:2160});
+ expect(plan.sourcePixelLimit).toBe(3840*2160);
+ expect(plan.count).toBe(30);
+ expect(plan.windows).toHaveLength(30);
+ for(const w of plan.windows)expect((w.end-w.first)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+ expect(()=>reverseFrameWindows(3840,2160,30,1)).toThrow();
+ expect(()=>planReverseVideo([{...clip,out:1.01}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
+ expect(()=>planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b"}],[],[],{}, {},{...cfg,resolution:"4K"})).toThrow();
+ const portrait=planReverseTimeline([{...clip,track:1}],[],[],{}, {},{...cfg,resolution:"4K",aspect:"9:16"});
+ expect(portrait.output).toMatchObject({width:2160,height:3840});
+ expect(portrait.sourcePixelLimit).toBe(3840*2160);
 });

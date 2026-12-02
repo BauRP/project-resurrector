@@ -14,11 +14,11 @@ export const REVERSE_FILE_BUDGET=32*1024*1024;
 export interface ReverseFrameWindow {first:number;end:number;startTime:number;endTime:number}
 /** One bounded frame cache plus one replacement frame during two-layer
  * compositing. A window never exceeds three seconds; the project may. */
-export function reverseFrameWindows(width:number,height:number,fps:number,duration:number):ReverseFrameWindow[]{
+export function reverseFrameWindows(width:number,height:number,fps:number,duration:number,reserveReplacement=true):ReverseFrameWindow[]{
  if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>24)
   throw Error("Некорректный объём обратного монтажа.");
  const count=Math.ceil(duration*fps);
- const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-1,Math.floor(3*fps));
+ const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-(reserveReplacement?1:0),Math.floor(3*fps));
  if(capacity<1)throw Error("Кадр превышает безопасный объём памяти.");
  const windows:ReverseFrameWindow[]=[];
  for(let first=0;first<count;first+=capacity){
@@ -28,15 +28,19 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="2K"?3:config.resolution==="1080p"?6:config.resolution==="720p"?12:24;
+ const limit=config.resolution==="4K"?1:config.resolution==="2K"?3:config.resolution==="1080p"?6:config.resolution==="720p"?12:24;
  const maxDuration=fps>30?limit/2:limit;
- if(!["360p","720p","1080p","2K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
+ if(!["360p","720p","1080p","2K","4K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
     (fps>30&&!["360p","720p"].includes(config.resolution)))
-  throw Error("Оконный монтаж: 360p/720p до 24/12 с при 24–30 FPS или до 12/6 с при 48–60 FPS; 1080p до 6 с, 2K до 3 с при 24–30 FPS.");
+  throw Error("Оконный монтаж: 360p/720p до 24/12 с при 24–30 FPS или до 12/6 с при 48–60 FPS; 1080p до 6 с, 2K до 3 с, 4K до 1 с при 24–30 FPS.");
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
- return reverseFrameWindows(output.width,output.height,fps,duration);
+ // Only a single-layer 4K plan may omit the replacement-frame reserve.
+ return reverseFrameWindows(output.width,output.height,fps,duration,config.resolution!=="4K");
+}
+function windowSourcePixelLimit(config:EditorExportConfig):number{
+ return config.resolution==="4K"?3840*2160:config.resolution==="2K"?2560*1440:1920*1080;
 }
 export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:number})[],overlays:readonly SimpleOverlay[],transitions:number,muted:boolean,hidden:boolean,config:EditorExportConfig,mutedAudio:Readonly<Record<string,boolean>>={}){
  const videos=items.filter(i=>i.kind==="video");
@@ -56,7 +60,7 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  const part:SequentialPart={segment:{...item},timelineStart:0,timelineEnd:validated.duration,muteSource,hideSource:hidden};
  const audioParts=planSequentialAudio(separate,mutedAudio,validated.duration);
  if(!muteSource)audioParts.unshift({mediaId:item.mediaId,start:0,in:item.in,out:item.out,speed:item.speed,reverse:true});
- return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts,windows};
+ return {part,parts:[part],transitions:[] as SequentialTransitionWindow[],overlays:validated.overlays,duration:validated.duration,output,encoding,count,audioParts,windows,sourcePixelLimit:windowSourcePixelLimit(config)};
 }
 export type ReverseVideoPlan=ReturnType<typeof planReverseVideo>;
 /** Detect uncovered time, including a leading gap, without treating overlap
@@ -121,13 +125,13 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
   return {...p,segment,...(p.layer?{layer:restore(p.layer)}:{})};
  };
  const parts=base.parts.map(restore);
- if(config.resolution==="2K"&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 2K поддерживает один активный видеослой.");
+ if(["2K","4K"].includes(config.resolution)&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 2K/4K поддерживает один активный видеослой.");
  const audioParts=[...(base.audioParts??[])];
  const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
  for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps);
  for(const o of ordered)if(!muted[`v${o.track}`]&&!detached.has(o.mediaId))
   audioParts.push({mediaId:o.mediaId,start:o.start,in:o.in,out:o.out,speed:o.speed,...(o.reverse?{reverse:true}:{})});
- return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts,windows};
+ return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts,windows,sourcePixelLimit:windowSourcePixelLimit(config)};
 }
 /** Sample the middle of each output interval, never the exclusive source end. */
 function reverseLayerSample(part:SequentialPart,time:number):number{
@@ -200,9 +204,9 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(Error("Исходное видео не декодируется."));
     video.src=url!;video.load();
    }),6500,"Исходное видео не открылось.");
-   if(video.videoWidth*video.videoHeight>(output.width*output.height>1920*1080?2560*1440:1920*1080)||!video.videoWidth||!video.videoHeight||
+   if(video.videoWidth*video.videoHeight>plan.sourcePixelLimit||!video.videoWidth||!video.videoHeight||
       !canExportSegmentThrough(video.duration,original.duration,current.segment.out))
-    throw Error("Для оконного монтажа нужен декодируемый источник с известными границами (до Full HD или 2K при соответствующем выходе).");
+    throw Error("Для оконного монтажа нужен декодируемый источник с известными границами (до Full HD, 2K или 4K при соответствующем выходе).");
    decodedDurations.set(current.segment.mediaId,Number.isFinite(video.duration)&&video.duration>0?video.duration:original.duration??0);
    for(const sample of selected){
     const target=sample.sourceTime;

@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { FOLD_EVENT, rememberActiveFoldSnapshot, forgetActiveFoldSnapshot } from "./fold-recording-evidence";
-import { tabletLayoutForWindow } from "./tablet-layout";
+import { tabletLayoutForWindow, tabletCameraRailWidth } from "./tablet-layout";
 export interface FoldFeature {
   leftPx: number; topPx: number; rightPx: number; bottomPx: number;
   orientation: string; state: string; occlusion: string; separating: boolean;
@@ -439,6 +439,8 @@ export function startDisplayAdaptation(): () => void {
     const usableWidth=typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0?Math.min(currentWidth,visibleWidth):currentWidth;
     writeCss("--app-visible-height",usableHeight+"px");
     writeCss("--app-visible-width",usableWidth+"px");
+    const rail=tabletCameraRailWidth(tabletMode,usableWidth);
+    if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
     // VisualViewport pans while pinch-zoomed even if the layout viewport is unchanged.
     // Clamp offsets to actual remaining layout space; never move camera geometry.
     const visibleLeft=usableWidth<currentWidth&&Number.isFinite(viewport?.offsetLeft)?Math.max(0,Math.min(currentWidth-usableWidth,viewport!.offsetLeft)):0;
@@ -461,6 +463,7 @@ export function startDisplayAdaptation(): () => void {
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
+    clearCss("--tablet-measured-rail-width");
     lastFoldSignature="untrusted";lastFoldRevision=-1;
     // Always clear stale CSS geometry, even after repeated invalid native
     // callbacks. A previous interrupted reset must not preserve pane offsets.
@@ -816,7 +819,7 @@ export function startDisplayAdaptation(): () => void {
     if (activeAdaptation === token) {
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
-      ["--app-viewport-height","--app-visible-height","--app-visible-width","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
+      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
     }
   };
 }

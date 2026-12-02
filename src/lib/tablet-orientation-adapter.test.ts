@@ -97,6 +97,7 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     expect(document.documentElement.dataset["foldCount"]).toBeUndefined();
     rotate(800,600);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
+    expect(document.documentElement.style.getPropertyValue("--tablet-measured-rail-width")).toBe("208px");
     rotate(1280,800);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
     rotate(800,800);
@@ -107,6 +108,7 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
     rotate(800,1280);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
+    expect(document.documentElement.style.getPropertyValue("--tablet-measured-rail-width")).toBe("");
     // Android resized to a split-screen 450px pane: no fake tablet rail.
     rotate(450,800);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("none");
@@ -115,6 +117,7 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     dispose();dispose=undefined;
     expect(document.documentElement.dataset["tabletLayout"]).toBeUndefined();
     expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--tablet-measured-rail-width")).toBe("");
   } finally {
     dispose?.();
     if(originalWidth)Object.defineProperty(window,"innerWidth",originalWidth);

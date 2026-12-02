@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory,cameraEncoderQueryModes} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory,cameraEncoderQueryModes,recentEncoderDeclarations,DECLARATION_TTL} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -179,4 +179,18 @@ it("filters exact encoder requests by a uniquely exposed camera without mixing i
  expect(cameraEncoderQueryModes([a,b],"missing")).toEqual([]);
  expect(cameraEncoderQueryModes([a,b,b],"front")).toEqual([]);
  expect(cameraEncoderQueryModes([a,b],"rear").every(m=>m.width===1600)).toBe(true);
+});
+
+
+it("expires declarations while diagnostics remains open and isolates malformed stored rows",()=>{
+ const now=1700000000000,a=encoderQueryKey({width:640,height:360,fps:24}),b=encoderQueryKey({width:1280,height:720,fps:30});
+ const rows=new Map([[a,now-DECLARATION_TTL+1],[b,now]]);
+ expect([...recentEncoderDeclarations(rows,now).keys()]).toEqual([a,b]);
+ expect([...recentEncoderDeclarations(rows,now+1).keys()]).toEqual([b]);
+ const storage=new Map<string,string>();
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)});
+ recordEncoderDeclaration({width:640,height:360,fps:24},now);
+ const key=[...storage.keys()][0]!,saved=JSON.parse(storage.get(key)!);
+ saved.rows.unshift(["not json",now]);storage.set(key,JSON.stringify(saved));
+ expect(readEncoderDeclarationHistory(now).get(a)).toBe(now);
 });

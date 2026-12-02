@@ -1688,7 +1688,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  * not the recorder/capture session, so rotation never starts/stops recording.
  */
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) {
-  --tablet-camera-rail-width: clamp(250px, 26vw, 360px);
+  --tablet-camera-rail-width: var(--tablet-measured-rail-width, clamp(250px, 26vw, 360px));
 }
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-live-view {
   right: var(--tablet-camera-rail-width) !important;
@@ -2294,3 +2294,18 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }
+
+
+/* Small landscape tablet: retain the full-width timeline and use the
+   existing tool rail only while the actual tablet mode remains active. */
+@media (min-width:800px) and (max-width:959px) {
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace {display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,30%);gap:.5rem;align-items:start;grid-auto-rows:min-content;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > * {grid-column:1/-1;min-width:0;margin-block-start:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-monitor-block {grid-column:1;grid-row:1;margin-inline:0;padding-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-transport {grid-column:1;grid-row:2;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-zoom-controls {grid-column:1;grid-row:3;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:50vh;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
+}
+[data-fold-workspace="pane"] .encoder-declaration-grid select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis;}
