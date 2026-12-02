@@ -99,9 +99,8 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
 /** Re-schedule only the intersection with the current video part. Stop all
  * these nodes when the recorder pauses for a clip switch. */
 export function scheduleSequentialAudio(parts:readonly PreparedSequentialAudio[],audio:AudioContext,destination:AudioNode,
- start:number,end:number):AudioBufferSourceNode[]{
+ start:number,end:number,anchor=audio.currentTime):AudioBufferSourceNode[]{
  const nodes:AudioBufferSourceNode[]=[];
- const anchor=audio.currentTime;
  try{
   for(const part of parts){
    const slice=sequentialAudioSlice(part.part,start,end,part.buffer.duration);if(!slice)continue;

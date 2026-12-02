@@ -15,7 +15,7 @@ export interface ReverseFrameWindow {first:number;end:number;startTime:number;en
 /** One bounded frame cache plus one replacement frame during two-layer
  * compositing. A window never exceeds three seconds; the project may. */
 export function reverseFrameWindows(width:number,height:number,fps:number,duration:number,reserveReplacement=true):ReverseFrameWindow[]{
- if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>24)
+ if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>48)
   throw Error("Некорректный объём обратного монтажа.");
  const count=Math.ceil(duration*fps);
  const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-(reserveReplacement?1:0),Math.floor(3*fps));
@@ -28,11 +28,11 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="4K"?1:config.resolution==="2K"?3:config.resolution==="1080p"?6:config.resolution==="720p"?12:24;
+ const limit=config.resolution==="4K"?3:config.resolution==="2K"?6:config.resolution==="1080p"?12:config.resolution==="720p"?24:48;
  const maxDuration=fps>30?limit/2:limit;
  if(!["360p","720p","1080p","2K","4K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
     (fps>30&&!["360p","720p","1080p"].includes(config.resolution)))
-  throw Error("Оконный монтаж: 360p/720p до 24/12 с при 24–30 FPS или до 12/6 с при 48–60 FPS; 1080p до 6 с при 24–30 FPS или до 3 с при 48–60 FPS; 2K до 3 с, 4K до 1 с при 24–30 FPS.");
+  throw Error("Оконный монтаж: 360p/720p/1080p до 48/24/12 с при 24–30 FPS или до 24/12/6 с при 48–60 FPS; 2K до 6 с, 4K до 3 с при 24–30 FPS.");
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
@@ -155,6 +155,19 @@ export function reverseVideoSampleTime(plan:ReverseVideoPlan,index:number):numbe
  if(sample.gap)throw Error("В этом интервале нет видеоклипа.");
  return sample.sourceTime;
 }
+/** One decoder lease per export. Reuse the loaded source across adjacent
+ * windows, release it before opening another, and never cache a failed open.
+ * Calls are sequential, as required by the window renderer. */
+export function createWindowSourceLease<T>(open:(id:string)=>Promise<T>,release:()=>void){
+ let loaded:{id:string;value:T}|undefined;
+ const close=()=>{if(loaded){loaded=undefined;release();}};
+ return {close,async select(id:string):Promise<T>{
+  if(loaded?.id===id)return loaded.value;
+  close();
+  try{const value=await open(id);loaded={id,value};return value;}
+  catch(error){release();throw error;}
+ }};
+}
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void,audioLoader?:SequentialAudioLoader):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");
  const {output,encoding,part}=plan,container=editorOutputContainer(encoding.mime);
@@ -172,6 +185,25 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
  let destination:MediaStreamAudioDestinationNode|null=null;
  let scheduled:AudioBufferSourceNode[]=[],raf=0,url:string|undefined,timer:ReturnType<typeof setTimeout>|undefined;
  const progress=makeExportProgressReporter(report);
+ const releaseSource=()=>{
+  video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
+  try{video.pause();video.removeAttribute("src");video.load();}finally{
+   if(url){URL.revokeObjectURL(url);url=undefined;}
+  }
+ };
+ const sourceLease=createWindowSourceLease(async mediaId=>{
+  if(controller.signal.aborted)throw Error("Экспорт отменён.");
+  const original=mediaId===part.segment.mediaId?{blob:source,duration:storedDuration}:
+   await guard((async()=>{if(!audioLoader)throw Error("Источник видеоклипа недоступен.");return audioLoader(mediaId);})(),13500,"Исходный клип не загрузился.");
+  if(!original.blob.type.startsWith("video/")||original.blob.size<1024)throw Error("Исходный клип недоступен.");
+  url=URL.createObjectURL(original.blob);
+  await guard(new Promise<void>((resolve,reject)=>{
+   video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(Error("Исходное видео не декодируется."));
+   video.src=url!;video.load();
+  }),6500,"Исходное видео не открылось.");
+  video.onloadedmetadata=null;video.onerror=null;
+  return original.duration;
+ },releaseSource);
  signal.addEventListener("abort",abort,{once:true});
  window.addEventListener("pagehide",abort);document.addEventListener("visibilitychange",hidden);
  try{
@@ -201,18 +233,12 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    const upper=current!==interval;
    const selected=samples.filter(s=>!s.gap&&s.part===interval).map(s=>({...s,sourceTime:upper?s.layerSourceTime!:s.sourceTime})).sort((a,b)=>a.sourceTime-b.sourceTime);
    if(!selected.length)continue;
-   const original=current.segment.mediaId===part.segment.mediaId?{blob:source,duration:storedDuration}:
-    await guard((async()=>{if(!audioLoader)throw Error("Источник видеоклипа недоступен.");return audioLoader(current.segment.mediaId);})(),13500,"Исходный клип не загрузился.");
-   if(!original.blob.type.startsWith("video/")||original.blob.size<1024)throw Error("Исходный клип недоступен.");
-   url=URL.createObjectURL(original.blob);
-   await guard(new Promise<void>((resolve,reject)=>{
-    video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(Error("Исходное видео не декодируется."));
-    video.src=url!;video.load();
-   }),6500,"Исходное видео не открылось.");
+   const originalDuration=await sourceLease.select(current.segment.mediaId);
+   // Revalidate each trim even when the already-open decoder is reused.
    if(video.videoWidth*video.videoHeight>plan.sourcePixelLimit||!video.videoWidth||!video.videoHeight||
-      !canExportSegmentThrough(video.duration,original.duration,current.segment.out))
+      !canExportSegmentThrough(video.duration,originalDuration,current.segment.out))
     throw Error("Для оконного монтажа нужен декодируемый источник с известными границами (до Full HD, 2K или 4K при соответствующем выходе).");
-   decodedDurations.set(current.segment.mediaId,Number.isFinite(video.duration)&&video.duration>0?video.duration:original.duration??0);
+   decodedDurations.set(current.segment.mediaId,Number.isFinite(video.duration)&&video.duration>0?video.duration:originalDuration??0);
    for(const sample of selected){
     const target=sample.sourceTime;
     if(controller.signal.aborted)throw Error("Экспорт отменён.");
@@ -234,8 +260,8 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
     captured++;publish();
    }
-   video.onloadedmetadata=null;video.pause();video.removeAttribute("src");video.load();
-   URL.revokeObjectURL(url);url=undefined;
+   // Keep the single paused decoder for the next adjacent source window.
+   video.pause();
   }
    if(captured-before!==expectedLayers||frames.length!==samples.length||samples.some(s=>!frames[s.index]))
     throw Error("Не все кадры монтажного блока получены.");
@@ -292,7 +318,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    }else await recorderState("start",()=>capture.start(500));
    if(capture.state!=="recording")throw Error("Кодировщик не запущен.");
    const anchor=mixer.currentTime,duration=window.endTime-window.startTime;
-   scheduled=scheduleSequentialAudio(prepared,mixer,outputAudio,window.startTime,window.endTime);
+   scheduled=scheduleSequentialAudio(prepared,mixer,outputAudio,window.startTime,window.endTime,anchor);
    let last=0;
    await guard(new Promise<void>((resolve,reject)=>{
     const draw=()=>{
@@ -325,8 +351,8 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   try{if(recorder&&recorder.state!=="inactive")recorder.stop();}catch{/* cleanup */}
   stream?.getTracks().forEach(t=>t.stop());
   destination?.stream.getTracks().forEach(t=>t.stop());
-  video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
-  try{video.pause();video.removeAttribute("src");video.load();video.remove();}catch{/* cleanup */}
+  try{sourceLease.close();}catch{/* cleanup */}
+  try{video.remove();}catch{/* cleanup */}
   if(url)URL.revokeObjectURL(url);
   if(audio)try{void audio.close().catch(()=>undefined);}catch{/* cleanup */}
   canvas.width=1;canvas.height=1;

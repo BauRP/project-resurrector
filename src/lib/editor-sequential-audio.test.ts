@@ -88,3 +88,11 @@ it("reverses only the trimmed PCM range, retains fractional offsets and avoids d
  expect(slice.duration).toBeCloseTo(.2);
  expect(()=>reverseAudioTrimWindow({...part,out:2},source)).toThrow();
 });
+
+it("schedules audio against the same explicit clock anchor as the video window",()=>{
+ const node={buffer:null,start:vi.fn(),stop:vi.fn(),connect:vi.fn(),disconnect:vi.fn()};
+ const ctx={currentTime:20.02,createBufferSource:()=>node} as unknown as AudioContext;
+ const part=planSequentialAudio([clip],{},10)[0]!;
+ scheduleSequentialAudio([{part,buffer:{} as AudioBuffer}],ctx,{} as AudioNode,0,3,20);
+ expect(node.start).toHaveBeenCalledWith(22,5,1);
+});
