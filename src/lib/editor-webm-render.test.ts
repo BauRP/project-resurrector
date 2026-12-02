@@ -83,6 +83,7 @@ it("allows high-rate Full HD only for the bounded windowed renderer",()=>{
  expect(()=>webmOutputSize(cfg)).toThrow();
  expect(webmOutputSize(cfg,true)).toMatchObject({width:1920,height:1080});
  expect(webmEncodingOptions(cfg,true).fps).toBe(60);
- expect(()=>webmEncodingOptions({...cfg,resolution:"2K"},true)).toThrow();
+ expect(webmEncodingOptions({...cfg,resolution:"2K"},true).fps).toBe(60);
+  expect(()=>webmEncodingOptions({...cfg,resolution:"2K"})).toThrow();
  expect(()=>webmEncodingOptions({...cfg,resolution:"4K"},true)).toThrow();
 });

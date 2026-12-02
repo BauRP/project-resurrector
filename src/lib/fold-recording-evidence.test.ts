@@ -240,3 +240,11 @@ describe("strict native fold evidence",()=>{
     expect(normalizeFoldTransition(sample,100)?.layout).toBe("vertical");
   });
 });
+
+it("does not report a fold or resize when Android only reorders identical measured panes",()=>{
+ const a=normalizeFoldTransition({...sample,regionGeometry:"0,0,190,800;210,0,190,800"},100)!;
+ const b=normalizeFoldTransition({...sample,revision:2,regionGeometry:"210,0,190,800;0,0,190,800"},200)!;
+ const journal=appendFoldTransition([a],b);expect(journal).toHaveLength(1);expect(journal[0]?.latestObservedAtMs).toBe(200);
+ const c=normalizeFoldTransition({...sample,revision:3,regionGeometry:"220,0,180,800;0,0,190,800"},300)!;
+ expect(appendFoldTransition(journal,c)).toHaveLength(2);
+});

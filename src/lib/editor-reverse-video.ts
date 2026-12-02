@@ -28,11 +28,11 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="4K"?6:config.resolution==="2K"?15:config.resolution==="1080p"?30:config.resolution==="720p"?60:120;
+ const limit=config.resolution==="4K"?10:config.resolution==="2K"?20:config.resolution==="1080p"?30:config.resolution==="720p"?60:120;
  const maxDuration=fps>30?limit/2:limit;
  if(!["360p","720p","1080p","2K","4K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
-    (fps>30&&!["360p","720p","1080p"].includes(config.resolution)))
-  throw Error("Оконный монтаж: 360p/720p/1080p до 120/60/30 с при 24–30 FPS или до 60/30/15 с при 48–60 FPS; 2K до 15 с, 4K до 6 с при 24–30 FPS.");
+    (fps>30&&!["360p","720p","1080p","2K"].includes(config.resolution)))
+  throw Error("Оконный монтаж: 360p/720p/1080p до 120/60/30 с при 24–30 FPS или до 60/30/15 с при 48–60 FPS; 2K до 20 с при 24–30 FPS или до 10 с при 48–60 FPS; 4K до 10 с при 24–30 FPS.");
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
@@ -119,7 +119,7 @@ export function requiresWindowedComposite(items:readonly Pick<SimpleVideoSegment
  return videos.some((a,i)=>videos.slice(i+1).some(b=>a.start<b.start+(b.out-b.in)/b.speed-1e-6&&b.start<a.start+(a.out-a.in)/a.speed-1e-6));
 }
 export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
- return config.resolution==="1080p"&&["48","50","60"].includes(config.fps);
+ return ["1080p","2K"].includes(config.resolution)&&["48","50","60"].includes(config.fps);
 }
 /** A bounded timeline with gaps, short intersections, audio/title tails or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */

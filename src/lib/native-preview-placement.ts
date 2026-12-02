@@ -1,4 +1,4 @@
-import {validFoldRegionGeometry} from "./fold-recording-evidence";
+import {validFoldRegionGeometry,canonicalFoldRegions} from "./fold-recording-evidence";
 
 /** A native TextureView is an Activity overlay, not a DOM node.
  * Only place it when its complete target fits in the visible WebView.
@@ -126,5 +126,5 @@ export interface FoldPreviewTopology {
 export function foldPreviewTopologySignature(value:FoldPreviewTopology|null|undefined):string {
  if(!value)return "unobserved";
  return JSON.stringify([value.posture??"",value.hingeCount??-1,
-   value.layout??"",value.regionGeometry??""]);
+   value.layout??"",canonicalFoldRegions(value.regionGeometry)??""]);
 }

@@ -81,7 +81,7 @@ export function webmEncodingOptions(config:EditorExportConfig,windowed=false):{m
  if((!webm&&!mp4)||!["360p","720p","1080p","2K","4K"].includes(config.resolution)||!["24","25","30","48","50","60"].includes(config.fps))
   throw Error("Выберите WebM VP8/VP9 + Opus либо MP4 H.264 + AAC, 360p/720p/1080p/2K/4K и 24–60 FPS.");
  const fps=Number(config.fps);
- if((["2K","4K"].includes(config.resolution)||(!windowed&&config.resolution==="1080p"))&&fps>30)throw Error("Для Full HD, 2K и 4K выберите до 30 FPS; 48–60 FPS доступны до 720p.");
+ if((config.resolution==="4K"||(!windowed&&["1080p","2K"].includes(config.resolution)))&&fps>30)throw Error("4K доступно до 30 FPS; Full HD и 2K при 48–60 FPS требуют оконного монтажа.");
  const rate=config.sampleRate===undefined?undefined:({"44.1kHz":44100,"48kHz":48000} as Record<string,number>)[config.sampleRate];
  if(config.sampleRate!==undefined&&(rate!==44100&&rate!==48000))throw Error("Для микшера WebM выберите 44.1 или 48 кГц.");
  if(config.audioBitrate!==undefined&&(!Number.isFinite(config.audioBitrate)||config.audioBitrate<64||config.audioBitrate>320))

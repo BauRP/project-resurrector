@@ -220,3 +220,18 @@ it("isolates malformed saved diagnostic rows rather than blocking valid remainin
  expect(encoderProbePlan(audit)).toEqual([mode]);
  expect(encoderProbePlan({...audit!,activeCameraIds:{}} as unknown as Parameters<typeof encoderProbePlan>[0])).toEqual([]);
 });
+
+
+it("keeps later camera modes represented even when the first camera fills the declaration cap",()=>{
+ const outputs=Array.from({length:80},(_,i)=>({width:640+i*2,height:480,theoreticalMaxFps:60}));
+ const a={cameraId:"rear",sizes:outputs.map(x=>x.width+"x"+x.height),videoOutputSizes:outputs,fpsRanges:["15-60"]} as import("./native").NativeCameraProfile;
+ const b={...a,cameraId:"front",sizes:["1920x1080"],videoOutputSizes:[{width:1920,height:1080,theoreticalMaxFps:30}]};
+ const queries=cameraEncoderQueryModes([a,b]);expect(queries).toHaveLength(256);
+ expect(queries.slice(0,8).filter(q=>q.width===1920).map(q=>q.fps)).toEqual([24,25,30]);
+ expect(new Set(queries.map(encoderQueryKey)).size).toBe(queries.length);
+});
+it("interleaves exact practical encoder candidates across lens passports",()=>{
+ const cameras=Object.fromEntries(Array.from({length:5},(_,i)=>{const id="lens"+i;return [id,{...camera,cameraId:id,codecChecks:Array.from({length:24},(_,j)=>({width:640+j*2,height:480,fpsRequested:30,status:"declared-compatible",encoders:Array.from({length:4},(_,k)=>({name:id+"-"+k,mime:mode.mime,declaredOnly:true}))}))}];}));
+ const plan=encoderProbePlan({schema:2,activeCameraIds:Object.keys(cameras),cameras} as unknown as CameraAuditCheckpoint);
+ expect(plan).toHaveLength(256);expect(plan.slice(0,5).map(m=>m.name)).toEqual(["lens0-0","lens1-0","lens2-0","lens3-0","lens4-0"]);
+});

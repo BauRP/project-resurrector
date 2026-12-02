@@ -132,3 +132,9 @@ it("clips rounding tolerance at actual hinge and cover-safe bounds",()=>{
  expect(nativePreviewPlacement({left:110.5,top:80,width:80,height:100},screen,regions)).toBeNull();
  expect(nativePreviewPlacement({left:29.5,top:79.5,width:100.5,height:100.5},screen,"30,80,320,650")).toEqual({left:30,top:80,width:100,height:100});
 });
+
+it("does not recreate a native preview for a permutation of the same valid fold panes",()=>{
+ const value={posture:"FLAT",hingeCount:1,layout:"vertical",regionGeometry:"0,0,190,800;210,0,190,800"};
+ expect(foldPreviewTopologySignature(value)).toBe(foldPreviewTopologySignature({...value,regionGeometry:"210,0,190,800;0,0,190,800"}));
+ expect(foldPreviewTopologySignature(value)).not.toBe(foldPreviewTopologySignature({...value,regionGeometry:"220,0,180,800;0,0,190,800"}));
+});

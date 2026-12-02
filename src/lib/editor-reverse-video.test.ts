@@ -171,7 +171,7 @@ it("supports exact 2K and high-rate SD/HD window plans while retaining memory an
  expect(uhd.output).toMatchObject({width:2560,height:1440});
  expect(uhd.count).toBe(90);
  for(const w of uhd.windows)expect((w.end-w.first+1)*uhd.output.width*uhd.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
- expect(()=>planReverseVideo([{...clip,out:15.01}],[],0,true,false,{...cfg,resolution:"2K"})).toThrow();
+ expect(()=>planReverseVideo([{...clip,out:20.01}],[],0,true,false,{...cfg,resolution:"2K"})).toThrow();
  for(const fps of ["48","50","60"]){
   const plan=planReverseVideo([{...clip,out:6}],[],0,true,false,{...cfg,resolution:"720p",fps});
   expect(plan.count).toBe(6*Number(fps));
@@ -230,7 +230,7 @@ it("plans exact single-layer 4K without allocating a replacement frame or droppi
  expect(plan.windows).toHaveLength(30);
  for(const w of plan.windows)expect((w.end-w.first)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
  expect(()=>reverseFrameWindows(3840,2160,30,1)).toThrow();
- expect(()=>planReverseVideo([{...clip,out:6.01}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
+ expect(()=>planReverseVideo([{...clip,out:10.01}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
  const composite=planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b",reverse:false}],[],[],{v1:true,v2:true}, {},{...cfg,resolution:"4K"});
  expect(composite.parts[0]?.layer?.segment.mediaId).toBe("b");
  expect(composite.windows.every(w=>w.end-w.first===1)).toBe(true);
@@ -302,7 +302,7 @@ it("uses one final frame readback for 4K composition, with distinct forward and 
 });
 
 it("plans longer bounded projects with exact 4K frames and a finite watchdog",()=>{
- for(const [resolution,duration] of [["360p",120],["720p",60],["1080p",30],["2K",15],["4K",6]] as const){
+ for(const [resolution,duration] of [["360p",120],["720p",60],["1080p",30],["2K",20],["4K",10]] as const){
   const plan=planReverseVideo([{...item,in:0,out:duration,speed:1}],[],0,true,false,{...cfg,resolution,fps:"30",bitrate:1.5,audioBitrate:64});
   expect(plan.count).toBe(duration*30);
   expect(plan.windows[plan.windows.length-1]?.endTime).toBe(duration);
@@ -311,4 +311,18 @@ it("plans longer bounded projects with exact 4K frames and a finite watchdog",()
  expect(windowExportDeadline(6)).toBe(180000);
  expect(windowExportDeadline(120)).toBe(600000);
  expect(()=>planReverseVideo([{...item,in:0,out:120,speed:1}],[],0,true,false,{...cfg,bitrate:12})).toThrow("объём файла");
+});
+
+
+it("routes forward and reverse 2K at 48–60 FPS to the bounded frame path",()=>{
+ const clip={...item,track:1,in:0,out:10,speed:1,reverse:false};
+ for(const fps of ["48","50","60"]){
+  const config={...cfg,resolution:"2K",fps,bitrate:4};
+  const plan=planReverseTimeline([clip],[],[],{v1:true},{},config);
+  expect(plan.output).toMatchObject({width:2560,height:1440});expect(plan.count).toBe(10*Number(fps));
+  expect(reverseTimelineSample(plan,0).sourceTime).toBeCloseTo(1/(2*Number(fps)));
+  expect(plan.windows.every(w=>(w.end-w.first+1)*plan.output.width*plan.output.height*4<=REVERSE_FRAME_BUDGET)).toBe(true);
+  expect(planReverseVideo([{...clip,reverse:true}],[],0,true,false,config).count).toBe(plan.count);
+  expect(()=>planReverseVideo([{...clip,reverse:true,out:10.01}],[],0,true,false,config)).toThrow();
+ }
 });

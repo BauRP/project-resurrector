@@ -75,6 +75,11 @@ export function validFoldRegionGeometry(value: string): boolean {
   }
   return true;
 }
+/** Pane ordering is not geometry: normalize only valid measured rectangles. */
+export function canonicalFoldRegions(value:string|undefined):string|undefined {
+ if(value===undefined||!validFoldRegionGeometry(value))return value;
+ return value.split(";").map(p=>p.split(",").map(Number).join(",")).sort().join(";");
+}
 export function normalizeFoldTransition(value: unknown, observedAtMs: number): FoldTransitionEvidence | null {
   if (!value || typeof value !== "object") return null;
   const event = value as Record<string, unknown>;
@@ -96,7 +101,7 @@ export function normalizeFoldTransition(value: unknown, observedAtMs: number): F
     hingeCount: event["hingeCount"] as number,
     usableRegions: event["usableRegions"] as number,
     layout: event["layout"] as FoldTransitionEvidence["layout"],
-    ...(typeof event["regionGeometry"] === "string" ? {regionGeometry:event["regionGeometry"]} : {}),
+    ...(typeof event["regionGeometry"] === "string" ? {regionGeometry:canonicalFoldRegions(event["regionGeometry"])!} : {}),
     ...(event["baseline"] === true ? {baseline:true as const} : {}),
   };
 }
@@ -107,7 +112,7 @@ function foldChangeKind(
   if (before.hingeCount !== after.hingeCount ||
       before.posture !== after.posture || before.layout !== after.layout)
     return "posture";
-  if (before.regionGeometry !== after.regionGeometry ||
+  if (canonicalFoldRegions(before.regionGeometry) !== canonicalFoldRegions(after.regionGeometry) ||
       before.usableRegions !== after.usableRegions) return "geometry";
   return "none";
 }
@@ -128,7 +133,7 @@ export function appendFoldTransition(
       last.hingeCount === value.hingeCount &&
       last.usableRegions === value.usableRegions &&
       last.layout === value.layout &&
-      last.regionGeometry === value.regionGeometry)
+      canonicalFoldRegions(last.regionGeometry) === canonicalFoldRegions(value.regionGeometry))
     return value.revision === last.revision &&
       value.observedAtMs === lastWatermarkMs ? [...events] :
       // Preserve the original baseline observedAtMs, but retain the true

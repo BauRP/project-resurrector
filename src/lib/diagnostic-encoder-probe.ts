@@ -13,12 +13,24 @@ function validMode(m:EncoderProbeMode):boolean{
  return !!m&&typeof m.name==="string"&&m.name.length>0&&m.name.length<=256&&mimes.includes(m.mime)&&
  Number.isSafeInteger(m.width)&&Number.isSafeInteger(m.height)&&m.width>=160&&m.height>=120&&m.width<=3840&&m.height<=3840&&m.width*m.height<=3840*2160&&m.width%2===0&&m.height%2===0&&[24,25,30,60].includes(m.fps);
 }
+/** Round-robin unique candidates so one large lens catalogue cannot exhaust the shared cap. */
+function fairEncoderRows<T>(groups:readonly (readonly T[])[],key:(row:T)=>string):T[]{
+ const seen=new Set<string>(),result:T[]=[];
+ const max=Math.max(0,...groups.map(group=>group.length));
+ for(let i=0;i<max&&result.length<256;i++)for(const group of groups){
+  const row=group[i];if(row===undefined)continue;
+  const id=key(row);if(seen.has(id))continue;
+  seen.add(id);result.push(row);if(result.length===256)return result;
+ }
+ return result;
+}
 export function encoderProbePlan(audit:CameraAuditCheckpoint|null):EncoderProbeMode[]{
- const modes=new Map<string,EncoderProbeMode>();
+ const groups:EncoderProbeMode[][]=[];
  if(!audit||audit.schema!==2||!Array.isArray(audit.activeCameraIds))return [];
  for(const id of [...new Set(audit.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))].slice(0,64)){
   const camera=audit.cameras?.[id];
   if(!camera||camera.cameraId!==id||camera.state!=="metadata-collected"||camera.codecState!=="complete"||!camera.codecCheckedAt)continue;
+  const modes=new Map<string,EncoderProbeMode>();
   for(const check of (Array.isArray(camera.codecChecks)?camera.codecChecks:[]).slice(0,24)){
    if(check?.status!=="declared-compatible")continue;
    for(const encoder of (Array.isArray(check.encoders)?check.encoders:[]).slice(0,4)){
@@ -27,8 +39,9 @@ export function encoderProbePlan(audit:CameraAuditCheckpoint|null):EncoderProbeM
     if(validMode(mode))modes.set(encoderProbeKey(mode),mode);
    }
   }
+  groups.push([...modes.values()]);
  }
- return [...modes.values()].slice(0,256);
+ return fairEncoderRows(groups,encoderProbeKey);
 }
 export function validEncoderProbeProof(value:unknown):value is EncoderProbeProof{
  if(!value||typeof value!=="object")return false;
@@ -107,9 +120,10 @@ export function encoderQueryModes(modes:readonly EncoderProbeMode[],profiles:rea
 /** Exact sensor-declared requests for one public camera or all public cameras.
  * A missing/ambiguous camera ID is not permission to use another lens. */
 export function cameraEncoderQueryModes(profiles:readonly NativeCameraProfile[],cameraId?:string):EncoderQueryMode[]{
- const rows=new Map<string,EncoderQueryMode>();
+ const groups:EncoderQueryMode[][]=[];
  for(const profile of uniquePublicCameraProfiles(profiles)){
   if(cameraId!==undefined&&profile.cameraId!==cameraId)continue;
+  const rows=new Map<string,EncoderQueryMode>();
   for(const size of (Array.isArray(profile.videoOutputSizes)?profile.videoOutputSizes:[]).slice(0,128)){
    if(!size||typeof size!=="object")continue;
    const {width,height}=size;
@@ -119,9 +133,9 @@ export function cameraEncoderQueryModes(profiles:readonly NativeCameraProfile[],
    }
    if(rows.size>=256)break;
   }
-  if(rows.size>=256)break;
+  groups.push([...rows.values()].slice(0,256));
  }
- return [...rows.values()].slice(0,256);
+ return fairEncoderRows(groups,encoderQueryKey);
 }
 export function nextEncoderDeclarationQueries(modes:readonly EncoderQueryMode[],completed:ReadonlySet<string>,attempts:ReadonlyMap<string,number>):EncoderQueryMode[]{
  return modes.filter(m=>!completed.has(encoderQueryKey(m))).sort((a,b)=>(attempts.get(encoderQueryKey(a))??0)-(attempts.get(encoderQueryKey(b))??0)).slice(0,4);

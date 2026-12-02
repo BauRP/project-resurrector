@@ -69,7 +69,7 @@ export function assertExportColorBudget(colors:readonly (Color|undefined)[],w:nu
   const pixels=w*h,large=pixels>2560*1440;
   if(count&&(fps>60||pixels>WINDOW_COLOR_PIXELS||
     (large?(count>2||fps>30):count*pixels*fps>WINDOW_COLOR_RATE)))
-    throw Error("Оконная цветокоррекция: до 4K/30 FPS на двух цветных слоях; до 2K/30 FPS на двух слоях или Full HD/60 FPS на одном слое в пределах бюджета.");
+    throw Error("Оконная цветокоррекция: до 4K/30 FPS на двух цветных слоях; до 2K/30 FPS на двух слоях или 2K/60 FPS на одном слое в пределах бюджета.");
   return;
  }
  if(count&&(fps>30||w*h*count>1000000))throw Error("Для ручной цветокоррекции выберите до 720p/30 FPS (два цветных слоя — 360p).");
