@@ -37,13 +37,14 @@ export interface PreparedSequentialAudio{part:SequentialAudioPart;buffer:AudioBu
 export const MAX_SEQUENTIAL_PCM_BYTES=24*1024*1024;
 /** Reverse only the selected sample window into a COPY, never mutate the
  * original decoded buffer shared by forward clips. */
-export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer,first=0,end=source.length):AudioBuffer{
+export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer,first=0,end=source.length,reverse=true):AudioBuffer{
  if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first<0||end>source.length||end<=first)
   throw Error("Неверные границы обратного звука.");
  const result=audio.createBuffer(source.numberOfChannels,end-first,source.sampleRate);
  for(let c=0;c<source.numberOfChannels;c++){
   const from=source.getChannelData(c),to=result.getChannelData(c);
-  for(let i=0;i<to.length;i++)to[i]=from[end-1-i]!;
+  if(reverse){for(let i=0;i<to.length;i++)to[i]=from[end-1-i]!;}
+  else to.set(from.subarray(first,end));
  }
  return result;
 }
@@ -68,6 +69,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  const groups=new Map<string,{part:SequentialAudioPart;index:number}[]>();
  parts.forEach((part,index)=>{const group=groups.get(part.mediaId)??[];group.push({part,index});groups.set(part.mediaId,group);});
  for(const group of groups.values()){
+ let trimForward=false;
  for(const {part,index} of group){
   let buffer=buffers.get(part.mediaId);
   if(!buffer){
@@ -86,20 +88,29 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
       !Number.isFinite(buffer.duration)||buffer.duration>source.duration+.25)
     throw Error("Декодированный звук превышает безопасный объём.");
    used+=size;buffers.set(part.mediaId,buffer);
+   // For mixed/forward-only sources, compact all parts only when every
+   // unique sample range fits at peak and copies save at least half the PCM.
+   const ranges=new Map<string,number>();
+   for(const row of group){
+    const trim=reverseAudioTrimWindow(row.part,buffer);
+    ranges.set(JSON.stringify([trim.first,trim.end,!!row.part.reverse]),(trim.end-trim.first)*buffer.numberOfChannels*4);
+   }
+   const copies=[...ranges.values()].reduce((a,b)=>a+b,0);
+   trimForward=copies<=size/2&&used+copies<=MAX_SEQUENTIAL_PCM_BYTES;
   }
   if(part.out>buffer.duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
-  if(part.reverse){
-   const trim=reverseAudioTrimWindow(part,buffer),key=JSON.stringify([part.mediaId,trim.first,trim.end]);
+  if(part.reverse||trimForward){
+   const trim=reverseAudioTrimWindow(part,buffer),key=JSON.stringify([part.mediaId,trim.first,trim.end,!!part.reverse]);
    let reversedBuffer=reversed.get(key);
    if(!reversedBuffer){
     const size=(trim.end-trim.first)*buffer.numberOfChannels*4;
     if(used+size>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Обратный звук превышает безопасный объём памяти.");
-    reversedBuffer=reverseSequentialAudioBuffer(audio,buffer,trim.first,trim.end);used+=size;reversed.set(key,reversedBuffer);
+    reversedBuffer=reverseSequentialAudioBuffer(audio,buffer,trim.first,trim.end,!!part.reverse);used+=size;reversed.set(key,reversedBuffer);
    }
    prepared[index]={part:trim.part,buffer:reversedBuffer};
   }else prepared[index]={part,buffer};
  }
- if(group.every(row=>row.part.reverse)){
+ if(trimForward||group.every(row=>row.part.reverse)){
   const id=group[0]!.part.mediaId,decoded=buffers.get(id);
   if(decoded){used-=decoded.length*decoded.numberOfChannels*4;buffers.delete(id);}
  }

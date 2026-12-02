@@ -115,3 +115,23 @@ it("releases reverse-only full PCM sources after trimming and preserves timeline
  expect(prepared[0]?.buffer).toBe(prepared[2]?.buffer);
  expect(prepared.every(p=>p.buffer.length===48000)).toBe(true);
 });
+
+it("compacts short forward and reverse trims of large sources with exact sample direction and offsets",async()=>{
+ const length=2_000_000,rate=48000,pcm=new Float32Array(length);
+ pcm[48000]=.25;pcm[95999]=.75;
+ const source={length,numberOfChannels:2,sampleRate:rate,duration:length/rate,getChannelData:()=>pcm} as unknown as AudioBuffer;
+ const createBuffer=vi.fn((channels:number,n:number,r:number)=>{
+  const data=Array.from({length:channels},()=>new Float32Array(n));
+  return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;
+ });
+ const ctx={sampleRate:rate,decodeAudioData:vi.fn(async()=>source),createBuffer} as unknown as AudioContext;
+ const parts=[{mediaId:"a",start:0,in:1,out:2},{mediaId:"b",start:1,in:1,out:2},{mediaId:"a",start:2,in:1,out:2,reverse:true}];
+ const result=await prepareSequentialAudio(parts,async()=>({blob:new Blob([new Uint8Array(1024)],{type:"audio/wav"}),duration:length/rate}),ctx,async task=>task);
+ expect(result.map(p=>p.part.start)).toEqual([0,1,2]);
+ expect(result.map(p=>p.buffer.length)).toEqual([48000,48000,48000]);
+ expect(result[0]!.buffer.getChannelData(0)[0]).toBe(.25);
+ expect(result[2]!.buffer.getChannelData(0)[0]).toBe(.75);
+ expect(result[0]!.part.in).toBe(0);
+ expect(result[0]!.part.out).toBe(1);
+ expect(pcm[48000]).toBe(.25);
+});

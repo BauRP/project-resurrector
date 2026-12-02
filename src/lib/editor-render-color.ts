@@ -50,7 +50,8 @@ export function createExportColorTransform(c:Color):(pixels:Uint8ClampedArray)=>
   }
  };
 }
-export const WINDOW_COLOR_PIXELS=2560*1440;
+export const WINDOW_COLOR_PIXELS=3840*2160;
+const WINDOW_COLOR_RATE=2560*1440*60;
 export const COLOR_TILE_PIXELS=262144;
 /** Cover every pixel once, using bounded readback instead of a full-frame
  * ImageData allocation. The scratch canvas itself retains full dimensions. */
@@ -65,7 +66,10 @@ export function exportColorTiles(width:number,height:number):{x:number;y:number;
 export function assertExportColorBudget(colors:readonly (Color|undefined)[],w:number,h:number,fps:number,windowed=false):void{
  const count=colors.filter(validateExportColor).length;
  if(windowed){
-  if(count&&(fps>60||w*h>WINDOW_COLOR_PIXELS||count*w*h*fps>WINDOW_COLOR_PIXELS*60))throw Error("Оконная цветокоррекция: до 2K/30 FPS на двух слоях или Full HD/60 FPS на одном слое в пределах бюджета.");
+  const pixels=w*h,large=pixels>2560*1440;
+  if(count&&(fps>60||pixels>WINDOW_COLOR_PIXELS||
+    (large?(count>1||fps>30):count*pixels*fps>WINDOW_COLOR_RATE)))
+    throw Error("Оконная цветокоррекция: до 4K/30 FPS на одном цветном слое; до 2K/30 FPS на двух слоях или Full HD/60 FPS на одном слое в пределах бюджета.");
   return;
  }
  if(count&&(fps>30||w*h*count>1000000))throw Error("Для ручной цветокоррекции выберите до 720p/30 FPS (два цветных слоя — 360p).");

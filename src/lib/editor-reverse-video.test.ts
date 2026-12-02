@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,windowFrameStorage} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -231,7 +231,9 @@ it("plans exact single-layer 4K without allocating a replacement frame or droppi
  for(const w of plan.windows)expect((w.end-w.first)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
  expect(()=>reverseFrameWindows(3840,2160,30,1)).toThrow();
  expect(()=>planReverseVideo([{...clip,out:3.01}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
- expect(()=>planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b"}],[],[],{}, {},{...cfg,resolution:"4K"})).toThrow();
+ const composite=planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b",reverse:false}],[],[],{v1:true,v2:true}, {},{...cfg,resolution:"4K"});
+ expect(composite.parts[0]?.layer?.segment.mediaId).toBe("b");
+ expect(composite.windows.every(w=>w.end-w.first===1)).toBe(true);
  const portrait=planReverseTimeline([{...clip,track:1}],[],[],{}, {},{...cfg,resolution:"4K",aspect:"9:16"});
  expect(portrait.output).toMatchObject({width:2160,height:3840});
  expect(portrait.sourcePixelLimit).toBe(3840*2160);
@@ -276,5 +278,24 @@ it("routes forward color-edited Full HD and 2K timelines to bounded tiled proces
  expect(plan.output).toMatchObject({width:2560,height:1440});
  expect(plan.parts[0]?.segment.color).toEqual({brightness:20});
  expect(planReverseVideo([{...clip,reverse:true}],[],0,true,false,{...cfg,resolution:"1080p",fps:"60"}).count).toBe(120);
- expect(()=>planReverseVideo([{...clip,reverse:true}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
+ expect(planReverseVideo([{...clip,reverse:true}],[],0,true,false,{...cfg,resolution:"4K"}).output.width).toBe(3840);
+});
+
+it("uses one final frame readback for 4K composition, with distinct forward and reverse samples",()=>{
+ const lower={...item,track:1,in:0,out:2,speed:1,reverse:false,color:{brightness:10}};
+ const upper={...lower,track:2,mediaId:"b",reverse:true,color:{}};
+ const config={...cfg,resolution:"4K",fps:"30"};
+ expect(requiresWindowedComposite([lower,upper],config)).toBe(true);
+ expect(requiresWindowedComposite([lower,{...upper,start:2}],config)).toBe(false);
+ const plan=planReverseTimeline([lower,upper],[],[],{v1:true,v2:true},{},config);
+ expect(plan.windows).toHaveLength(60);
+ const sample=reverseTimelineSample(plan,0);
+ expect(sample.sourceTime).toBeCloseTo(1/60);
+ expect(sample.layerSourceTime).toBeCloseTo(2-1/60);
+ expect(windowFrameStorage(true,false,true)).toEqual({restoreLower:false,capture:false});
+ expect(windowFrameStorage(true,true,true)).toEqual({restoreLower:false,capture:true});
+ expect(windowFrameStorage(false,false,true)).toEqual({restoreLower:false,capture:true});
+ expect(windowFrameStorage(false,true,true)).toEqual({restoreLower:true,capture:true});
+ expect(()=>planReverseTimeline([lower,{...upper,color:{tint:10}}],[],[],{}, {},config)).toThrow();
+ expect(()=>planReverseTimeline([lower,upper,{...upper,track:3,mediaId:"c"}],[],[],{}, {},config)).toThrow();
 });

@@ -42,6 +42,17 @@ it("covers the entire 2K frame in bounded tiles without lowering output resoluti
  expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],2560,1440,30,true)).not.toThrow();
  expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,60,true)).not.toThrow();
  expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],1920,1080,60,true)).toThrow();
- expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,30,true)).toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,30,true)).not.toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],3840,2160,30,true)).toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,60,true)).toThrow();
  expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,30)).toThrow();
+});
+
+it("tiles landscape and portrait 4K without exceeding a single readback allocation",()=>{
+ for(const [width,height] of [[3840,2160],[2160,3840]] as const){
+  const tiles=exportColorTiles(width,height);
+  expect(tiles.reduce((sum,t)=>sum+t.width*t.height,0)).toBe(width*height);
+  expect(tiles[tiles.length-1]!.y+tiles[tiles.length-1]!.height).toBe(height);
+  expect(tiles.every(t=>t.width*t.height<=COLOR_TILE_PIXELS)).toBe(true);
+ }
 });

@@ -18,7 +18,7 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>48)
   throw Error("Некорректный объём обратного монтажа.");
  const count=Math.ceil(duration*fps);
- const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-(reserveReplacement?1:0),Math.floor(3*fps));
+ const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-(reserveReplacement?1:0),reserveReplacement?Math.floor(3*fps):1);
  if(capacity<1)throw Error("Кадр превышает безопасный объём памяти.");
  const windows:ReverseFrameWindow[]=[];
  for(let first=0;first<count;first+=capacity){
@@ -36,7 +36,7 @@ function validateReverseWorkload(config:EditorExportConfig,output:{width:number;
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
- // Only a single-layer 4K plan may omit the replacement-frame reserve.
+ // 4K composites one frame directly on the output canvas, avoiding the replacement-frame reserve.
  return reverseFrameWindows(output.width,output.height,fps,duration,config.resolution!=="4K");
 }
 function windowSourcePixelLimit(config:EditorExportConfig):number{
@@ -108,7 +108,15 @@ export function hasVideoTitleTail(items:readonly Pick<SimpleVideoSegment,"kind"|
 /** High-resolution manual color goes through offline tiled readback,
  * not the continuous renderer's smaller CPU budget. */
 export function requiresWindowedColor(items:readonly Pick<SimpleVideoSegment,"kind"|"color">[],config:EditorExportConfig):boolean{
- return (["1080p","2K"].includes(config.resolution)||Number(config.fps)>30)&&items.some(i=>i.kind==="video"&&validateExportColor(i.color));
+ return (["1080p","2K","4K"].includes(config.resolution)||Number(config.fps)>30)&&items.some(i=>i.kind==="video"&&validateExportColor(i.color));
+}
+/** 4K overlapping tracks cannot use two simultaneous full-size decoders.
+ * Route to the single-decoder, single-frame composition path. */
+export function requiresWindowedComposite(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[],config:EditorExportConfig):boolean{
+ if(config.resolution!=="4K")return false;
+ const videos=items.filter(i=>i.kind==="video");
+ if(videos.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.speed<=0||i.out<=i.in))return false;
+ return videos.some((a,i)=>videos.slice(i+1).some(b=>a.start<b.start+(b.out-b.in)/b.speed-1e-6&&b.start<a.start+(a.out-a.in)/a.speed-1e-6));
 }
 export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  return config.resolution==="1080p"&&["48","50","60"].includes(config.fps);
@@ -117,7 +125,7 @@ export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)&&!requiresWindowedComposite(items,config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(base.duration*encoding.fps);
@@ -135,7 +143,7 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
   return {...p,segment,...(p.layer?{layer:restore(p.layer)}:{})};
  };
  const parts=base.parts.map(restore);
- if(config.resolution==="4K"&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 4K поддерживает один активный видеослой.");
+
  const audioParts=[...(base.audioParts??[])];
  const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
  for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps,true);
@@ -172,6 +180,11 @@ export function createWindowSourceLease<T>(open:(id:string)=>Promise<T>,release:
   try{const value=await open(id);loaded={id,value};return value;}
   catch(error){release();throw error;}
  }};
+}
+/** In the one-frame path the lower image stays on the output canvas.
+ * No second full-size ImageData may coexist with it. */
+export function windowFrameStorage(direct:boolean,upper:boolean,hasLayer:boolean):{restoreLower:boolean;capture:boolean}{
+ return {restoreLower:upper&&!direct,capture:!direct||upper||!hasLayer};
 }
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void,audioLoader?:SequentialAudioLoader):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");
@@ -223,6 +236,8 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   const publish=()=>progress(45*captured/totalLayers+50*played/plan.duration);
   const decodeWindow=async(window:ReverseFrameWindow)=>{
    frames.length=0;
+   const direct=plan.sourcePixelLimit===3840*2160;
+   if(direct&&window.end-window.first!==1)throw Error("Монтаж 4K требует один кадр в блоке.");
    const samples=Array.from({length:window.end-window.first},(_,index)=>({index,...reverseTimelineSample(plan,window.first+index)}));
    const expectedLayers=samples.reduce((n,s)=>n+(!s.gap&&s.part.layer?2:1),0);
    const before=captured;
@@ -257,12 +272,14 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     }
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр обратного видео не декодирован.");
     video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
-    if(upper){
+    const storage=windowFrameStorage(direct,upper,!!interval.layer);
+    if(storage.restoreLower){
      const lower=frames[sample.index];if(!lower)throw Error("Нижний видеослой не декодирован.");
      ctx.putImageData(lower,0,0);
     }
     paintSequentialFrame(ctx,video,current,upper||!interval.layer?plan.overlays:[],output.width,output.height,sample.time,plan.transitions,!upper,true);
-    frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
+    if(direct)releaseExportColor(ctx);
+    if(storage.capture)frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
     captured++;publish();
    }
    // Keep the single paused decoder for the next adjacent source window.
