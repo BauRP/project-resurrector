@@ -4,20 +4,22 @@ type Profile = Pick<NativeCameraProfile,"sizes"|"fpsRanges"|"videoOutputSizes">;
 
 /** Candidate sensor FPS only; neither recording nor codec operation is proved. */
 export function nativeFpsCandidates(camera:Profile|null|undefined,size:string):number[]{
- if(!camera)return [];
- const output=camera.videoOutputSizes?.find(x=>x.width+"x"+x.height===size);
- if(!output || !camera.sizes.includes(size))return [];
- const ranges=camera.fpsRanges.map(text=>text.split("-").map(Number))
-  .filter(pair=>pair.length===2&&pair.every(Number.isFinite)&&pair[0]!>0&&pair[0]!<=pair[1]!);
+ if(!camera||!Array.isArray(camera.sizes)||!Array.isArray(camera.videoOutputSizes)||!Array.isArray(camera.fpsRanges))return [];
+ const outputs=camera.videoOutputSizes.filter(x=>x&&Number.isSafeInteger(x.width)&&Number.isSafeInteger(x.height)&&x.width>0&&x.height>0&&x.width+"x"+x.height===size);
+ if(!outputs.length||!camera.sizes.includes(size))return [];
+ // When the OEM repeats an output size with conflicting timing, intersect
+ // its restrictions. An invalid explicit bound cannot authorize a mode.
+ if(outputs.some(x=>x.theoreticalMaxFps!==undefined&&(!Number.isFinite(x.theoreticalMaxFps)||x.theoreticalMaxFps<=0)))return [];
+ const ranges=camera.fpsRanges.filter(text=>typeof text==="string"&&/^\d{1,4}-\d{1,4}$/.test(text)).map(text=>text.split("-").map(Number))
+  .filter(pair=>pair.length===2&&pair.every(Number.isSafeInteger)&&pair[0]!>0&&pair[0]!<=pair[1]!);
  if(!ranges.length)return [];
  return [24,25,30,60].filter(fps=>
-  (output.theoreticalMaxFps===undefined || !Number.isFinite(output.theoreticalMaxFps) ||
-    fps<=output.theoreticalMaxFps+0.5) &&
+  outputs.every(output=>output.theoreticalMaxFps===undefined||fps<=output.theoreticalMaxFps+.5) &&
   ranges.some(pair=>fps>=pair[0]!&&fps<=pair[1]!));
 }
 export function validNativeSelection(camera:Profile|null|undefined,size:string,fps:number){
- if(!camera)return {size:"",fps:0,choices:[] as number[]};
- const sizes=[...new Set(camera.sizes.filter(s=>/^\d{3,4}x\d{3,4}$/.test(s)))];
+ if(!camera||!Array.isArray(camera.sizes))return {size:"",fps:0,choices:[] as number[]};
+ const sizes=[...new Set(camera.sizes.filter(s=>typeof s==="string"&&/^\d{3,4}x\d{3,4}$/.test(s)))];
  // A persisted mode can refer to a disconnected lens or an OEM may
  // advertise a size but not report any matching AE range. Choose the first
  // ACTUAL candidate rather than leaving the user stranded at FPS=0.
@@ -93,7 +95,7 @@ export function highSpeedRecordingOptions(profiles:readonly Pick<NativeCameraPro
 /** Never silently substitute another lens after a saved selection disappears.
  * Only a genuinely empty initial selection may choose the first public ID. */
 export function retainNativeCameraSelection(previous:string,profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):string{
- return previous || profiles.find(p=>typeof p?.cameraId==="string"&&p.cameraId.length>0)?.cameraId || "";
+ return previous || uniquePublicCameraProfiles(profiles)[0]?.cameraId || "";
 }
 /** Physical members are metadata, not automatically openable Camera2 IDs. */
 export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"cameraId"|"physicalCameraIds">|undefined,

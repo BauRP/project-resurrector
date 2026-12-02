@@ -178,9 +178,14 @@ it("supports exact 2K and high-rate SD/HD window plans while retaining memory an
   expect(plan.windows[plan.windows.length-1]?.end).toBe(plan.count);
   for(const w of plan.windows)expect((w.end-w.first+1)*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
   expect(()=>planReverseVideo([{...clip,out:6.01}],[],0,true,false,{...cfg,resolution:"720p",fps})).toThrow();
-  expect(()=>planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"1080p",fps})).toThrow();
+  expect(planReverseVideo([clip],[],0,true,false,{...cfg,resolution:"1080p",fps}).count).toBe(3*Number(fps));
+  expect(()=>planReverseVideo([{...clip,out:3.01}],[],0,true,false,{...cfg,resolution:"1080p",fps})).toThrow();
  }
- expect(()=>planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b"}],[],[],{}, {},{...cfg,resolution:"2K"})).toThrow();
+ const composite=planReverseTimeline([{...clip,track:1},{...clip,track:2,mediaId:"b",reverse:false}],[],[],{v1:true,v2:true}, {},{...cfg,resolution:"2K"});
+ expect(composite.parts.some(p=>!!p.layer)).toBe(true);
+ expect(composite.output).toMatchObject({width:2560,height:1440});
+ expect(composite.count).toBe(72);
+ for(const w of composite.windows)expect((w.end-w.first+1)*composite.output.width*composite.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
 });
 
 

@@ -194,3 +194,11 @@ it("expires declarations while diagnostics remains open and isolates malformed s
  saved.rows.unshift(["not json",now]);storage.set(key,JSON.stringify(saved));
  expect(readEncoderDeclarationHistory(now).get(a)).toBe(now);
 });
+
+
+it("isolates malformed Camera2 profiles from valid exact encoder queries",()=>{
+ const good={cameraId:"rear",sizes:["1600x900"],videoOutputSizes:[null,{width:1600,height:900,theoreticalMaxFps:30}],fpsRanges:["15-30"]} as unknown as import("./native").NativeCameraProfile;
+ const bad={...good,cameraId:"front",videoOutputSizes:{}} as unknown as import("./native").NativeCameraProfile;
+ expect(cameraEncoderQueryModes([bad,good],"rear")).toEqual([24,25,30].map(fps=>({width:1600,height:900,fps})));
+ expect(cameraEncoderQueryModes([bad,good],"front")).toEqual([]);
+});

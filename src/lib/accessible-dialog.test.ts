@@ -90,3 +90,37 @@ it("recaptures background focus while a dialog is open",()=>{
  trigger.focus();expect(document.activeElement).toBe(items[0]);
  teardown();teardown=undefined;expect(document.activeElement).toBe(trigger);
 });
+
+
+it("isolates background accessibility without hiding an ancestor of the active dialog",()=>{
+ const {trigger,dialog,items}=example();
+ const ancestor=document.createElement("main");
+ const other=document.createElement("section");other.setAttribute("aria-hidden","false");
+ document.body.append(ancestor,other);ancestor.append(trigger,dialog);
+ teardown=activateAccessibleDialog(dialog,()=>{});
+ expect(trigger.getAttribute("aria-hidden")).toBe("true");
+ expect(trigger.hasAttribute("inert")).toBe(true);
+ expect(other.getAttribute("aria-hidden")).toBe("true");
+ expect(ancestor.hasAttribute("aria-hidden")).toBe(false);
+ expect(dialog.hasAttribute("aria-hidden")).toBe(false);
+ expect(document.activeElement).toBe(items[0]);
+ teardown();teardown=undefined;
+ expect(trigger.hasAttribute("inert")).toBe(false);
+ expect(trigger.hasAttribute("aria-hidden")).toBe(false);
+ expect(other.getAttribute("aria-hidden")).toBe("false");
+ expect(document.activeElement).toBe(trigger);
+});
+it("updates the accessibility boundary for newly mounted siblings and restores the parent dialog",async()=>{
+ const {dialog,items}=example();teardown=activateAccessibleDialog(dialog,()=>{});
+ const child=document.createElement("div");child.tabIndex=-1;document.body.append(child);
+ const close=activateAccessibleDialog(child,()=>{});
+ try{
+  expect(dialog.getAttribute("aria-hidden")).toBe("true");
+  expect(child.hasAttribute("aria-hidden")).toBe(false);
+  const late=document.createElement("aside");document.body.append(late);
+  await Promise.resolve();
+  expect(late.getAttribute("aria-hidden")).toBe("true");
+ }finally{close();child.remove();}
+ expect(dialog.hasAttribute("aria-hidden")).toBe(false);
+ expect(document.activeElement).toBe(items[0]);
+});

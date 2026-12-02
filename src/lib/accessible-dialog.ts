@@ -11,15 +11,56 @@ export function dialogTabStops(container:HTMLElement):HTMLElement[]{
       !element.matches(":disabled") && element.getClientRects().length>0);
 }
 const activeDialogs:HTMLElement[]=[];
+type MaskState={hidden:string|null;inert:string|null};
+const masked=new Map<Element,MaskState>();
+let observer:MutationObserver|undefined;
+function clearDialogMask(){
+ observer?.disconnect();observer=undefined;
+ for(const [element,previous] of masked){
+  if(element.getAttribute("aria-hidden")==="true"){
+   if(previous.hidden===null)element.removeAttribute("aria-hidden");else element.setAttribute("aria-hidden",previous.hidden);
+  }
+  if(element.getAttribute("inert")===""){
+   if(previous.inert===null)element.removeAttribute("inert");else element.setAttribute("inert",previous.inert);
+  }
+ }
+ masked.clear();
+}
+/** Hide only siblings of the active dialog's ancestor path from TalkBack.
+ * Never hide a parent of the dialog, and restore previous accessibility
+ * attributes on close. The focus trap remains the fallback on old WebViews. */
+function maskDialogBackground(){
+ clearDialogMask();
+ const top=activeDialogs[activeDialogs.length-1];
+ if(!top?.isConnected)return;
+ const parents:Element[]=[];
+ for(let current:Element=top;current.parentElement&&current!==document.body;){
+  const parent=current.parentElement;
+  parents.push(parent);
+  for(const sibling of Array.from(parent.children)){
+   if(sibling===current||["SCRIPT","STYLE","LINK","TEMPLATE"].includes(sibling.tagName))continue;
+   masked.set(sibling,{hidden:sibling.getAttribute("aria-hidden"),inert:sibling.getAttribute("inert")});
+   sibling.setAttribute("aria-hidden","true");
+   sibling.setAttribute("inert","");
+  }
+  current=parent;
+ }
+ if(typeof MutationObserver!=="undefined"){
+  observer=new MutationObserver(()=>maskDialogBackground());
+  for(const parent of parents)observer.observe(parent,{childList:true});
+ }
+}
 export function activateAccessibleDialog(
   container:HTMLElement,onClose:()=>void,
 ):()=>void{
   const previous=document.activeElement instanceof HTMLElement?
     document.activeElement:null;
+  clearDialogMask();
   activeDialogs.push(container);
   const isTop=()=>activeDialogs[activeDialogs.length-1]===container;
   const focusFirst=()=>{(dialogTabStops(container)[0]??container).focus();};
   focusFirst();
+  maskDialogBackground();
   const onKeyDown=(event:KeyboardEvent)=>{
     if(!isTop())return;
     if(event.key==="Escape"){
@@ -49,8 +90,10 @@ export function activateAccessibleDialog(
     document.removeEventListener("keydown",onKeyDown);
     document.removeEventListener("focusin",onFocusIn);
     if(!wasTop)return;
+    clearDialogMask();
     const parent=activeDialogs[activeDialogs.length-1];
     if(previous?.isConnected&&(!parent||parent.contains(previous)))previous.focus();
     else if(parent?.isConnected)(dialogTabStops(parent)[0]??parent).focus();
+    maskDialogBackground();
   };
 }

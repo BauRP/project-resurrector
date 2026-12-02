@@ -110,7 +110,8 @@ export function cameraEncoderQueryModes(profiles:readonly NativeCameraProfile[],
  const rows=new Map<string,EncoderQueryMode>();
  for(const profile of uniquePublicCameraProfiles(profiles)){
   if(cameraId!==undefined&&profile.cameraId!==cameraId)continue;
-  for(const size of (profile.videoOutputSizes??[]).slice(0,128)){
+  for(const size of (Array.isArray(profile.videoOutputSizes)?profile.videoOutputSizes:[]).slice(0,128)){
+   if(!size||typeof size!=="object")continue;
    const {width,height}=size;
    if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<160||height<120||width>3840||height>3840||width*height>3840*2160||width%2||height%2)continue;
    for(const fps of nativeFpsCandidates(profile,width+"x"+height)){

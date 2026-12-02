@@ -124,3 +124,16 @@ it("never offers a high-speed mode from contradictory repeated public camera pro
  const other={cameraId:"front",highSpeed:[{size:"1280x720",fps:[240]}]};
  expect(highSpeedRecordingOptions([profile,{...profile,highSpeed:[]},other])).toEqual([{key:JSON.stringify(["front","1280x720",240]),cameraId:"front",size:"1280x720",fps:240}]);
 });
+
+
+it("rejects malformed OEM modes and intersects conflicting size timing without inventing a recordable mode",()=>{
+ const profile={...camera,videoOutputSizes:[...camera.videoOutputSizes,{width:1280,height:720,theoreticalMaxFps:30}]};
+ expect(nativeFpsCandidates(profile,"1280x720")).toEqual([24,25,30]);
+ expect(nativeFpsCandidates({...profile,videoOutputSizes:[...profile.videoOutputSizes,{width:1280,height:720,theoreticalMaxFps:NaN}]},"1280x720")).toEqual([]);
+ const corrupt={...camera,fpsRanges:[null,"broken","15-30"]} as unknown as typeof camera;
+ expect(nativeFpsCandidates(corrupt,"1920x1080")).toEqual([24,25,30]);
+ expect(nativeFpsCandidates({...camera,videoOutputSizes:null} as unknown as typeof camera,"1920x1080")).toEqual([]);
+ expect(retainNativeCameraSelection("",[{cameraId:"rear"},{cameraId:"rear"},{cameraId:"front"}])).toBe("front");
+ expect(retainNativeCameraSelection("",[{cameraId:"rear"},{cameraId:"rear"}])).toBe("");
+ expect(retainNativeCameraSelection("rear",[{cameraId:"front"}])).toBe("rear");
+});

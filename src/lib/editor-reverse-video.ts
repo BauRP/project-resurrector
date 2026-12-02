@@ -31,8 +31,8 @@ function validateReverseWorkload(config:EditorExportConfig,output:{width:number;
  const limit=config.resolution==="4K"?1:config.resolution==="2K"?3:config.resolution==="1080p"?6:config.resolution==="720p"?12:24;
  const maxDuration=fps>30?limit/2:limit;
  if(!["360p","720p","1080p","2K","4K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
-    (fps>30&&!["360p","720p"].includes(config.resolution)))
-  throw Error("Оконный монтаж: 360p/720p до 24/12 с при 24–30 FPS или до 12/6 с при 48–60 FPS; 1080p до 6 с, 2K до 3 с, 4K до 1 с при 24–30 FPS.");
+    (fps>30&&!["360p","720p","1080p"].includes(config.resolution)))
+  throw Error("Оконный монтаж: 360p/720p до 24/12 с при 24–30 FPS или до 12/6 с при 48–60 FPS; 1080p до 6 с при 24–30 FPS или до 3 с при 48–60 FPS; 2K до 3 с, 4K до 1 с при 24–30 FPS.");
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
@@ -125,7 +125,7 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
   return {...p,segment,...(p.layer?{layer:restore(p.layer)}:{})};
  };
  const parts=base.parts.map(restore);
- if(["2K","4K"].includes(config.resolution)&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 2K/4K поддерживает один активный видеослой.");
+ if(config.resolution==="4K"&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 4K поддерживает один активный видеослой.");
  const audioParts=[...(base.audioParts??[])];
  const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
  for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps);
