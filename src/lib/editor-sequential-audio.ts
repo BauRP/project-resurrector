@@ -1,4 +1,5 @@
 import {canDecodeWaveformInMemory} from "./waveform-memory-budget";
+import {stretchEditorAudio,stretchedAudioLength} from "./editor-audio-time-stretch";
 export interface SequentialAudioItem{mediaId:string;kind:"video"|"audio";track:number;start:number;in:number;out:number;speed:number;reverse:boolean}
 export interface SequentialAudioPart{mediaId:string;start:number;in:number;out:number;speed?:number;reverse?:boolean}
 export interface SequentialAudioSlice{offset:number;delay:number;duration:number}
@@ -100,13 +101,18 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
  available:number,guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio>{
  const trim=reverseAudioTrimWindow(part,{length:wav.frames,sampleRate:wav.rate});
  const count=trim.end-trim.first,bytes=count*wav.block,pcm=count*wav.channels*4;
- if(pcm+bytes>available)throw Error("Звуковой фрагмент превышает безопасный объём памяти.");
- const raw=await guarded(readAudioBytes(blob.slice(wav.offset+trim.first*wav.block,wav.offset+trim.end*wav.block)),8000,"Чтение фрагмента WAV не завершено");
- if(raw.byteLength!==bytes)throw Error("Неполный звуковой фрагмент WAV.");
- const data=new DataView(raw),buffer=audio.createBuffer(wav.channels,count,wav.rate);
- for(let c=0;c<wav.channels;c++){
-  const output=buffer.getChannelData(c);
-  for(let i=0;i<count;i++)output[i]=data.getInt16(((part.reverse?count-1-i:i)*wav.channels+c)*2,true)/32768;
+ const chunkFrames=Math.max(1,Math.floor(262144/wav.block));
+ if(pcm+Math.min(bytes,chunkFrames*wav.block)>available)throw Error("Звуковой фрагмент превышает безопасный объём памяти.");
+ const buffer=audio.createBuffer(wav.channels,count,wav.rate);
+ for(let first=0;first<count;first+=chunkFrames){
+  const end=Math.min(count,first+chunkFrames);
+  const raw=await guarded(readAudioBytes(blob.slice(wav.offset+(trim.first+first)*wav.block,wav.offset+(trim.first+end)*wav.block)),8000,"Чтение фрагмента WAV не завершено");
+  if(raw.byteLength!==(end-first)*wav.block)throw Error("Неполный звуковой фрагмент WAV.");
+  const data=new DataView(raw);
+  for(let c=0;c<wav.channels;c++){
+   const output=buffer.getChannelData(c);
+   for(let i=first;i<end;i++)output[part.reverse?count-1-i:i]=data.getInt16(((i-first)*wav.channels+c)*2,true)/32768;
+  }
  }
  return {part:trim.part,buffer};
 }
@@ -184,6 +190,39 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
   const id=group[0]!.part.mediaId,decoded=buffers.get(id);
   if(decoded){used-=decoded.length*decoded.numberOfChannels*4;buffers.delete(id);}
  }
+ }
+ buffers.clear();reversed.clear();
+ return preservePreparedAudioPitch(prepared,audio,guarded);
+}
+/** Stretch the already trimmed/direction-correct PCM before scheduling.
+ * Count unique buffers and release their references when the last user
+ * is replaced; never silently fall back to pitch-changing playback. */
+export async function preservePreparedAudioPitch(prepared:PreparedSequentialAudio[],audio:AudioContext,
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
+ const refs=new Map<AudioBuffer,number>();let used=0;
+ for(const row of prepared){
+  const previous=refs.get(row.buffer)??0;
+  if(!previous)used+=row.buffer.length*row.buffer.numberOfChannels*4;
+  refs.set(row.buffer,previous+1);
+ }
+ const yieldWork=()=>guarded(new Promise<void>(resolve=>setTimeout(resolve,0)),3500,"Изменение темпа прервано.");
+ for(let i=0;i<prepared.length;i++){
+  const row=prepared[i]!,speed=row.part.speed??1;
+  if(speed===1)continue;
+  const seconds=row.part.out-row.part.in,duration=seconds/speed;
+  const count=stretchedAudioLength(seconds,row.buffer.sampleRate,speed);
+  const bytes=count*row.buffer.numberOfChannels*4;
+  if(used+bytes>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Изменение темпа превышает безопасный объём памяти.");
+  const slice=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
+  if(!slice)throw Error("Звуковой интервал недоступен.");
+  const buffer=await stretchEditorAudio(audio,row.buffer,slice.offset,seconds,speed,MAX_SEQUENTIAL_PCM_BYTES-used,yieldWork);
+  // The original direction and speed are now baked into the output.
+  // Keep the exact timeline length, excluding sample rounding padding.
+  prepared[i]={part:{mediaId:row.part.mediaId,start:row.part.start,in:0,out:Math.min(duration,buffer.duration)},buffer};
+  used+=bytes;refs.set(buffer,1);
+  const remaining=(refs.get(row.buffer)??1)-1;
+  if(remaining)refs.set(row.buffer,remaining);
+  else{refs.delete(row.buffer);used-=row.buffer.length*row.buffer.numberOfChannels*4;}
  }
  return prepared;
 }

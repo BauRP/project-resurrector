@@ -30,7 +30,7 @@ export function ReverseAudioPreview({clipId,mediaId,sourceKey,sourceDuration,sta
  const current=ready?.key===key?ready:null;
  useEffect(()=>{
   const el=ref.current;if(!el||!current)return;
-  el.preservesPitch=false;
+  el.preservesPitch=true;
   const elapsed=time-start;
   const offset=reversePreviewOffset(current.duration,outPoint,elapsed,speed);
   const inRange=elapsed>=0&&elapsed<(outPoint-inPoint)/speed;
