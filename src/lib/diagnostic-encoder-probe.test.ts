@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory,cameraEncoderQueryModes,recentEncoderDeclarations,DECLARATION_TTL} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory,cameraEncoderQueryModes,recentEncoderDeclarations,DECLARATION_TTL,validEncoderDeclarationResponse} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -201,4 +201,15 @@ it("isolates malformed Camera2 profiles from valid exact encoder queries",()=>{
  const bad={...good,cameraId:"front",videoOutputSizes:{}} as unknown as import("./native").NativeCameraProfile;
  expect(cameraEncoderQueryModes([bad,good],"rear")).toEqual([24,25,30].map(fps=>({width:1600,height:900,fps})));
  expect(cameraEncoderQueryModes([bad,good],"front")).toEqual([]);
+});
+
+it("does not retire a valid encoder or mark completion on corrupt exact replies",()=>{
+ const request={width:mode.width,height:mode.height,fps:mode.fps};
+ const corrupt={...request,encoders:[null]} as unknown as import("./native").NativeEncoderSupport;
+ expect(validEncoderDeclarationResponse(request,corrupt)).toBe(false);
+ expect(encoderCandidateStillDeclared(mode,corrupt)).toBeNull();
+ expect(replaceEncoderQueryCandidates([mode],request,corrupt)).toEqual([mode]);
+ const empty={...request,encoders:[]} as unknown as typeof corrupt;
+ expect(validEncoderDeclarationResponse(request,empty)).toBe(true);
+ expect(replaceEncoderQueryCandidates([mode],request,empty)).toEqual([]);
 });

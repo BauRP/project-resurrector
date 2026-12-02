@@ -52,7 +52,7 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
   return {...i,track:i.track!};
  });
  const validated=planSimpleVideoRender([{...item,reverse:false}],overlays,0,false,false);
- const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+ const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(validated.duration*encoding.fps);
  const windows=validateReverseWorkload(config,output,encoding.fps,validated.duration);
  assertExportColorBudget([hidden?undefined:item.color],output.width,output.height,encoding.fps);
@@ -103,13 +103,18 @@ export function hasVideoTitleTail(items:readonly Pick<SimpleVideoSegment,"kind"|
  const end=Math.max(...videos.map(i=>i.start+(i.out-i.in)/i.speed));
  return overlays.some(o=>Number.isFinite(o.start)&&Number.isFinite(o.end)&&o.start>=0&&o.end>o.start&&o.end>end+1e-6);
 }
+/** Ordinary Full HD at high rates also needs the bounded path; never
+ * relax the continuous renderer's independent workload limit. */
+export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
+ return config.resolution==="1080p"&&["48","50","60"].includes(config.fps);
+}
 /** A bounded timeline with gaps, short intersections, audio/title tails or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
- const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
+ const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(base.duration*encoding.fps);
  const windows=validateReverseWorkload(config,output,encoding.fps,base.duration);
  const restore=(p:SequentialPart):SequentialPart=>{

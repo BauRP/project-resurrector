@@ -77,3 +77,12 @@ it("uses actual bounded 2K/UHD canvas pixels and rejects unsafe workloads before
  expect(()=>webmOutputSize({...config,fps:"60"})).toThrow();
  expect(()=>webmOutputSize({...config,bitrate:25})).toThrow();
 });
+
+it("allows high-rate Full HD only for the bounded windowed renderer",()=>{
+ const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"1080p",fps:"60",aspect:"16:9",bitrate:8};
+ expect(()=>webmOutputSize(cfg)).toThrow();
+ expect(webmOutputSize(cfg,true)).toMatchObject({width:1920,height:1080});
+ expect(webmEncodingOptions(cfg,true).fps).toBe(60);
+ expect(()=>webmEncodingOptions({...cfg,resolution:"2K"},true)).toThrow();
+ expect(()=>webmEncodingOptions({...cfg,resolution:"4K"},true)).toThrow();
+});

@@ -97,6 +97,8 @@ it("isolates background accessibility without hiding an ancestor of the active d
  const ancestor=document.createElement("main");
  const other=document.createElement("section");other.setAttribute("aria-hidden","false");
  document.body.append(ancestor,other);ancestor.append(trigger,dialog);
+ // Moving a focused node in the DOM blurs it; simulate opening after move.
+ trigger.focus();
  teardown=activateAccessibleDialog(dialog,()=>{});
  expect(trigger.getAttribute("aria-hidden")).toBe("true");
  expect(trigger.hasAttribute("inert")).toBe(true);
@@ -123,4 +125,12 @@ it("updates the accessibility boundary for newly mounted siblings and restores t
  }finally{close();child.remove();}
  expect(dialog.hasAttribute("aria-hidden")).toBe(false);
  expect(document.activeElement).toBe(items[0]);
+});
+
+it("recovers focus when a responsive dialog removes its focused control",async()=>{
+ const {dialog,items}=example();
+ teardown=activateAccessibleDialog(dialog,()=>{});
+ items[0]!.remove();
+ await Promise.resolve();
+ expect(document.activeElement).toBe(items[1]);
 });

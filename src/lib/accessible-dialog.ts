@@ -46,8 +46,16 @@ function maskDialogBackground(){
   current=parent;
  }
  if(typeof MutationObserver!=="undefined"){
-  observer=new MutationObserver(()=>maskDialogBackground());
+  observer=new MutationObserver(()=>{
+   maskDialogBackground();
+   // A replaced or removed focused button can leave focus on the body.
+   // Restore the active dialog without moving focus during ordinary edits.
+   const current=activeDialogs[activeDialogs.length-1];
+   if(current?.isConnected&&!current.contains(document.activeElement))
+    (dialogTabStops(current)[0]??current).focus();
+  });
   for(const parent of parents)observer.observe(parent,{childList:true});
+  observer.observe(top,{childList:true,subtree:true});
  }
 }
 export function activateAccessibleDialog(

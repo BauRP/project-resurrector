@@ -53,8 +53,8 @@ export function planSimpleVideoRender(
 /** Actual output canvas sizes; never pretend source dimensions satisfy a
  * user's requested aspect. Limit GPU memory across fold/resume transitions.
  */
-export function webmOutputSize(config: EditorExportConfig): {width:number;height:number;bitrate:number} {
-  webmEncodingOptions(config);
+export function webmOutputSize(config: EditorExportConfig,windowed=false): {width:number;height:number;bitrate:number} {
+  webmEncodingOptions(config,windowed);
   // Preserve existing SD/HD dimensions. UHD uses a bounded long edge
   // and even pixels; no automatic downgrade to a smaller canvas.
   const dims:Record<string,[number,number]>={
@@ -75,13 +75,13 @@ export function webmOutputSize(config: EditorExportConfig): {width:number;height
 }
 /** Exact requested MediaRecorder/Canvas settings, no silent codec fallback.
  * The frame rate is a capture target, not a measured encoded-file FPS. */
-export function webmEncodingOptions(config:EditorExportConfig):{mime:string;fps:number;audioBitrate?:number;sampleRate?:number}{
+export function webmEncodingOptions(config:EditorExportConfig,windowed=false):{mime:string;fps:number;audioBitrate?:number;sampleRate?:number}{
  const webm=["VP8","VP9"].includes(config.videoCodec)&&config.audioCodec==="Opus";
  const mp4=config.videoCodec==="H.264"&&config.audioCodec==="AAC";
  if((!webm&&!mp4)||!["360p","720p","1080p","2K","4K"].includes(config.resolution)||!["24","25","30","48","50","60"].includes(config.fps))
   throw Error("Выберите WebM VP8/VP9 + Opus либо MP4 H.264 + AAC, 360p/720p/1080p/2K/4K и 24–60 FPS.");
  const fps=Number(config.fps);
- if(["1080p","2K","4K"].includes(config.resolution)&&fps>30)throw Error("Для Full HD, 2K и 4K выберите до 30 FPS; 48–60 FPS доступны до 720p.");
+ if((["2K","4K"].includes(config.resolution)||(!windowed&&config.resolution==="1080p"))&&fps>30)throw Error("Для Full HD, 2K и 4K выберите до 30 FPS; 48–60 FPS доступны до 720p.");
  const rate=config.sampleRate===undefined?undefined:({"44.1kHz":44100,"48kHz":48000} as Record<string,number>)[config.sampleRate];
  if(config.sampleRate!==undefined&&(rate!==44100&&rate!==48000))throw Error("Для микшера WebM выберите 44.1 или 48 кГц.");
  if(config.audioBitrate!==undefined&&(!Number.isFinite(config.audioBitrate)||config.audioBitrate<64||config.audioBitrate>320))

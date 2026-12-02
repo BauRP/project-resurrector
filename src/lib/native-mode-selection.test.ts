@@ -137,3 +137,8 @@ it("rejects malformed OEM modes and intersects conflicting size timing without i
  expect(retainNativeCameraSelection("",[{cameraId:"rear"},{cameraId:"rear"}])).toBe("");
  expect(retainNativeCameraSelection("rear",[{cameraId:"front"}])).toBe("rear");
 });
+
+it("does not mark a duplicated physical member ID as independently openable",()=>{
+ const logical={cameraId:"rear",physicalCameraIds:["tele","wide"]};
+ expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:"tele"},{cameraId:"tele"},{cameraId:"wide"}])).toEqual([{id:"tele",publicId:false},{id:"wide",publicId:true}]);
+});

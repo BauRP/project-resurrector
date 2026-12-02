@@ -130,6 +130,12 @@ export function encoderQueryMatches(request:EncoderQueryMode,response:EncoderQue
  return !!response&&request.width===response.width&&request.height===response.height&&request.fps===response.fps;
 }
 
+/** An exact empty declaration is valid; malformed rows must not erase
+ * a previously valid declaration or count as a completed query. */
+export function validEncoderDeclarationResponse(request:EncoderQueryMode,response:import("./native").NativeEncoderSupport):boolean{
+ return encoderQueryMatches(request,response)&&Array.isArray(response.encoders)&&response.encoders.every(e=>
+  !!e&&typeof e.encoderName==="string"&&e.encoderName.length>0&&e.encoderName.length<=256&&typeof e.mime==="string"&&e.mime.length>0&&typeof e.declaredSizeRate==="boolean");
+}
 export function mergeEncoderProbeModes(...groups:readonly (readonly EncoderProbeMode[])[]):EncoderProbeMode[]{
  const modes=new Map<string,EncoderProbeMode>();
  for(const group of groups)for(const mode of group)if(validMode(mode))modes.set(encoderProbeKey(mode),mode);
@@ -156,7 +162,7 @@ export function saveEncoderCandidates(modes:readonly EncoderProbeMode[]):void{
  }catch{/* Candidate cache only; measured evidence stays independent. */}
 }
 export function replaceEncoderQueryCandidates(previous:readonly EncoderProbeMode[],request:EncoderQueryMode,response:import("./native").NativeEncoderSupport):EncoderProbeMode[]{
- if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return mergeEncoderProbeModes(previous);
+ if(!validEncoderDeclarationResponse(request,response))return mergeEncoderProbeModes(previous);
  const key=encoderQueryKey(request);
  return mergeEncoderProbeModes(encoderModesFromQuery(request,response),previous.filter(m=>encoderQueryKey(m)!==key));
 }
@@ -194,7 +200,7 @@ export function clearEncoderAttempts():void{
 /** Fresh exact declarations can retire a candidate without deleting historical proof. */
 export function encoderCandidateStillDeclared(mode:EncoderProbeMode,response:import("./native").NativeEncoderSupport):boolean|null{
  const request={width:mode.width,height:mode.height,fps:mode.fps};
- if(!encoderQueryMatches(request,response)||!Array.isArray(response.encoders))return null;
+ if(!validEncoderDeclarationResponse(request,response))return null;
  return encoderModesFromQuery(request,response).some(m=>encoderProbeKey(m)===encoderProbeKey(mode));
 }
 
@@ -213,7 +219,7 @@ export async function queryEncoderDeclarationsBatch(
   try{
    const response=await bounded(deps.query(mode),5000,"MediaCodec declaration");
    if(signal.aborted||!deps.active())break;
-   if(!encoderQueryMatches(mode,response)||!Array.isArray(response.encoders)){failed++;continue;}
+   if(!validEncoderDeclarationResponse(mode,response)){failed++;continue;}
    deps.accepted(mode,response);completed++;
   }catch{if(signal.aborted||!deps.active())break;failed++;}
  }

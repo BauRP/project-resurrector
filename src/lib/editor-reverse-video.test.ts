@@ -236,3 +236,12 @@ it("plans exact single-layer 4K without allocating a replacement frame or droppi
  expect(portrait.output).toMatchObject({width:2160,height:3840});
  expect(portrait.sourcePixelLimit).toBe(3840*2160);
 });
+
+it("exports short forward Full HD at 60 FPS via the bounded path",()=>{
+ const clip={...item,track:1,in:0,out:3,speed:1,reverse:false};
+ const plan=planReverseTimeline([clip],[],[],{v1:true},{},{...cfg,resolution:"1080p",fps:"60"});
+ expect(plan.count).toBe(180);
+ expect(plan.output).toMatchObject({width:1920,height:1080});
+ expect(reverseTimelineSample(plan,0).sourceTime).toBeCloseTo(1/120);
+ expect(()=>planReverseTimeline([{...clip,out:3.01}],[],[],{}, {},{...cfg,resolution:"1080p",fps:"60"})).toThrow();
+});
