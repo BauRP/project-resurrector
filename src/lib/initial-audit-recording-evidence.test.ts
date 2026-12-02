@@ -84,3 +84,8 @@ it("interleaves untried real recording modes across lenses before retrying failu
  expect(orderInitialAuditModes([a,b,c,d],[])).toEqual([a,c,b,d]);
  const failed=match([{...row,state:"error"}]);expect(orderInitialAuditModes([a,b,c,d],failed)).toEqual([b,c,d,a]);
 });
+
+it("rejects contradictory audio evidence for the same finalized diagnostic capture",()=>{
+ expect(match([row,{...row,audioRequested:true}])).toEqual([]);
+ expect(match([row,{...row}])).toHaveLength(1);
+});

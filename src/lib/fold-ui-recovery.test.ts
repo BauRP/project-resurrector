@@ -35,3 +35,7 @@ describe("Activity recreation view restoration", () => {
     expect(sanitizeViewState([])).toEqual({});
   });
 });
+it("never restores a zero or invalid aspect ratio into a recreated editor layout",()=>{
+ for(const aspect of ["0:0","16:0","0:9","000:009"])expect(sanitizeViewState({aspect})).toEqual({});
+ expect(sanitizeViewState({aspect:"21:9"})).toEqual({aspect:"21:9"});
+});

@@ -153,3 +153,8 @@ it("isolates corrupt native encoder and camera rows without authorizing another 
  expect(nativeCaptureSelectionIsCurrent(requested,requested,profiles,false)).toBe(true);
  expect(nativeCaptureSelectionIsCurrent({...requested,camera:"missing"},{...requested,camera:"missing"},profiles,false)).toBe(false);
 });
+
+it("does not display invalid oversized physical identifiers as real discovered members",()=>{
+ const long="x".repeat(513),logical={cameraId:"rear",physicalCameraIds:[long,"wide","rear",""]};
+ expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:long},{cameraId:"wide"}])).toEqual([{id:"wide",publicId:true}]);
+});

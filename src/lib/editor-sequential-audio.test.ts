@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -232,4 +232,31 @@ it("selects only a complete forward compressed soundtrack for bounded streaming 
  expect(shouldStreamSequentialAudio({blob,duration:600},48000)).toBe(true);
  expect(shouldStreamSequentialAudio({blob,duration:2},48000)).toBe(false);
  expect(shouldStreamSequentialAudio({blob:new Blob(["wav"],{type:"audio/wav"}),duration:600},48000)).toBe(false);
+});
+
+
+it("streams one full forward soundtrack alongside independently scheduled short audio",()=>{
+ const full={mediaId:"music",start:0,in:40,out:100,speed:2},short={mediaId:"voice",start:3,in:0,out:2};
+ expect(mixedTimelineStreamingAudio([short,full],30)).toBe(full);
+ expect(mixedTimelineStreamingAudio([full,{...full,mediaId:"other"}],30)).toBeNull();
+ expect(mixedTimelineStreamingAudio([short,{...full,reverse:true}],30)).toBeNull();
+});
+it("reads real IEEE float WAV and extensible float samples in reverse without a whole-file decode",async()=>{
+ const make=(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const audio={createBuffer:make} as unknown as AudioContext;
+ for(const extensible of [false,true])for(const bits of [32,64]){
+  const offset=extensible?68:44,block=bits/8,bytes=new ArrayBuffer(offset+2*block),v=new DataView(bytes);
+  const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+  tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,extensible?40:16,true);v.setUint16(20,extensible?0xfffe:3,true);v.setUint16(22,1,true);v.setUint32(24,48000,true);v.setUint32(28,48000*block,true);v.setUint16(32,block,true);v.setUint16(34,bits,true);
+  if(extensible){v.setUint16(36,22,true);v.setUint16(38,bits,true);v.setUint32(40,4,true);v.setUint32(44,3,true);new Uint8Array(bytes,48,12).set([0,0,16,0,128,0,0,170,0,56,155,113]);}
+  tag(offset-8,"data");v.setUint32(offset-4,block*2,true);
+  if(bits===32){v.setFloat32(offset,-.25,true);v.setFloat32(offset+block,.75,true);}else{v.setFloat64(offset,-.25,true);v.setFloat64(offset+block,.75,true);}
+  const wav=parsePcmWavHeader(bytes.slice(0,offset),bytes.byteLength)!;expect(wav.floating).toBe(true);
+  const part={mediaId:"float",start:0,in:0,out:2/48000,reverse:true};
+  const result=await readPcmWavTrim(new Blob([bytes]),wav,part,audio,128,async task=>task);
+  expect([...result.buffer.getChannelData(0)]).toEqual([.75,-.25]);
+  if(bits===32)v.setFloat32(offset,NaN,true);else v.setFloat64(offset,Infinity,true);
+  await expect(readPcmWavTrim(new Blob([bytes]),wav,part,audio,128,async task=>task)).rejects.toThrow();
+  if(extensible){v.setUint8(59,0);expect(parsePcmWavHeader(bytes.slice(0,offset),bytes.byteLength)).toBeNull();}
+ }
 });

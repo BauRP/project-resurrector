@@ -28,7 +28,7 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
       (!Number.isSafeInteger(reportedFoldCount) || reportedFoldCount<0 ||
         reportedFoldCount>0))) return "none";
   // Pinch zoom can reduce usable visual geometry without a layout resize.
-  if(typeof visibleScale==="number"&&Number.isFinite(visibleScale)&&visibleScale>1.15)return "none";
+  if(typeof visibleScale==="number"&&Number.isFinite(visibleScale)&&(visibleScale>1.15||(visibleScale>0&&visibleScale<.85)))return "none";
   // Android's soft keyboard often shrinks VisualViewport only. Keep using
   // layout viewport for orientation, but fall back to the compact controls
   // when a keyboard/pinch leaves too little actual visible space.

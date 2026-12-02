@@ -13,7 +13,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,fullTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,mixedTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -511,7 +511,7 @@ export async function renderSequentialVideoWebm(
     }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
-      const candidate=fullTimelineStreamingAudio(plan.audioParts,plan.duration);
+      const candidate=mixedTimelineStreamingAudio(plan.audioParts,plan.duration);
       const loadAudio=audioLoader;
       const original=candidate?await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился"):null;
       if(candidate&&original&&shouldStreamSequentialAudio(original,audio.sampleRate)){
@@ -523,7 +523,9 @@ export async function renderSequentialVideoWebm(
         element.onloadedmetadata=null;
         if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
         soundtrackNode=audio.createMediaElementSource(element);soundtrackNode.connect(audioDest);
-      }else preparedAudio=await prepareSequentialAudio(plan.audioParts,id=>candidate&&original&&id===candidate.mediaId?Promise.resolve(original):loadAudio(id),audio,bounded);
+      }
+      const pcmParts=soundtrackPart?plan.audioParts.filter(p=>p!==soundtrackPart):plan.audioParts;
+      preparedAudio=await prepareSequentialAudio(pcmParts,id=>candidate&&original&&id===candidate.mediaId?Promise.resolve(original):loadAudio(id),audio,bounded);
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");

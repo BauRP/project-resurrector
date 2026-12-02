@@ -208,3 +208,9 @@ it("keeps narrow partially obscured landscape windows out of the two-column came
  expect(decide({width:800,height:600,visibleWidth:600,visibleHeight:550})).toBe("landscape");
  expect(decide({width:800,height:600,visibleWidth:800,visibleHeight:600,reportedFoldCount:1})).toBe("none");
 });
+
+it("uses compact controls when a real zoomed-out viewport no longer maps one-to-one to Android coordinates",()=>{
+ const base={width:1280,height:800,visibleWidth:1280,visibleHeight:800};
+ expect(decide({...base,visibleScale:.7})).toBe("none");expect(decide({...base,visibleScale:1})).toBe("landscape");
+ expect(decide({...base,visibleScale:0})).toBe("landscape");
+});

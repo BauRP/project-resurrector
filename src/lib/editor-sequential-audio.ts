@@ -42,6 +42,12 @@ export function fullTimelineStreamingAudio(parts:readonly SequentialAudioPart[],
  const part=parts[0];if(parts.length!==1||!part||part.reverse||![duration,part.start,part.in,part.out,part.speed??1].every(Number.isFinite)||duration<=0||part.start!==0||part.in<0||part.out<=part.in||(part.speed??1)<.25||(part.speed??1)>4||Math.abs(audioTimelineDuration(part)-duration)>.001)return null;
  return part;
 }
+/** At most one complete forward soundtrack is streamed. Other clips retain
+ * exact PCM scheduling; do not choose an ambiguous second full soundtrack. */
+export function mixedTimelineStreamingAudio(parts:readonly SequentialAudioPart[],duration:number):SequentialAudioPart|null{
+ const candidates=parts.filter(part=>fullTimelineStreamingAudio([part],duration)!==null);
+ return candidates.length===1?candidates[0]!:null;
+}
 export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);
 }
@@ -71,8 +77,9 @@ export function reverseAudioTrimWindow(part:SequentialAudioPart,source:Pick<Audi
  if(end<=first)throw Error("Пустой обратный звуковой фрагмент.");
  return {first,end,part:{...part,in:part.in-first/rate,out:Math.min(part.out,end/rate)-first/rate}};
 }
-type PcmWav={offset:number;frames:number;channels:number;rate:number;block:number;bits?:8|24|32};
-/** Parse standard little-endian integer PCM WAV, with bounded header scanning.
+type PcmWav={offset:number;frames:number;channels:number;rate:number;block:number;bits?:8|24|32|64;floating?:true};
+/** Parse little-endian integer and IEEE float WAV, including extensible
+ * headers with an exact supported subtype and full-width valid bits.
  * No guess about compressed formats or unsupported WAV variants. */
 export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null{
  const v=new DataView(bytes);
@@ -85,10 +92,22 @@ export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null
   const name=tag(pos),size=v.getUint32(pos+4,true),offset=pos+8,next=offset+size+(size%2);
   if(next>end)return null;
   if(name==="fmt "){
-   if(format||size<16||offset+16>v.byteLength||v.getUint16(offset,true)!==1)return null;
+   if(format||size<16||offset+16>v.byteLength)return null;
+   let encoding=v.getUint16(offset,true);
    const channels=v.getUint16(offset+2,true),rate=v.getUint32(offset+4,true),block=v.getUint16(offset+12,true),bits=v.getUint16(offset+14,true);
-   if(![1,2].includes(channels)||rate<8000||rate>192000||![8,16,24,32].includes(bits)||block!==channels*bits/8||v.getUint32(offset+8,true)!==rate*block)return null;
-   format={channels,rate,block,...(bits===16?{}:{bits:bits as 8|24|32})};
+   if(encoding===0xfffe){
+    // WAVE_FORMAT_EXTENSIBLE: reject unknown channel layouts or reduced
+    // valid-bit precision instead of interpreting the wrong sample format.
+    if(size<40||offset+40>v.byteLength||v.getUint16(offset+16,true)<22||v.getUint16(offset+18,true)!==bits)return null;
+    const mask=v.getUint32(offset+20,true);
+    if(mask!==0&&mask!==(channels===1?4:3))return null;
+    const tail=[0,0,16,0,128,0,0,170,0,56,155,113];
+    if(!tail.every((b,i)=>v.getUint8(offset+28+i)===b))return null;
+    encoding=v.getUint32(offset+24,true);
+   }
+   const floating=encoding===3;
+   if((encoding!==1&&!floating)||![1,2].includes(channels)||rate<8000||rate>192000||!(floating?[32,64]:[8,16,24,32]).includes(bits)||block!==channels*bits/8||v.getUint32(offset+8,true)!==rate*block)return null;
+   format={channels,rate,block,...(bits===16?{}:{bits:bits as 8|24|32|64}),...(floating?{floating:true as const}:{})};
   }else if(name==="data"){
    if(!format||size===0||size%format.block)return null;
    return {...format,offset,frames:size/format.block};
@@ -107,12 +126,12 @@ function readAudioBytes(blob:Blob):Promise<ArrayBuffer>{
   reader.readAsArrayBuffer(blob);
  });
 }
-/** Read only selected integer PCM samples, including reverse direction. The
+/** Read only selected integer/float PCM samples, including reverse direction. The
  * compressed/other codecs retain their existing whole-file safety gate. */
 export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPart,audio:AudioContext,
  available:number,guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio>{
  const bits=wav.bits??16,sampleBytes=bits/8;
- if(![8,16,24,32].includes(bits)||![1,2].includes(wav.channels)||!Number.isSafeInteger(wav.rate)||wav.rate<8000||wav.rate>192000||wav.block!==wav.channels*sampleBytes||!Number.isSafeInteger(wav.offset)||wav.offset<0||!Number.isSafeInteger(wav.frames)||wav.frames<=0||wav.offset+wav.frames*wav.block>blob.size)throw Error("Неверный формат WAV.");
+ if(!(wav.floating?[32,64]:[8,16,24,32]).includes(bits)||![1,2].includes(wav.channels)||!Number.isSafeInteger(wav.rate)||wav.rate<8000||wav.rate>192000||wav.block!==wav.channels*sampleBytes||!Number.isSafeInteger(wav.offset)||wav.offset<0||!Number.isSafeInteger(wav.frames)||wav.frames<=0||wav.offset+wav.frames*wav.block>blob.size)throw Error("Неверный формат WAV.");
  const trim=reverseAudioTrimWindow(part,{length:wav.frames,sampleRate:wav.rate});
  const count=trim.end-trim.first,bytes=count*wav.block,pcm=count*wav.channels*4;
  const chunkFrames=Math.max(1,Math.floor(262144/wav.block));
@@ -127,7 +146,8 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
    const output=buffer.getChannelData(c);
    for(let i=first;i<end;i++){
     const at=((i-first)*wav.channels+c)*sampleBytes;
-    const sample=bits===8?(data.getUint8(at)-128)/128:bits===16?data.getInt16(at,true)/32768:bits===24?((data.getUint8(at)|(data.getUint8(at+1)<<8)|(data.getInt8(at+2)<<16))/8388608):data.getInt32(at,true)/2147483648;
+    const sample=wav.floating?(bits===32?data.getFloat32(at,true):data.getFloat64(at,true)):bits===8?(data.getUint8(at)-128)/128:bits===16?data.getInt16(at,true)/32768:bits===24?((data.getUint8(at)|(data.getUint8(at+1)<<8)|(data.getInt8(at+2)<<16))/8388608):data.getInt32(at,true)/2147483648;
+    if(!Number.isFinite(sample)||Math.abs(sample)>3.4028234663852886e38)throw Error("Некорректный звуковой семпл WAV.");
     output[part.reverse?count-1-i:i]=sample;
    }
   }

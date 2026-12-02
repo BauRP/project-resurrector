@@ -22,7 +22,7 @@ export function sanitizeViewState(value: unknown): Partial<RestorableViewState> 
     restored["playhead"] = source["playhead"];
   if (typeof source["editMode"] === "string" && /^[\w -]{1,32}$/.test(source["editMode"]))
     restored["editMode"] = source["editMode"];
-  if (typeof source["aspect"] === "string" && /^\d{1,3}:\d{1,3}$/.test(source["aspect"]))
+  if (typeof source["aspect"] === "string" && /^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(source["aspect"]))
     restored["aspect"] = source["aspect"];
   if (source["captureKind"] === "photo" || source["captureKind"] === "video")
     restored["captureKind"] = source["captureKind"];

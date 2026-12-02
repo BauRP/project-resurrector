@@ -38,7 +38,7 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
   const old=identities.get(id); if(old!==undefined&&old!==mode)conflicts.add(id);
   identities.set(id,mode);
   if(row["state"]==="saved"&&positiveInt(row["savedAt"])&&positiveInt(row["savedBytes"])){
-   const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true]);
+   const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true,row["audioRequested"]]);
    const prior=finalized.get(id); if(prior!==undefined&&prior!==file)conflicts.add(id);
    finalized.set(id,file);
   }
