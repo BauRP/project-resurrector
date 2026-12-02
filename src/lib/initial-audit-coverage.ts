@@ -53,7 +53,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
   if(typeof row?.["captureId"]==="number"&&conflicted.has(row["captureId"]))continue;
   if(!row||row["diagnosticClip"]!==true||row["state"]!=="saved"||!confirmedInitialAuditRecordingRow(row))continue;
   const k=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
-  if(!planned.has(k))continue;
+  if(!planned.has(k)||row["audioRequested"]!==false)continue;
   const same=(x:DiagnosticEditorObservation|DiagnosticExportObservation)=>x.captureId===row["captureId"]&&
     x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"];
   const savedAt=row["savedAt"];
@@ -176,7 +176,7 @@ export function auditFullMp4Modes(passport:CameraAuditCheckpoint,history:NativeA
  for(const row of rows){
   const k=key(String(row?.["cameraId"]),Number(row?.["width"]),Number(row?.["height"]),Number(row?.["fps"]));
   const id=row?.["captureId"];
-  if(typeof id!=="number"||conflicts.has(id)||!planned.has(k)||row["diagnosticClip"]!==true||!confirmedInitialAuditRecordingRow(row))continue;
+  if(typeof id!=="number"||conflicts.has(id)||!planned.has(k)||row["diagnosticClip"]!==true||row["audioRequested"]!==false||!confirmedInitialAuditRecordingRow(row))continue;
   const matches=valid.filter(x=>x.captureId===id);
   if(matches.length&&matches.every(x=>x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"]&&x.bytes===row["savedBytes"]&&typeof row["savedAt"]==="number"&&x.checkedAt>=row["savedAt"]&&x.submitted===matches[0]!.submitted))modes.add(k);
  }

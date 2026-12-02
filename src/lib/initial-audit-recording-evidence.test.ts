@@ -78,3 +78,9 @@ it("does not credit archived diagnostic recordings for a removed camera in a cur
  expect(matchInitialAuditRecordings({...passport,activeCameraIds:["front"]},history)).toEqual([]);
  expect(matchInitialAuditRecordings({...passport,activeCameraIds:["rear"]},history)[0]?.state).toBe("recorded");
 });
+
+it("interleaves untried real recording modes across lenses before retrying failures",()=>{
+ const a={cameraId:"rear",size:"1920x1080",fps:30,recorded:false},b={...a,size:"1280x720"},c={...a,cameraId:"front"},d={...c,size:"1280x720"};
+ expect(orderInitialAuditModes([a,b,c,d],[])).toEqual([a,c,b,d]);
+ const failed=match([{...row,state:"error"}]);expect(orderInitialAuditModes([a,b,c,d],failed)).toEqual([b,c,d,a]);
+});

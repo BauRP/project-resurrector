@@ -570,3 +570,9 @@ it("uses the actual shell origin for fixed fold dialogs without changing measure
  expect(shellRelativeDialogBounds({left:80,top:100,width:600,height:640},pane)).toEqual({left:160,top:220,width:300,height:250});
  expect(pane.top).toBe(320);
 });
+
+it("keeps empty fold/tablet visible bounds within the shell during disjoint viewport changes",()=>{
+ const shell={left:80,top:40,width:600,height:640};
+ expect(foldVisibleContentBounds(shell,shell,60,{offsetLeft:900,width:100,offsetTop:900,height:100})).toEqual({left:680,top:680,width:0,height:0});
+ expect(shellRelativeDialogBounds(shell,{left:680,top:680,width:0,height:0})).toEqual({left:600,top:640,width:0,height:0});
+});

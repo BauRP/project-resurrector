@@ -13,7 +13,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,fullTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -281,6 +281,7 @@ export async function renderSequentialVideoWebm(
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
   let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
   let preparedAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
+  let soundtrack:HTMLAudioElement|null=null,soundtrackPart:SequentialAudioPart|null=null,soundtrackUrl:string|null=null,soundtrackNode:MediaElementAudioSourceNode|null=null;
   let audioClock=0,videoClock=0;
   let frame=0, watchdog:ReturnType<typeof setTimeout>|null=null;
   let stopped=false,completed=false,partIndex=0,switching=false;
@@ -294,7 +295,7 @@ export async function renderSequentialVideoWebm(
     pendingWork.abort();
     stopSequentialAudio(scheduled);scheduled=[];
     rejectFinish?.(Error(reason));
-    try { video.pause();layerVideo?.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
+    try { video.pause();layerVideo?.pause();soundtrack?.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
     catch {/* cleanup in finally */}
   };
   const abort=()=>stop("Экспорт отменён или приложение закрыто.");
@@ -390,9 +391,30 @@ export async function renderSequentialVideoWebm(
     }
     paintSequentialComposite(ctx,video,layerVideo,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
   };
+  const seekSoundtrack=async(timelineTime:number)=>{
+    const element=soundtrack,part=soundtrackPart;if(!element||!part)return;
+    const target=streamingAudioSourceTime(part,timelineTime);
+    element.pause();
+    if(Math.abs(element.currentTime-target)>.01||element.seeking){
+      await bounded(new Promise<void>((resolve,reject)=>{
+        const ready=()=>{if(!element.seeking&&Math.abs(element.currentTime-target)<.1)resolve();};
+        element.onseeked=ready;element.onerror=()=>reject(Error("Не удалось перемотать звуковую дорожку."));
+        element.currentTime=target;ready();
+      }),5500,"Звуковая дорожка не перемотана.");
+    }
+    element.onseeked=null;
+    if(element.readyState<2)await bounded(new Promise<void>((resolve,reject)=>{
+      element.oncanplay=()=>resolve();element.onerror=()=>reject(Error("Звуковая дорожка не декодируется."));
+      if(element.readyState>=2)resolve();
+    }),6500,"Звук не подготовлен.");
+    element.oncanplay=null;element.onerror=()=>stop("Ошибка декодирования звуковой дорожки.");
+    element.preservesPitch=true;element.playbackRate=part.speed??1;
+    if(Math.abs(element.playbackRate-(part.speed??1))>.001||!element.preservesPitch)throw Error("Скорость или сохранение высоты звука недоступны.");
+  };
   const playCurrent=async(message:string)=>{
     const current=plan.parts[partIndex]!;
-    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[])]),4500,message);
+    await seekSoundtrack(current.timelineStart);
+    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...(soundtrack?[soundtrack.play()]:[])]),4500,message);
   };
   const scheduleCurrentAudio=()=>{
     if(!audio||!audioDest||!preparedAudio.length)return;
@@ -406,6 +428,11 @@ export async function renderSequentialVideoWebm(
     stopSequentialAudio(scheduled);scheduled=[];
     const current=plan.parts[partIndex]!;
     if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
+    if(soundtrack&&soundtrackPart){
+      const expected=streamingAudioSourceTime(soundtrackPart,current.timelineEnd);
+      if(soundtrack.error||Math.abs(soundtrack.currentTime-expected)/(soundtrackPart.speed??1)>.25){stop("Звуковая дорожка не завершилась синхронно.");return;}
+      soundtrack.pause();
+    }
     if(partIndex===plan.parts.length-1){
       completed=true;
       try {recorder!.stop();}catch{stop("Не удалось завершить запись WebM");}
@@ -438,6 +465,10 @@ export async function renderSequentialVideoWebm(
     }
     if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
+    }
+    if(soundtrack&&soundtrackPart){
+      const expected=streamingAudioSourceTime(soundtrackPart,part.timelineStart+Math.max(0,position));
+      if(soundtrack.error||Math.abs(soundtrack.currentTime-expected)/(soundtrackPart.speed??1)>.25||(soundtrack.ended&&expected+.12<soundtrackPart.out)){stop("Потоковый звук и видео потеряли синхронизацию.");return;}
     }
     // Switching and finalization are checked before render throttling.
     if(position>=part.timelineEnd-part.timelineStart){
@@ -480,7 +511,19 @@ export async function renderSequentialVideoWebm(
     }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
-      preparedAudio=await prepareSequentialAudio(plan.audioParts,audioLoader,audio,bounded);
+      const candidate=fullTimelineStreamingAudio(plan.audioParts,plan.duration);
+      const loadAudio=audioLoader;
+      const original=candidate?await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился"):null;
+      if(candidate&&original&&shouldStreamSequentialAudio(original,audio.sampleRate)){
+        const element=document.createElement("audio");soundtrack=element;soundtrackPart=candidate;
+        element.preload="auto";element.style.cssText=video.style.cssText;document.body.appendChild(element);
+        soundtrackUrl=URL.createObjectURL(original.blob);
+        const metadata=new Promise<void>((resolve,reject)=>{element.onloadedmetadata=()=>resolve();element.onerror=()=>reject(Error("Длинный звук не декодируется."));});
+        element.src=soundtrackUrl;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
+        element.onloadedmetadata=null;
+        if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
+        soundtrackNode=audio.createMediaElementSource(element);soundtrackNode.connect(audioDest);
+      }else preparedAudio=await prepareSequentialAudio(plan.audioParts,id=>candidate&&original&&id===candidate.mediaId?Promise.resolve(original):loadAudio(id),audio,bounded);
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
@@ -539,6 +582,8 @@ export async function renderSequentialVideoWebm(
     if(currentUrl)URL.revokeObjectURL(currentUrl);
     if(layerVideo){layerVideo.pause();layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;layerVideo.removeAttribute("src");layerVideo.load();layerVideo.remove();}
     if(layerUrl)URL.revokeObjectURL(layerUrl);
+    if(soundtrack){soundtrack.pause();soundtrack.onloadedmetadata=null;soundtrack.onseeked=null;soundtrack.oncanplay=null;soundtrack.onerror=null;soundtrack.removeAttribute("src");soundtrack.load();soundtrack.remove();}
+    soundtrackNode?.disconnect();if(soundtrackUrl)URL.revokeObjectURL(soundtrackUrl);
     if(audio)void audio.close().catch(()=>undefined);
   }
 }

@@ -143,7 +143,16 @@ export function orderInitialAuditModes(modes:readonly InitialAuditMode[],observa
  const failed=new Set(observations.filter(o=>o.state==="interrupted-or-unconfirmed")
    .map(o=>JSON.stringify([o.cameraId,o.width+"x"+o.height,o.fps])));
  const rank=(m:InitialAuditMode)=>m.recorded?2:failed.has(JSON.stringify([m.cameraId,m.size,m.fps]))?1:0;
- return [...modes].sort((a,b)=>rank(a)-rank(b));
+ // Within each evidence rank, interleave lenses instead of exhausting
+ // all modes on the preferred camera before another camera is tried.
+ const result:InitialAuditMode[]=[];
+ for(const r of [0,1,2]){
+  const groups=new Map<string,InitialAuditMode[]>();
+  for(const m of modes)if(rank(m)===r){const group=groups.get(m.cameraId)??[];group.push(m);groups.set(m.cameraId,group);}
+  const rows=[...groups.values()],max=Math.max(0,...rows.map(g=>g.length));
+  for(let i=0;i<max;i++)for(const group of rows){const mode=group[i];if(mode)result.push(mode);}
+ }
+ return result;
 }
 
 export function nextInitialAuditRecordingMode(

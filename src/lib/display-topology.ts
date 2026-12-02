@@ -291,7 +291,9 @@ export function foldVisibleContentBounds(
     safeVisualX ? visual!.offsetLeft! : content.left);
   const right=Math.min(shell.left+shell.width,content.left+content.width,
     safeVisualX ? visual!.offsetLeft!+visual!.width! : content.left+content.width);
-  return {left,top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
+  // A temporarily disjoint visible viewport has zero usable area. Keep
+  // even its empty origin within the app shell, never outside the pane.
+  return {left:Math.min(shell.left+shell.width,left),top:Math.min(shell.top+shell.height,top),width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
 }
 
 /** Dialogs are fixed relative to the transformed app shell, not the entire

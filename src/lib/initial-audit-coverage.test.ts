@@ -197,3 +197,9 @@ it("counts a full chain only when both decoder proofs match the same durable cap
  expect(fullDecodeCandidates(history,modes,[editor],[output],[mp4],[])[0]).toMatchObject({mp4Done:true,webmDone:false});
  expect(fullDecodeCandidates({...history,entries:[original,{...original,cameraId:"front"}]},modes,[editor],[output],[mp4],[webm])).toEqual([]);
 });
+
+it("does not count a microphone-enabled clip as completion of the silent diagnostic media chain",()=>{
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
+ expect(auditMediaCoverage(passport,{...h,modeEntries:[{...row,diagnosticClip:true,audioRequested:true}]},[ed],[ex])).toMatchObject({editor:0,exported:0});
+});

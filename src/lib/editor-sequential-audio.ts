@@ -36,6 +36,18 @@ export interface SequentialAudioSource{blob:Blob;duration:number}
 export type SequentialAudioLoader=(mediaId:string)=>Promise<SequentialAudioSource>;
 export interface PreparedSequentialAudio{part:SequentialAudioPart;buffer:AudioBuffer}
 export const MAX_SEQUENTIAL_PCM_BYTES=24*1024*1024;
+/** A single forward soundtrack covering the continuous timeline can use a
+ * real streaming HTML decoder when whole-file PCM would exceed its budget. */
+export function fullTimelineStreamingAudio(parts:readonly SequentialAudioPart[],duration:number):SequentialAudioPart|null{
+ const part=parts[0];if(parts.length!==1||!part||part.reverse||![duration,part.start,part.in,part.out,part.speed??1].every(Number.isFinite)||duration<=0||part.start!==0||part.in<0||part.out<=part.in||(part.speed??1)<.25||(part.speed??1)>4||Math.abs(audioTimelineDuration(part)-duration)>.001)return null;
+ return part;
+}
+export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
+ return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);
+}
+export function streamingAudioSourceTime(part:SequentialAudioPart,timelineTime:number):number{
+ return Math.min(part.out,Math.max(part.in,part.in+(timelineTime-part.start)*(part.speed??1)));
+}
 /** Reverse only the selected sample window into a COPY, never mutate the
  * original decoded buffer shared by forward clips. */
 export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuffer,first=0,end=source.length,reverse=true):AudioBuffer{

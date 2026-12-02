@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -217,4 +217,19 @@ it("reuses identical pitch-preserved PCM while keeping separate timeline positio
  const part={mediaId:"tone",start:1,in:0,out:.5,speed:2};
  const result=await preservePreparedAudioPitch([{part,buffer:original},{part:{...part,start:3},buffer:original},{part:{...part,start:4,in:.25,out:.75},buffer:original}],{createBuffer:make} as unknown as AudioContext,async task=>task);
  expect(make).toHaveBeenCalledTimes(2);expect(result[0]!.buffer).toBe(result[1]!.buffer);expect(result[2]!.buffer).not.toBe(result[0]!.buffer);expect(result.map(r=>r.part.start)).toEqual([1,3,4]);
+});
+
+
+it("selects only a complete forward compressed soundtrack for bounded streaming and maps speed-adjusted trims",()=>{
+ const part={mediaId:"music",start:0,in:30,out:90,speed:2};
+ expect(fullTimelineStreamingAudio([part],30)).toBe(part);
+ expect(fullTimelineStreamingAudio([{...part,reverse:true}],30)).toBeNull();
+ expect(fullTimelineStreamingAudio([{...part,start:1}],30)).toBeNull();
+ expect(fullTimelineStreamingAudio([part,part],30)).toBeNull();
+ expect(fullTimelineStreamingAudio([part],31)).toBeNull();
+ expect(streamingAudioSourceTime(part,10)).toBe(50);expect(streamingAudioSourceTime(part,40)).toBe(90);
+ const blob=new Blob(["audio"],{type:"audio/mpeg"});
+ expect(shouldStreamSequentialAudio({blob,duration:600},48000)).toBe(true);
+ expect(shouldStreamSequentialAudio({blob,duration:2},48000)).toBe(false);
+ expect(shouldStreamSequentialAudio({blob:new Blob(["wav"],{type:"audio/wav"}),duration:600},48000)).toBe(false);
 });
