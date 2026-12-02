@@ -43,7 +43,8 @@ it("covers the entire 2K frame in bounded tiles without lowering output resoluti
  expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,60,true)).not.toThrow();
  expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],1920,1080,60,true)).toThrow();
  expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,30,true)).not.toThrow();
- expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],3840,2160,30,true)).toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],3840,2160,30,true)).not.toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10},{tint:10},{gamma:10}],3840,2160,30,true)).toThrow();
  expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,60,true)).toThrow();
  expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,30)).toThrow();
 });

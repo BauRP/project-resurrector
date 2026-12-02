@@ -15,7 +15,7 @@ export interface ReverseFrameWindow {first:number;end:number;startTime:number;en
 /** One bounded frame cache plus one replacement frame during two-layer
  * compositing. A window never exceeds three seconds; the project may. */
 export function reverseFrameWindows(width:number,height:number,fps:number,duration:number,reserveReplacement=true):ReverseFrameWindow[]{
- if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>48)
+ if(![width,height,fps,duration].every(Number.isFinite)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||![24,25,30,48,50,60].includes(fps)||duration<=0||duration>120)
   throw Error("Некорректный объём обратного монтажа.");
  const count=Math.ceil(duration*fps);
  const capacity=Math.min(Math.floor(REVERSE_FRAME_BUDGET/(width*height*4))-(reserveReplacement?1:0),reserveReplacement?Math.floor(3*fps):1);
@@ -28,11 +28,11 @@ export function reverseFrameWindows(width:number,height:number,fps:number,durati
  return windows;
 }
 function validateReverseWorkload(config:EditorExportConfig,output:{width:number;height:number},fps:number,duration:number):ReverseFrameWindow[]{
- const limit=config.resolution==="4K"?3:config.resolution==="2K"?6:config.resolution==="1080p"?12:config.resolution==="720p"?24:48;
+ const limit=config.resolution==="4K"?6:config.resolution==="2K"?15:config.resolution==="1080p"?30:config.resolution==="720p"?60:120;
  const maxDuration=fps>30?limit/2:limit;
  if(!["360p","720p","1080p","2K","4K"].includes(config.resolution)||![24,25,30,48,50,60].includes(fps)||duration>maxDuration||
     (fps>30&&!["360p","720p","1080p"].includes(config.resolution)))
-  throw Error("Оконный монтаж: 360p/720p/1080p до 48/24/12 с при 24–30 FPS или до 24/12/6 с при 48–60 FPS; 2K до 6 с, 4K до 3 с при 24–30 FPS.");
+  throw Error("Оконный монтаж: 360p/720p/1080p до 120/60/30 с при 24–30 FPS или до 60/30/15 с при 48–60 FPS; 2K до 15 с, 4K до 6 с при 24–30 FPS.");
  // Reserve headroom for container overhead and variable-rate output before decoding.
  if((config.bitrate+(config.audioBitrate??320)/1000)*1e6*duration/8>REVERSE_FILE_BUDGET*.9)
   throw Error("Обратный монтаж превышает безопасный объём файла. Уменьшите битрейт или длительность.");
@@ -186,6 +186,10 @@ export function createWindowSourceLease<T>(open:(id:string)=>Promise<T>,release:
 export function windowFrameStorage(direct:boolean,upper:boolean,hasLayer:boolean):{restoreLower:boolean;capture:boolean}{
  return {restoreLower:upper&&!direct,capture:!direct||upper||!hasLayer};
 }
+/** Longer jobs keep per-step timeouts; the overall watchdog stays finite. */
+export function windowExportDeadline(duration:number):number{
+ return Math.min(600000,Math.max(180000,Math.ceil(duration*5000)));
+}
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void,audioLoader?:SequentialAudioLoader):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");
  const {output,encoding,part}=plan,container=editorOutputContainer(encoding.mime);
@@ -227,7 +231,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
  try{
   if(signal.aborted||document.hidden)abort();
   if(controller.signal.aborted)throw Error("Экспорт отменён.");
-  timer=setTimeout(abort,180000);
+  timer=setTimeout(abort,windowExportDeadline(plan.duration));
   video.muted=true;video.playsInline=true;video.preload="auto";
   video.style.cssText="position:fixed;left:-9999px;top:0;width:1px;height:1px;pointer-events:none";
   document.body.appendChild(video);

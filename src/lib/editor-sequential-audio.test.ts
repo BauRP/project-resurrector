@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -134,4 +134,31 @@ it("compacts short forward and reverse trims of large sources with exact sample 
  expect(result[0]!.part.in).toBe(0);
  expect(result[0]!.part.out).toBe(1);
  expect(pcm[48000]).toBe(.25);
+});
+
+it("reads only selected PCM16 WAV samples in both directions, preserving stereo and trim",async()=>{
+ const bytes=new ArrayBuffer(44+16),v=new DataView(bytes);
+ const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");
+ v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,48000,true);
+ v.setUint32(28,192000,true);v.setUint16(32,4,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,16,true);
+ [0,0,8192,-8192,16384,-16384,0,0].forEach((n,i)=>v.setInt16(44+i*2,n,true));
+ const wav=parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)!;
+ expect(wav).toEqual({offset:44,frames:4,channels:2,rate:48000,block:4});
+ expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength-1)).toBeNull();
+ const ctx={createBuffer:(channels:number,n:number,r:number)=>{
+  const data=Array.from({length:channels},()=>new Float32Array(n));
+  return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;
+ }} as unknown as AudioContext;
+ const part={mediaId:"wav",start:1,in:1/48000,out:3/48000};
+ const blob=new Blob([bytes],{type:"audio/wav"});
+ const forward=await readPcmWavTrim(blob,wav,part,ctx,1024,async task=>task);
+ const reverse=await readPcmWavTrim(blob,wav,{...part,reverse:true},ctx,1024,async task=>task);
+ expect([...forward.buffer.getChannelData(0)]).toEqual([.25,.5]);
+ expect([...reverse.buffer.getChannelData(1)]).toEqual([-.5,-.25]);
+ expect(forward.part.in).toBe(0);
+ expect(forward.part.start).toBe(1);
+ await expect(readPcmWavTrim(blob,wav,part,ctx,23,async task=>task)).rejects.toThrow();
+ v.setUint16(20,3,true);
+ expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toBeNull();
 });

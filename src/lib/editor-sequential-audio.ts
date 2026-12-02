@@ -58,6 +58,58 @@ export function reverseAudioTrimWindow(part:SequentialAudioPart,source:Pick<Audi
  if(end<=first)throw Error("Пустой обратный звуковой фрагмент.");
  return {first,end,part:{...part,in:part.in-first/rate,out:Math.min(part.out,end/rate)-first/rate}};
 }
+type PcmWav={offset:number;frames:number;channels:number;rate:number;block:number};
+/** Parse only standard little-endian PCM16 WAV, with bounded header scanning.
+ * No guess about compressed formats or unsupported WAV variants. */
+export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null{
+ const v=new DataView(bytes);
+ const tag=(i:number)=>String.fromCharCode(v.getUint8(i),v.getUint8(i+1),v.getUint8(i+2),v.getUint8(i+3));
+ if(v.byteLength<12||tag(0)!=="RIFF"||tag(8)!=="WAVE")return null;
+ const end=v.getUint32(4,true)+8;
+ if(end>fileSize||end<12)return null;
+ let format:{channels:number;rate:number;block:number}|undefined;
+ for(let pos=12;pos+8<=v.byteLength&&pos+8<=end;){
+  const name=tag(pos),size=v.getUint32(pos+4,true),offset=pos+8,next=offset+size+(size%2);
+  if(next>end)return null;
+  if(name==="fmt "){
+   if(format||size<16||offset+16>v.byteLength||v.getUint16(offset,true)!==1||v.getUint16(offset+14,true)!==16)return null;
+   const channels=v.getUint16(offset+2,true),rate=v.getUint32(offset+4,true),block=v.getUint16(offset+12,true);
+   if(![1,2].includes(channels)||![44100,48000].includes(rate)||block!==channels*2||v.getUint32(offset+8,true)!==rate*block)return null;
+   format={channels,rate,block};
+  }else if(name==="data"){
+   if(!format||size===0||size%format.block)return null;
+   return {...format,offset,frames:size/format.block};
+  }
+  if(next>v.byteLength)return null;
+  pos=next;
+ }
+ return null;
+}
+function readAudioBytes(blob:Blob):Promise<ArrayBuffer>{
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>reader.result instanceof ArrayBuffer?resolve(reader.result):reject(Error("Звук не прочитан"));
+  reader.onerror=()=>reject(Error("Звук не прочитан"));
+  reader.onabort=()=>reject(Error("Чтение звука отменено"));
+  reader.readAsArrayBuffer(blob);
+ });
+}
+/** Read only selected PCM16 samples, including reverse direction. The
+ * compressed/other codecs retain their existing whole-file safety gate. */
+export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPart,audio:AudioContext,
+ available:number,guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio>{
+ const trim=reverseAudioTrimWindow(part,{length:wav.frames,sampleRate:wav.rate});
+ const count=trim.end-trim.first,bytes=count*wav.block,pcm=count*wav.channels*4;
+ if(pcm+bytes>available)throw Error("Звуковой фрагмент превышает безопасный объём памяти.");
+ const raw=await guarded(readAudioBytes(blob.slice(wav.offset+trim.first*wav.block,wav.offset+trim.end*wav.block)),8000,"Чтение фрагмента WAV не завершено");
+ if(raw.byteLength!==bytes)throw Error("Неполный звуковой фрагмент WAV.");
+ const data=new DataView(raw),buffer=audio.createBuffer(wav.channels,count,wav.rate);
+ for(let c=0;c<wav.channels;c++){
+  const output=buffer.getChannelData(c);
+  for(let i=0;i<count;i++)output[i]=data.getInt16(((part.reverse?count-1-i:i)*wav.channels+c)*2,true)/32768;
+ }
+ return {part:trim.part,buffer};
+}
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */
 export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,audio:AudioContext,
@@ -75,9 +127,27 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
   if(!buffer){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
    const estimated=source.duration*audio.sampleRate*2*4;
-   if(!/^(audio|video)\//i.test(source.blob.type)||!canDecodeWaveformInMemory(source.blob.size,source.duration)||
-      !Number.isFinite(estimated)||used+estimated>MAX_SEQUENTIAL_PCM_BYTES)
+   if(!/^(audio|video)\//i.test(source.blob.type))throw Error("Звуковой клип недоступен.");
+   if(!canDecodeWaveformInMemory(source.blob.size,source.duration)||!Number.isFinite(estimated)||used+estimated>MAX_SEQUENTIAL_PCM_BYTES){
+    const wav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type)
+     ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
+    if(!wav||!Number.isFinite(source.duration)||Math.abs(wav.frames/wav.rate-source.duration)>.25)
      throw Error("Звуковой клип превышает безопасный объём памяти.");
+    const cached=new Map<string,AudioBuffer>();
+    for(const row of group){
+     const trim=reverseAudioTrimWindow(row.part,{length:wav.frames,sampleRate:wav.rate});
+     const key=JSON.stringify([trim.first,trim.end,!!row.part.reverse]);
+     let compact=cached.get(key);
+     if(!compact){
+      compact=(await readPcmWavTrim(source.blob,wav,row.part,audio,MAX_SEQUENTIAL_PCM_BYTES-used,guarded)).buffer;
+      used+=compact.length*compact.numberOfChannels*4;
+      cached.set(key,compact);
+     }
+     prepared[row.index]={part:trim.part,buffer:compact};
+    }
+    // Every part of this source was prepared without a whole-file decode.
+    break;
+   }
    const bytes=await guarded(new Promise<ArrayBuffer>((resolve,reject)=>{
     const reader=new FileReader();reader.onload=()=>reader.result instanceof ArrayBuffer?resolve(reader.result):reject(Error("Звук не прочитан"));
     reader.onerror=()=>reject(Error("Звук не прочитан"));reader.onabort=()=>reject(Error("Чтение звука отменено"));reader.readAsArrayBuffer(source.blob);
