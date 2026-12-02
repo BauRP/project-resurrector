@@ -3,7 +3,7 @@ import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
 import { ReverseAudioPreview } from "./ReverseAudioPreview";
 import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
-import { planReverseVideo, planReverseTimeline, renderReverseVideo, hasVideoTimelineGap, hasShortVideoInterval, hasAudibleVideoTail } from "@/lib/editor-reverse-video";
+import { planReverseVideo, planReverseTimeline, renderReverseVideo, hasVideoTimelineGap, hasShortVideoInterval, hasAudibleVideoTail, hasVideoTitleTail } from "@/lib/editor-reverse-video";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
 import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
@@ -1031,9 +1031,9 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const renderRequested=config.outputMode==="render"||!choice.allowed;
       const videoItems=items.filter(i=>i.kind==="video");
       const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
-      const audioTail=hasAudibleVideoTail(renderItems,muted);
-      if(renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||hasShortVideoInterval(videoItems)||audioTail)){
-        const plan=reverseEntry?.reverse&&reverseEntry.start===0&&!audioTail?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
+      const audioTail=hasAudibleVideoTail(renderItems,muted),titleTail=hasVideoTitleTail(renderItems,overlays);
+      if(renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||hasShortVideoInterval(videoItems)||audioTail||titleTail)){
+        const plan=reverseEntry?.reverse&&reverseEntry.start===0&&!audioTail&&!titleTail?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
         const file=await readPersistedClip(plan.part.segment.mediaId);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderReverseVideo(plan,file.blob,file.duration??mediaById.get(plan.part.segment.mediaId)?.duration,signal,progress,async mediaId=>{

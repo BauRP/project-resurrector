@@ -6,7 +6,7 @@ export interface SequentialAudioSlice{offset:number;delay:number;duration:number
 const audioTimelineDuration=(p:SequentialAudioPart)=>(p.out-p.in)/(p.speed??1);
 export function planSequentialAudio(items:readonly SequentialAudioItem[],muted:Readonly<Record<string,boolean>>,duration:number):SequentialAudioPart[]{
  const audible=items.filter(i=>i.kind==="audio"&&!muted[`a${i.track}`]);
- if(audible.length>8)throw Error("Локальный экспорт поддерживает до восьми отдельных звуковых клипов.");
+ if(audible.length>16)throw Error("Локальный экспорт поддерживает до шестнадцати отдельных звуковых клипов.");
  const parts=audible.map(i=>{
   if(!i.mediaId||![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||
      i.speed<.25||i.speed>4||i.start+(i.out-i.in)/i.speed>duration+.001)

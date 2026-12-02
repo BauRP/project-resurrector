@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -199,4 +199,18 @@ it("preserves an audible tail with black video and titles, without extending mut
  const reversed=planReverseTimeline([{...a,reverse:true},music],[],[],{}, {},cfg);
  expect(reversed.duration).toBe(2.5);
  expect(()=>planReverseTimeline([a,{...music,out:25}],[],[],{}, {},cfg)).toThrow();
+});
+
+
+it("renders final title cards after the last video without inventing extra audio",()=>{
+ const a={...item,track:1,start:0,in:0,out:1,speed:1,reverse:false};
+ const title={text:"Credits",x:50,y:50,size:20,color:"#ffffff",font:"Arial",bg:false,start:1,end:3};
+ expect(hasVideoTitleTail([a],[title])).toBe(true);
+ expect(hasVideoTitleTail([a],[{...title,start:0,end:1}])).toBe(false);
+ const plan=planReverseTimeline([a],[title],[],{v1:true},{},cfg);
+ expect(plan.duration).toBe(3);expect(plan.audioParts).toEqual([]);
+ expect(reverseTimelineSample(plan,24).gap).toBe(true);
+ expect(reverseTimelineSample(plan,71).gap).toBe(true);
+ expect(plan.overlays).toEqual([title]);
+ expect(()=>planReverseTimeline([a],[{...title,end:25}],[],{}, {},cfg)).toThrow();
 });

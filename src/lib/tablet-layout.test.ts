@@ -182,3 +182,12 @@ it("keeps actual camera declaration actions accessible on tablets and within one
  expect(css).toContain("overflow-wrap:anywhere");
  expect(readFileSync("src/components/multicam/CameraDiagnostics.tsx","utf8")).toContain('className="encoder-declaration-grid"');
 });
+
+
+it("extends the same editor workspace to mid-size landscape tablets without crossing real fold hinges",()=>{
+ const rule=readFileSync("src/styles.css","utf8").split("/* Compact landscape tablets")[1]!;
+ expect(rule).toContain("@media (min-width:960px) and (max-width:1099px)");
+ expect(rule).toContain('data-tablet-layout="landscape"]:not([data-separating-fold="true"])');
+ expect(rule).toContain("minmax(260px,34%)");expect(rule).toContain("grid-row:1/4");
+ expect(rule).toContain("grid-column:1/-1");expect(rule).toContain("overflow-y:auto");
+});

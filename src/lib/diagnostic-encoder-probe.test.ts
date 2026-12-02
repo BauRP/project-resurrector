@@ -1,6 +1,6 @@
 import {describe,it,expect,vi,afterEach} from "vitest";
 import {readFileSync} from "node:fs";
-import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory} from "./diagnostic-encoder-probe";
+import {encoderProbePlan,encoderProbeConfirmed,runEncoderProbe,readEncoderProbeProofs,pendingEncoderProbeModes,runEncoderProbeBatch,encoderQueryModes,encoderQueryMatches,encoderQueryKey,encoderModesFromQuery,mergeEncoderProbeModes,readEncoderCandidates,saveEncoderCandidates,replaceEncoderQueryCandidates,readEncoderAttempts,recordEncoderAttempt,clearEncoderAttempts,encoderCandidateStillDeclared,queryEncoderDeclarationsBatch,nextEncoderDeclarationQueries,readEncoderDeclarationHistory,recordEncoderDeclaration,clearEncoderDeclarationHistory,cameraEncoderQueryModes} from "./diagnostic-encoder-probe";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={name:"codec.test",mime:"video/hevc",width:1280,height:720,fps:30};
 const result={...mode,submitted:4,encoded:4,bytes:2048,complete:true,inputEnded:true,outputEnded:true,formatMatches:true};
@@ -169,4 +169,14 @@ it("resumes recent exact metadata across openings without claiming proof and cle
  expect(readEncoderDeclarationHistory(now+1).size).toBe(0);
  recordEncoderDeclaration(request,now);clearEncoderDeclarationHistory();
  expect(readEncoderDeclarationHistory(now).size).toBe(0);
+});
+
+
+it("filters exact encoder requests by a uniquely exposed camera without mixing in generic defaults",()=>{
+ const a={cameraId:"rear",sizes:["1600x900"],videoOutputSizes:[{width:1600,height:900,theoreticalMaxFps:30}],fpsRanges:["15-30"]} as import("./native").NativeCameraProfile;
+ const b={...a,cameraId:"front",sizes:["640x480"],videoOutputSizes:[{width:640,height:480,theoreticalMaxFps:25}]};
+ expect(cameraEncoderQueryModes([a,b],"front")).toEqual([{width:640,height:480,fps:24},{width:640,height:480,fps:25}]);
+ expect(cameraEncoderQueryModes([a,b],"missing")).toEqual([]);
+ expect(cameraEncoderQueryModes([a,b,b],"front")).toEqual([]);
+ expect(cameraEncoderQueryModes([a,b],"rear").every(m=>m.width===1600)).toBe(true);
 });

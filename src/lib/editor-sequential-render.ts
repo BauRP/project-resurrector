@@ -68,8 +68,8 @@ export function planSequentialVideoRender(
   preserveGaps=false,
 ): SequentialRenderPlan {
   const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
-  if(!ordered.length||ordered.length>8||items.length>32||(typeof transitions==="number"&&transitions!==0))
-    throw Error("Последовательный экспорт поддерживает до восьми видеоклипов и точные данные переходов.");
+  if(!ordered.length||ordered.length>16||items.length>32||(typeof transitions==="number"&&transitions!==0))
+    throw Error("Последовательный экспорт поддерживает до шестнадцати видеоклипов и точные данные переходов.");
   if(ordered.some(x=>!Number.isSafeInteger(x.track)||x.track<1))
     throw Error("Для объединения нужны видеодорожки с корректными номерами.");
   const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
@@ -127,6 +127,8 @@ export function planSequentialVideoRender(
     for(const item of items)if(item.kind==="audio"&&!muted[`a${item.track}`]&&
       [item.start,item.in,item.out,item.speed].every(Number.isFinite)&&item.start>=0&&item.in>=0&&item.out>item.in&&item.speed>=.25&&item.speed<=4)
       expected=Math.max(expected,item.start+(item.out-item.in)/item.speed);
+    for(const title of overlays)if(Number.isFinite(title.start)&&Number.isFinite(title.end)&&title.start>=0&&title.end>title.start)
+      expected=Math.max(expected,title.end);
   }
   if(expected>120)
     throw Error("Для этой локальной склейки максимум 120 секунд видео.");

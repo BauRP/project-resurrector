@@ -276,3 +276,11 @@ it("hides the actual video layer without dropping original audio or titles",()=>
  expect(ctx.drawImage).not.toHaveBeenCalled();
  expect(ctx.fillRect).toHaveBeenCalledWith(0,0,1280,720);
 });
+
+
+it("supports sixteen contiguous video clips with exact positions while retaining total duration and item bounds",()=>{
+ const clips=Array.from({length:16},(_,i)=>({...one,mediaId:"clip"+i,start:i,in:0,out:1}));
+ const plan=planSequentialVideoRender(clips,[],0,{}, {});
+ expect(plan.duration).toBe(16);expect(plan.parts.map(x=>x.timelineStart)).toEqual(clips.map(x=>x.start));
+ expect(()=>planSequentialVideoRender([...clips,{...one,start:16}],[],0,{},{})).toThrow();
+});

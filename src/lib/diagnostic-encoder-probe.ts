@@ -101,7 +101,15 @@ export function encoderQueryModes(modes:readonly EncoderProbeMode[],profiles:rea
  }
  // Real public Camera2 output sizes add exact candidates; no sensor/codec
  // support is asserted by a query. Exclude ambiguous IDs and unsafe sizes.
+ for(const row of cameraEncoderQueryModes(profiles))rows.set(encoderQueryKey(row),row);
+ return [...rows.values()].slice(0,256);
+}
+/** Exact sensor-declared requests for one public camera or all public cameras.
+ * A missing/ambiguous camera ID is not permission to use another lens. */
+export function cameraEncoderQueryModes(profiles:readonly NativeCameraProfile[],cameraId?:string):EncoderQueryMode[]{
+ const rows=new Map<string,EncoderQueryMode>();
  for(const profile of uniquePublicCameraProfiles(profiles)){
+  if(cameraId!==undefined&&profile.cameraId!==cameraId)continue;
   for(const size of (profile.videoOutputSizes??[]).slice(0,128)){
    const {width,height}=size;
    if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<160||height<120||width>3840||height>3840||width*height>3840*2160||width%2||height%2)continue;

@@ -92,11 +92,18 @@ export function hasAudibleVideoTail(items:readonly (Pick<SimpleVideoSegment,"kin
  const end=Math.max(...videos.map(i=>i.start+(i.out-i.in)/i.speed));
  return items.some(i=>i.kind==="audio"&&!muted[`a${i.track}`]&&valid(i)&&i.start+(i.out-i.in)/i.speed>end+.001);
 }
-/** A bounded timeline with gaps, short intersections, audio tails or mixed directions shares the same existing
+/** Title cards after the last video frame must not be silently truncated. */
+export function hasVideoTitleTail(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[],overlays:readonly Pick<SimpleOverlay,"start"|"end">[]):boolean{
+ const videos=items.filter(i=>i.kind==="video");
+ if(!videos.length||videos.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||i.speed<.25||i.speed>4))return false;
+ const end=Math.max(...videos.map(i=>i.start+(i.out-i.in)/i.speed));
+ return overlays.some(o=>Number.isFinite(o.start)&&Number.isFinite(o.end)&&o.start>=0&&o.end>o.start&&o.end>end+1e-6);
+}
+/** A bounded timeline with gaps, short intersections, audio/title tails or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение или звуковой хвост.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
  const count=Math.ceil(base.duration*encoding.fps);
