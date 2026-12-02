@@ -213,3 +213,10 @@ it("does not retire a valid encoder or mark completion on corrupt exact replies"
  expect(validEncoderDeclarationResponse(request,empty)).toBe(true);
  expect(replaceEncoderQueryCandidates([mode],request,empty)).toEqual([]);
 });
+
+
+it("isolates malformed saved diagnostic rows rather than blocking valid remaining candidates",()=>{
+ const audit={schema:2,activeCameraIds:["bad","good"],cameras:{bad:{cameraId:"bad",state:"metadata-collected",codecState:"complete",codecCheckedAt:1,codecChecks:{}},good:{cameraId:"good",state:"metadata-collected",codecState:"complete",codecCheckedAt:1,codecChecks:[{status:"declared-compatible",encoders:{}},{status:"declared-compatible",width:mode.width,height:mode.height,fpsRequested:mode.fps,encoders:[{name:mode.name,mime:mode.mime,declaredOnly:true}]}]}}} as unknown as Parameters<typeof encoderProbePlan>[0];
+ expect(encoderProbePlan(audit)).toEqual([mode]);
+ expect(encoderProbePlan({...audit!,activeCameraIds:{}} as unknown as Parameters<typeof encoderProbePlan>[0])).toEqual([]);
+});

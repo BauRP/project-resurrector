@@ -201,3 +201,10 @@ it("scales the recording controls to actual visible tablet width without claimin
  expect(tabletCameraRailWidth("none",400)).toBeNull();
  expect(tabletCameraRailWidth("landscape",NaN)).toBeNull();
 });
+
+
+it("keeps narrow partially obscured landscape windows out of the two-column camera layout",()=>{
+ expect(decide({width:800,height:600,visibleWidth:550,visibleHeight:550})).toBe("none");
+ expect(decide({width:800,height:600,visibleWidth:600,visibleHeight:550})).toBe("landscape");
+ expect(decide({width:800,height:600,visibleWidth:800,visibleHeight:600,reportedFoldCount:1})).toBe("none");
+});

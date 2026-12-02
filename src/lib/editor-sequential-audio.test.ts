@@ -194,3 +194,27 @@ it("reads a large WAV trim in bounded chunks and reverses across chunk boundarie
  expect(result.buffer.getChannelData(0)[0]).toBe(-.5);
  expect(result.buffer.getChannelData(0)[count-1]).toBe(.25);
 });
+
+
+it("reads bounded 8, 24 and 32 bit integer WAV trims without changing source samples",async()=>{
+ const make=(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const audio={createBuffer:make} as unknown as AudioContext;
+ for(const bits of [8,24,32] as const){
+  const block=bits/8,bytes=new ArrayBuffer(44+2*block),v=new DataView(bytes);
+  const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+  tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,96000,true);v.setUint32(28,96000*block,true);v.setUint16(32,block,true);v.setUint16(34,bits,true);tag(36,"data");v.setUint32(40,2*block,true);
+  if(bits===8){v.setUint8(44,64);v.setUint8(45,192);}else if(bits===24){v.setUint8(46,192);v.setUint8(49,64);}else{v.setInt32(44,-1073741824,true);v.setInt32(48,1073741824,true);}
+  const wav=parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)!;expect(wav.bits).toBe(bits);
+  const blob=new Blob([bytes],{type:"audio/wav"}),part={mediaId:"pcm",start:2,in:0,out:2/96000,reverse:true};
+  const result=await readPcmWavTrim(blob,wav,part,audio,100,async task=>task);
+  expect([...result.buffer.getChannelData(0)]).toEqual([.5,-.5]);expect(result.part.start).toBe(2);
+  v.setUint16(20,3,true);expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toBeNull();
+ }
+});
+it("reuses identical pitch-preserved PCM while keeping separate timeline positions",async()=>{
+ const make=vi.fn((channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;});
+ const original=make(1,16000,16000);make.mockClear();
+ const part={mediaId:"tone",start:1,in:0,out:.5,speed:2};
+ const result=await preservePreparedAudioPitch([{part,buffer:original},{part:{...part,start:3},buffer:original},{part:{...part,start:4,in:.25,out:.75},buffer:original}],{createBuffer:make} as unknown as AudioContext,async task=>task);
+ expect(make).toHaveBeenCalledTimes(2);expect(result[0]!.buffer).toBe(result[1]!.buffer);expect(result[2]!.buffer).not.toBe(result[0]!.buffer);expect(result.map(r=>r.part.start)).toEqual([1,3,4]);
+});

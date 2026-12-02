@@ -47,7 +47,12 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
   // between portrait/landscape rails for a 1px insets/rotation jitter.
   if (width>=740 && height>=740 && Math.abs(width-height)<64) return "portrait";
   if (height>width && width>=600 && height>=740) return "portrait";
-  if (width>height && width>=800 && height>=600) return "landscape";
+  // A floating IME may shrink both dimensions just below the independent
+  // loss thresholds. Keep at least 400px beside the recording rail.
+  if (width>height && width>=800 && height>=600) {
+    if(typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0&&visibleWidth<600)return "none";
+    return "landscape";
+  }
   return "none";
 }
 

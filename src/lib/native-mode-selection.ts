@@ -41,8 +41,8 @@ export function validNativeSelection(camera:Profile|null|undefined,size:string,f
 export function declaredAvcRecordingSupport(
  encoders:{mime:string;declaredSizeRate:boolean}[]|null|undefined,
 ):"declared"|"unsupported"|"unknown" {
- if(!encoders)return "unknown";
- const avc=encoders.filter(item=>item?.mime?.toLowerCase()==="video/avc");
+ if(!Array.isArray(encoders))return "unknown";
+ const avc=encoders.filter(item=>typeof item?.mime==="string"&&item.mime.toLowerCase()==="video/avc");
  if(avc.length===0)return "unknown";
  if(avc.some(item=>item.declaredSizeRate===true))return "declared";
  return avc.every(item=>item.declaredSizeRate===false)?"unsupported":"unknown";
@@ -112,8 +112,8 @@ export function nativeCaptureSelectionIsCurrent(
  requested:NativeSelectionSnapshot,current:NativeSelectionSnapshot,
  profiles:readonly (Profile & {cameraId:string})[],recording:boolean,
 ):boolean{
- if(!requested.camera||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
- const matches=profiles.filter(p=>p.cameraId===requested.camera);
+ if(typeof requested.camera!=="string"||!requested.camera||requested.camera.length>512||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
+ const matches=profiles.filter(p=>p?.cameraId===requested.camera);
  if(matches.length!==1)return false;
  return !recording||nativeFpsCandidates(matches[0],requested.resolution).includes(requested.fps);
 }

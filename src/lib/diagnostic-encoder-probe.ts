@@ -15,13 +15,13 @@ function validMode(m:EncoderProbeMode):boolean{
 }
 export function encoderProbePlan(audit:CameraAuditCheckpoint|null):EncoderProbeMode[]{
  const modes=new Map<string,EncoderProbeMode>();
- if(!audit||audit.schema!==2)return [];
- for(const id of [...new Set(audit.activeCameraIds??[])].slice(0,64)){
+ if(!audit||audit.schema!==2||!Array.isArray(audit.activeCameraIds))return [];
+ for(const id of [...new Set(audit.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))].slice(0,64)){
   const camera=audit.cameras?.[id];
   if(!camera||camera.cameraId!==id||camera.state!=="metadata-collected"||camera.codecState!=="complete"||!camera.codecCheckedAt)continue;
-  for(const check of (camera.codecChecks??[]).slice(0,24)){
+  for(const check of (Array.isArray(camera.codecChecks)?camera.codecChecks:[]).slice(0,24)){
    if(check?.status!=="declared-compatible")continue;
-   for(const encoder of (check.encoders??[]).slice(0,4)){
+   for(const encoder of (Array.isArray(check.encoders)?check.encoders:[]).slice(0,4)){
     if(encoder?.declaredOnly!==true)continue;
     const mode={name:encoder.name,mime:encoder.mime,width:check.width,height:check.height,fps:check.fpsRequested};
     if(validMode(mode))modes.set(encoderProbeKey(mode),mode);

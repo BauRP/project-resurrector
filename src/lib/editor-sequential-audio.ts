@@ -59,8 +59,8 @@ export function reverseAudioTrimWindow(part:SequentialAudioPart,source:Pick<Audi
  if(end<=first)throw Error("Пустой обратный звуковой фрагмент.");
  return {first,end,part:{...part,in:part.in-first/rate,out:Math.min(part.out,end/rate)-first/rate}};
 }
-type PcmWav={offset:number;frames:number;channels:number;rate:number;block:number};
-/** Parse only standard little-endian PCM16 WAV, with bounded header scanning.
+type PcmWav={offset:number;frames:number;channels:number;rate:number;block:number;bits?:8|24|32};
+/** Parse standard little-endian integer PCM WAV, with bounded header scanning.
  * No guess about compressed formats or unsupported WAV variants. */
 export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null{
  const v=new DataView(bytes);
@@ -68,15 +68,15 @@ export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null
  if(v.byteLength<12||tag(0)!=="RIFF"||tag(8)!=="WAVE")return null;
  const end=v.getUint32(4,true)+8;
  if(end>fileSize||end<12)return null;
- let format:{channels:number;rate:number;block:number}|undefined;
+ let format:Omit<PcmWav,"offset"|"frames">|undefined;
  for(let pos=12;pos+8<=v.byteLength&&pos+8<=end;){
   const name=tag(pos),size=v.getUint32(pos+4,true),offset=pos+8,next=offset+size+(size%2);
   if(next>end)return null;
   if(name==="fmt "){
-   if(format||size<16||offset+16>v.byteLength||v.getUint16(offset,true)!==1||v.getUint16(offset+14,true)!==16)return null;
-   const channels=v.getUint16(offset+2,true),rate=v.getUint32(offset+4,true),block=v.getUint16(offset+12,true);
-   if(![1,2].includes(channels)||![44100,48000].includes(rate)||block!==channels*2||v.getUint32(offset+8,true)!==rate*block)return null;
-   format={channels,rate,block};
+   if(format||size<16||offset+16>v.byteLength||v.getUint16(offset,true)!==1)return null;
+   const channels=v.getUint16(offset+2,true),rate=v.getUint32(offset+4,true),block=v.getUint16(offset+12,true),bits=v.getUint16(offset+14,true);
+   if(![1,2].includes(channels)||rate<8000||rate>192000||![8,16,24,32].includes(bits)||block!==channels*bits/8||v.getUint32(offset+8,true)!==rate*block)return null;
+   format={channels,rate,block,...(bits===16?{}:{bits:bits as 8|24|32})};
   }else if(name==="data"){
    if(!format||size===0||size%format.block)return null;
    return {...format,offset,frames:size/format.block};
@@ -95,10 +95,12 @@ function readAudioBytes(blob:Blob):Promise<ArrayBuffer>{
   reader.readAsArrayBuffer(blob);
  });
 }
-/** Read only selected PCM16 samples, including reverse direction. The
+/** Read only selected integer PCM samples, including reverse direction. The
  * compressed/other codecs retain their existing whole-file safety gate. */
 export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPart,audio:AudioContext,
  available:number,guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio>{
+ const bits=wav.bits??16,sampleBytes=bits/8;
+ if(![8,16,24,32].includes(bits)||![1,2].includes(wav.channels)||!Number.isSafeInteger(wav.rate)||wav.rate<8000||wav.rate>192000||wav.block!==wav.channels*sampleBytes||!Number.isSafeInteger(wav.offset)||wav.offset<0||!Number.isSafeInteger(wav.frames)||wav.frames<=0||wav.offset+wav.frames*wav.block>blob.size)throw Error("Неверный формат WAV.");
  const trim=reverseAudioTrimWindow(part,{length:wav.frames,sampleRate:wav.rate});
  const count=trim.end-trim.first,bytes=count*wav.block,pcm=count*wav.channels*4;
  const chunkFrames=Math.max(1,Math.floor(262144/wav.block));
@@ -111,7 +113,11 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
   const data=new DataView(raw);
   for(let c=0;c<wav.channels;c++){
    const output=buffer.getChannelData(c);
-   for(let i=first;i<end;i++)output[part.reverse?count-1-i:i]=data.getInt16(((i-first)*wav.channels+c)*2,true)/32768;
+   for(let i=first;i<end;i++){
+    const at=((i-first)*wav.channels+c)*sampleBytes;
+    const sample=bits===8?(data.getUint8(at)-128)/128:bits===16?data.getInt16(at,true)/32768:bits===24?((data.getUint8(at)|(data.getUint8(at+1)<<8)|(data.getInt8(at+2)<<16))/8388608):data.getInt32(at,true)/2147483648;
+    output[part.reverse?count-1-i:i]=sample;
+   }
   }
  }
  return {part:trim.part,buffer};
@@ -205,6 +211,8 @@ export async function preservePreparedAudioPitch(prepared:PreparedSequentialAudi
   if(!previous)used+=row.buffer.length*row.buffer.numberOfChannels*4;
   refs.set(row.buffer,previous+1);
  }
+ // Reuse identical processed intervals without retaining released source PCM.
+ const stretched=new WeakMap<AudioBuffer,Map<string,AudioBuffer>>();
  const yieldWork=()=>guarded(new Promise<void>(resolve=>setTimeout(resolve,0)),3500,"Изменение темпа прервано.");
  for(let i=0;i<prepared.length;i++){
   const row=prepared[i]!,speed=row.part.speed??1;
@@ -212,14 +220,20 @@ export async function preservePreparedAudioPitch(prepared:PreparedSequentialAudi
   const seconds=row.part.out-row.part.in,duration=seconds/speed;
   const count=stretchedAudioLength(seconds,row.buffer.sampleRate,speed);
   const bytes=count*row.buffer.numberOfChannels*4;
-  if(used+bytes>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Изменение темпа превышает безопасный объём памяти.");
   const slice=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
   if(!slice)throw Error("Звуковой интервал недоступен.");
-  const buffer=await stretchEditorAudio(audio,row.buffer,slice.offset,seconds,speed,MAX_SEQUENTIAL_PCM_BYTES-used,yieldWork);
+  const key=JSON.stringify([slice.offset,seconds,speed]);
+  const cache=stretched.get(row.buffer)??new Map<string,AudioBuffer>();
+  let buffer=cache.get(key);
+  if(!buffer){
+   if(used+bytes>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Изменение темпа превышает безопасный объём памяти.");
+   buffer=await stretchEditorAudio(audio,row.buffer,slice.offset,seconds,speed,MAX_SEQUENTIAL_PCM_BYTES-used,yieldWork);
+   cache.set(key,buffer);stretched.set(row.buffer,cache);used+=bytes;
+  }
   // The original direction and speed are now baked into the output.
   // Keep the exact timeline length, excluding sample rounding padding.
   prepared[i]={part:{mediaId:row.part.mediaId,start:row.part.start,in:0,out:Math.min(duration,buffer.duration)},buffer};
-  used+=bytes;refs.set(buffer,1);
+  refs.set(buffer,(refs.get(buffer)??0)+1);
   const remaining=(refs.get(row.buffer)??1)-1;
   if(remaining)refs.set(row.buffer,remaining);
   else{refs.delete(row.buffer);used-=row.buffer.length*row.buffer.numberOfChannels*4;}

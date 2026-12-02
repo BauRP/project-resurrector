@@ -107,7 +107,7 @@ export class FoldScrollRestorer {
   private persistLatest(): void {
     if (this.saveTimer !== null) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     if (!this.tab || !scrollable(this.tab) || this.lastStableTop === null ||
-        this.desired !== null || this.savedTop === this.lastStableTop) return;
+        this.savedTop === this.lastStableTop) return;
     if (deferFoldScrollTop(this.tab, this.lastStableTop)) {
       this.savedTop = this.lastStableTop;
       this.lastSaveAt = performance.now();
@@ -223,11 +223,14 @@ export class FoldScrollRestorer {
       if (this.lastStableTop !== null && port.scrollTop + 2 < this.lastStableTop &&
           this.autoClampedByReflow(port)) {
         this.desired = this.lastStableTop;
-        return;
+      } else {
+        this.lastStableTop = port.scrollTop;
       }
-      this.lastStableTop = port.scrollTop;
-      this.persistLatest();
     }
+    // The latest genuine position may still be waiting for a coalesced save
+    // when Android collapses the viewport or a tab is closed. Save the
+    // stable anchor, never the clamped endpoint, before pagehide flushes.
+    this.persistLatest();
   }
 
   /** Called after saving the old tab, before React renders the replacement.

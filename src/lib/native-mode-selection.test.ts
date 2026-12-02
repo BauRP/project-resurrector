@@ -142,3 +142,14 @@ it("does not mark a duplicated physical member ID as independently openable",()=
  const logical={cameraId:"rear",physicalCameraIds:["tele","wide"]};
  expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:"tele"},{cameraId:"tele"},{cameraId:"wide"}])).toEqual([{id:"tele",publicId:false},{id:"wide",publicId:true}]);
 });
+
+
+it("isolates corrupt native encoder and camera rows without authorizing another camera",()=>{
+ const malformed=[null,{mime:12},{mime:"video/avc",declaredSizeRate:false}] as unknown as Parameters<typeof declaredAvcRecordingSupport>[0];
+ expect(declaredAvcRecordingSupport(malformed)).toBe("unsupported");
+ expect(declaredAvcRecordingSupport({} as unknown as Parameters<typeof declaredAvcRecordingSupport>[0])).toBe("unknown");
+ const requested={camera:"rear",resolution:"1920x1080",fps:30};
+ const profiles=[null,{...camera,cameraId:"rear"}] as unknown as Parameters<typeof nativeCaptureSelectionIsCurrent>[2];
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,profiles,false)).toBe(true);
+ expect(nativeCaptureSelectionIsCurrent({...requested,camera:"missing"},{...requested,camera:"missing"},profiles,false)).toBe(false);
+});

@@ -268,3 +268,12 @@ it("retains the editor anchor when Android briefly reports a detached zero-size 
  el.clientHeight=300;el.scrollHeight=1500;restorer.onViewportReflow("editor",el);
  expect(el.scrollTop).toBe(800);expect(restorer.pending("editor")).toBe(false);
 });
+
+
+it("saves the latest coalesced scroll anchor if rotation and pagehide happen before the timer",()=>{
+ const el=port(0,1500,300),r=new FoldScrollRestorer();r.activate("editor",el);r.enter("editor",el);
+ el.scrollTop=600;r.onScroll("editor",el);el.scrollTop=810;r.onScroll("editor",el);
+ el.clientHeight=0;el.scrollHeight=0;el.scrollTop=0;r.onViewportReflow("editor",el);r.capture(el);
+ flushFoldScrollWrites();expect(readFoldScrollTop("editor")).toBe(810);
+ expect(r.pending("editor")).toBe(true);el.clientHeight=300;el.scrollHeight=1500;r.onViewportReflow("editor",el);expect(el.scrollTop).toBe(810);
+});
