@@ -50,18 +50,33 @@ export function createExportColorTransform(c:Color):(pixels:Uint8ClampedArray)=>
   }
  };
 }
+export const WINDOW_COLOR_PIXELS=2560*1440;
+export const COLOR_TILE_PIXELS=262144;
+/** Cover every pixel once, using bounded readback instead of a full-frame
+ * ImageData allocation. The scratch canvas itself retains full dimensions. */
+export function exportColorTiles(width:number,height:number):{x:number;y:number;width:number;height:number}[]{
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width*height>WINDOW_COLOR_PIXELS)throw Error("Превышен лимит цветокоррекции.");
+ const step=Math.max(1,Math.floor(COLOR_TILE_PIXELS/width));
+ const tiles=[];
+ for(let y=0;y<height;y+=step)tiles.push({x:0,y,width,height:Math.min(step,height-y)});
+ return tiles;
+}
 /** Keep CPU readback limited, explicitly reject unsupported combinations. */
-export function assertExportColorBudget(colors:readonly (Color|undefined)[],w:number,h:number,fps:number):void{
+export function assertExportColorBudget(colors:readonly (Color|undefined)[],w:number,h:number,fps:number,windowed=false):void{
  const count=colors.filter(validateExportColor).length;
+ if(windowed){
+  if(count&&(fps>60||w*h>WINDOW_COLOR_PIXELS||count*w*h*fps>WINDOW_COLOR_PIXELS*60))throw Error("Оконная цветокоррекция: до 2K/30 FPS на двух слоях или Full HD/60 FPS на одном слое в пределах бюджета.");
+  return;
+ }
  if(count&&(fps>30||w*h*count>1000000))throw Error("Для ручной цветокоррекции выберите до 720p/30 FPS (два цветных слоя — 360p).");
 }
 type Scratch={canvas:HTMLCanvasElement;ctx:CanvasRenderingContext2D;key:string;transform:(pixels:Uint8ClampedArray)=>void};
 const scratches=new WeakMap<CanvasRenderingContext2D,Scratch>();
 /** Process the actual cropped decoded video, then composite as before with
  * preset, opacity, transition and titles. No pixel buffers are persisted. */
-export function exportColorSource(owner:CanvasRenderingContext2D,video:HTMLVideoElement,c:Color|undefined,sx:number,sy:number,sw:number,sh:number,w:number,h:number):{source:CanvasImageSource;sx:number;sy:number;sw:number;sh:number}{
+export function exportColorSource(owner:CanvasRenderingContext2D,video:HTMLVideoElement,c:Color|undefined,sx:number,sy:number,sw:number,sh:number,w:number,h:number,windowed=false):{source:CanvasImageSource;sx:number;sy:number;sw:number;sh:number}{
  if(!validateExportColor(c))return {source:video,sx,sy,sw,sh};
- if(w*h>1000000||!(sw>0&&sh>0))throw Error("Превышен лимит цветокоррекции.");
+ if(w*h>(windowed?WINDOW_COLOR_PIXELS:1000000)||!(sw>0&&sh>0))throw Error("Превышен лимит цветокоррекции.");
  const key=JSON.stringify(c);
  let scratch=scratches.get(owner);
  if(!scratch){
@@ -76,8 +91,15 @@ export function exportColorSource(owner:CanvasRenderingContext2D,video:HTMLVideo
  if(scratch.canvas.height!==ch)scratch.canvas.height=ch;
  const ctx=scratch.ctx;
  ctx.drawImage(video,sx,sy,sw,sh,0,0,cw,ch);
- const image=ctx.getImageData(0,0,cw,ch);
- scratch.transform(image.data);ctx.putImageData(image,0,0);
+ if(windowed){
+  for(const tile of exportColorTiles(cw,ch)){
+   const image=ctx.getImageData(tile.x,tile.y,tile.width,tile.height);
+   scratch.transform(image.data);ctx.putImageData(image,tile.x,tile.y);
+  }
+ }else{
+  const image=ctx.getImageData(0,0,cw,ch);
+  scratch.transform(image.data);ctx.putImageData(image,0,0);
+ }
  return {source:scratch.canvas,sx:0,sy:0,sw:cw,sh:ch};
 }
 export function releaseExportColor(owner:CanvasRenderingContext2D):void{

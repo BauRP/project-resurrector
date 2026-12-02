@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from "vitest";
-import {assertExportColorBudget,createExportColorTransform,editorToneTable,exportColorSource,validateExportColor} from "./editor-render-color";
+import {assertExportColorBudget,createExportColorTransform,editorToneTable,exportColorSource,validateExportColor,exportColorTiles,COLOR_TILE_PIXELS} from "./editor-render-color";
 describe("real editor color export",()=>{
  it("preserves identity and alpha, applies the existing tone curve to real pixels",()=>{
   const neutral=new Uint8ClampedArray([12,128,231,77]);
@@ -28,4 +28,20 @@ describe("real editor color export",()=>{
   const video={} as HTMLVideoElement,owner={} as CanvasRenderingContext2D;
   expect(exportColorSource(owner,video,{},1,2,3,4,1280,720)).toEqual({source:video,sx:1,sy:2,sw:3,sh:4});
  });
+});
+
+it("covers the entire 2K frame in bounded tiles without lowering output resolution",()=>{
+ const tiles=exportColorTiles(2560,1440);
+ expect(tiles[0]?.y).toBe(0);
+ expect(tiles.reduce((n,t)=>n+t.width*t.height,0)).toBe(2560*1440);
+ for(let i=0;i<tiles.length;i++){
+  const t=tiles[i]!;
+  expect(t.width*t.height).toBeLessThanOrEqual(COLOR_TILE_PIXELS);
+  if(i)expect(t.y).toBe(tiles[i-1]!.y+tiles[i-1]!.height);
+ }
+ expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],2560,1440,30,true)).not.toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,60,true)).not.toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10},{tint:10}],1920,1080,60,true)).toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10}],3840,2160,30,true)).toThrow();
+ expect(()=>assertExportColorBudget([{brightness:10}],1920,1080,30)).toThrow();
 });

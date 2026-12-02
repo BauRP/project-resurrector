@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -95,4 +95,23 @@ it("schedules audio against the same explicit clock anchor as the video window",
  const part=planSequentialAudio([clip],{},10)[0]!;
  scheduleSequentialAudio([{part,buffer:{} as AudioBuffer}],ctx,{} as AudioNode,0,3,20);
  expect(node.start).toHaveBeenCalledWith(22,5,1);
+});
+
+it("releases reverse-only full PCM sources after trimming and preserves timeline order",async()=>{
+ const n=2_000_000;
+ const sourceData=new Float32Array(n);
+ const buffer={length:n,numberOfChannels:2,sampleRate:48000,duration:n/48000,getChannelData:()=>sourceData} as unknown as AudioBuffer;
+ const decodeAudioData=vi.fn(async()=>buffer);
+ const createBuffer=vi.fn((channels:number,length:number,rate:number)=>{
+  const data=Array.from({length:channels},()=>new Float32Array(length));
+  return {length,numberOfChannels:channels,sampleRate:rate,duration:length/rate,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;
+ });
+ const ctx={sampleRate:48000,decodeAudioData,createBuffer} as unknown as AudioContext;
+ const parts=[{mediaId:"a",start:0,in:0,out:1,reverse:true},{mediaId:"b",start:1,in:0,out:1,reverse:true},{mediaId:"a",start:2,in:0,out:1,reverse:true}];
+ const load=vi.fn(async()=>({blob:new Blob([new Uint8Array(1024)],{type:"audio/wav"}),duration:n/48000}));
+ const prepared=await prepareSequentialAudio(parts,load,ctx,async task=>task);
+ expect(prepared.map(p=>p.part.mediaId)).toEqual(["a","b","a"]);
+ expect(load).toHaveBeenCalledTimes(2);expect(decodeAudioData).toHaveBeenCalledTimes(2);expect(createBuffer).toHaveBeenCalledTimes(2);
+ expect(prepared[0]?.buffer).toBe(prepared[2]?.buffer);
+ expect(prepared.every(p=>p.buffer.length===48000)).toBe(true);
 });

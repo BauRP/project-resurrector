@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -266,4 +266,15 @@ it("supports extended window plans within the unchanged frame and output budgets
   expect(plan.windows[plan.windows.length-1]?.end).toBe(plan.count);
   for(const w of plan.windows)expect((w.end-w.first+(resolution==="4K"?0:1))*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
  }
+});
+
+it("routes forward color-edited Full HD and 2K timelines to bounded tiled processing",()=>{
+ const clip={...item,track:1,in:0,out:2,speed:1,reverse:false,color:{brightness:20}};
+ const config={...cfg,resolution:"2K",fps:"30"};
+ expect(requiresWindowedColor([clip],config)).toBe(true);
+ const plan=planReverseTimeline([clip],[],[],{v1:true},{},config);
+ expect(plan.output).toMatchObject({width:2560,height:1440});
+ expect(plan.parts[0]?.segment.color).toEqual({brightness:20});
+ expect(planReverseVideo([{...clip,reverse:true}],[],0,true,false,{...cfg,resolution:"1080p",fps:"60"}).count).toBe(120);
+ expect(()=>planReverseVideo([{...clip,reverse:true}],[],0,true,false,{...cfg,resolution:"4K"})).toThrow();
 });

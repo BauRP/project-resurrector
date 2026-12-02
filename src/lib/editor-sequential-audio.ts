@@ -63,7 +63,12 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
  const buffers=new Map<string,AudioBuffer>(),reversed=new Map<string,AudioBuffer>();let used=0;
  const prepared:PreparedSequentialAudio[]=[];
- for(const part of parts){
+ // Group by source while retaining output order. A reverse-only source
+ // can be released as soon as all of its trimmed copies are prepared.
+ const groups=new Map<string,{part:SequentialAudioPart;index:number}[]>();
+ parts.forEach((part,index)=>{const group=groups.get(part.mediaId)??[];group.push({part,index});groups.set(part.mediaId,group);});
+ for(const group of groups.values()){
+ for(const {part,index} of group){
   let buffer=buffers.get(part.mediaId);
   if(!buffer){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
@@ -91,8 +96,13 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
     if(used+size>MAX_SEQUENTIAL_PCM_BYTES)throw Error("Обратный звук превышает безопасный объём памяти.");
     reversedBuffer=reverseSequentialAudioBuffer(audio,buffer,trim.first,trim.end);used+=size;reversed.set(key,reversedBuffer);
    }
-   prepared.push({part:trim.part,buffer:reversedBuffer});
-  }else prepared.push({part,buffer});
+   prepared[index]={part:trim.part,buffer:reversedBuffer};
+  }else prepared[index]={part,buffer};
+ }
+ if(group.every(row=>row.part.reverse)){
+  const id=group[0]!.part.mediaId,decoded=buffers.get(id);
+  if(decoded){used-=decoded.length*decoded.numberOfChannels*4;buffers.delete(id);}
+ }
  }
  return prepared;
 }

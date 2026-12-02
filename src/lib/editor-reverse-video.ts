@@ -6,7 +6,7 @@ import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
 import {editorOutputContainer,verifyEditorOutputContainer} from "./editor-output-container";
 import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioLoader} from "./editor-sequential-audio";
-import {releaseExportColor,assertExportColorBudget} from "./editor-render-color";
+import {releaseExportColor,assertExportColorBudget,validateExportColor} from "./editor-render-color";
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
 export const REVERSE_FRAME_BUDGET=48*1024*1024;
@@ -55,7 +55,7 @@ export function planReverseVideo(items:readonly (SimpleVideoSegment&{track?:numb
  const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(validated.duration*encoding.fps);
  const windows=validateReverseWorkload(config,output,encoding.fps,validated.duration);
- assertExportColorBudget([hidden?undefined:item.color],output.width,output.height,encoding.fps);
+ assertExportColorBudget([hidden?undefined:item.color],output.width,output.height,encoding.fps,true);
  const muteSource=muted||separate.some(a=>a.mediaId===item.mediaId);
  const part:SequentialPart={segment:{...item},timelineStart:0,timelineEnd:validated.duration,muteSource,hideSource:hidden};
  const audioParts=planSequentialAudio(separate,mutedAudio,validated.duration);
@@ -105,6 +105,11 @@ export function hasVideoTitleTail(items:readonly Pick<SimpleVideoSegment,"kind"|
 }
 /** Ordinary Full HD at high rates also needs the bounded path; never
  * relax the continuous renderer's independent workload limit. */
+/** High-resolution manual color goes through offline tiled readback,
+ * not the continuous renderer's smaller CPU budget. */
+export function requiresWindowedColor(items:readonly Pick<SimpleVideoSegment,"kind"|"color">[],config:EditorExportConfig):boolean{
+ return (["1080p","2K"].includes(config.resolution)||Number(config.fps)>30)&&items.some(i=>i.kind==="video"&&validateExportColor(i.color));
+}
 export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  return config.resolution==="1080p"&&["48","50","60"].includes(config.fps);
 }
@@ -112,7 +117,7 @@ export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  * decoded-frame budget, transition model, and original audio ownership. */
 export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(base.duration*encoding.fps);
@@ -133,7 +138,7 @@ export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:nu
  if(config.resolution==="4K"&&parts.some(p=>!!p.layer))throw Error("Оконный монтаж 4K поддерживает один активный видеослой.");
  const audioParts=[...(base.audioParts??[])];
  const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
- for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps);
+ for(const p of parts)assertExportColorBudget([p.hideSource?undefined:p.segment.color,p.layer?.hideSource?undefined:p.layer?.segment.color],output.width,output.height,encoding.fps,true);
  for(const o of ordered)if(!muted[`v${o.track}`]&&!detached.has(o.mediaId))
   audioParts.push({mediaId:o.mediaId,start:o.start,in:o.in,out:o.out,speed:o.speed,...(o.reverse?{reverse:true}:{})});
  return {part:parts[0]!,parts,transitions:base.transitions??[],overlays:base.overlays,duration:base.duration,output,encoding,count,audioParts,windows,sourcePixelLimit:windowSourcePixelLimit(config)};
@@ -256,7 +261,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
      const lower=frames[sample.index];if(!lower)throw Error("Нижний видеослой не декодирован.");
      ctx.putImageData(lower,0,0);
     }
-    paintSequentialFrame(ctx,video,current,upper||!interval.layer?plan.overlays:[],output.width,output.height,sample.time,plan.transitions,!upper);
+    paintSequentialFrame(ctx,video,current,upper||!interval.layer?plan.overlays:[],output.width,output.height,sample.time,plan.transitions,!upper,true);
     frames[sample.index]=ctx.getImageData(0,0,output.width,output.height);
     captured++;publish();
    }

@@ -189,7 +189,7 @@ export function sequentialTransitionVisual(windows:readonly SequentialTransition
  * the same cover/crop semantics as the single-clip renderer. */
 export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVideoElement,
  part:SequentialPart,overlays:readonly SimpleOverlay[],w:number,h:number,timelineTime:number,
- transitions:readonly SequentialTransitionWindow[]=[],clear=true):void{
+ transitions:readonly SequentialTransitionWindow[]=[],clear=true,windowedColor=false):void{
  const item=part.segment;
  ctx.save();
  try{
@@ -217,7 +217,7 @@ export function paintSequentialFrame(ctx:CanvasRenderingContext2D,video:HTMLVide
     ctx.translate(-x-dw/2,-y-dh/2);
   }
   clipTransitionGeometry(ctx,geometry,x,y,dw,dh);
-  const colored=exportColorSource(ctx,video,item.color,sx,sy,sw,sh,w,h);
+  const colored=exportColorSource(ctx,video,item.color,sx,sy,sw,sh,w,h,windowedColor);
   if(geometry.perspective)drawPerspectiveVideo(ctx,colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh,geometry.perspective.axis,geometry.perspective.angle);
   else ctx.drawImage(colored.source,colored.sx,colored.sy,colored.sw,colored.sh,x,y,dw,dh);
   }
