@@ -351,7 +351,9 @@ export function fourPaneCameraLayout(regions: Region[]): {
   if(regions.length!==4 || regions.some(r=>![r.left,r.top,r.width,r.height]
     .every(Number.isFinite) || r.width<220 || r.height<170))return null;
   const byRow=[...regions].sort((a,b)=>a.top-b.top||a.left-b.left);
-  const [topLeft,topRight,bottomLeft,bottomRight]=byRow;
+  // Tiny measured Y differences must not swap the left and right roles.
+  const [topLeft,topRight]=byRow.slice(0,2).sort((a,b)=>a.left-b.left);
+  const [bottomLeft,bottomRight]=byRow.slice(2).sort((a,b)=>a.left-b.left);
   if(!topLeft||!topRight||!bottomLeft||!bottomRight)return null;
   const near=(x:number,y:number)=>Math.abs(x-y)<4;
   const ordered=topLeft.left<topRight.left && bottomLeft.left<bottomRight.left &&
@@ -363,9 +365,20 @@ export function fourPaneCameraLayout(regions: Region[]): {
      !near(topRight.left,bottomRight.left) ||
      !near(topLeft.width,bottomLeft.width) ||
      !near(topRight.width,bottomRight.width) ||
+     topLeft.left+topLeft.width>topRight.left ||
+     bottomLeft.left+bottomLeft.width>bottomRight.left ||
      topLeft.top+topLeft.height>bottomLeft.top+4 ||
      topRight.top+topRight.height>bottomRight.top+4) return null;
   return {preview:topLeft,hud:topRight,settings:bottomLeft,controls:bottomRight};
+}
+
+/** A mixed/undersized fold must never fall back to a full-screen camera
+ * across an occluding hinge. Choose one real, measured pane instead. */
+export function singleFoldCameraLayout(regions:readonly Region[],camera:Region):{kind:"single";preview:Region;hud:Region;controls:Region}|null{
+  const pane=regions.map(p=>clipFoldPaneToCamera(p,camera))
+    .filter((p):p is Region=>p!==null)
+    .sort((a,b)=>b.width*b.height-a.width*a.height||a.top-b.top||a.left-b.left)[0];
+  return pane?{kind:"single",preview:pane,hud:pane,controls:pane}:null;
 }
 
 /** Emits when something OBSERVABLE changed or a newer native revision must
@@ -648,7 +661,7 @@ export function startDisplayAdaptation(): () => void {
       width:cameraRect?.width??width(),height:cameraRect?.height??height(),
     };
     const horizontal=geometry.split==="horizontal"?horizontalFoldCameraLayout(panes,cameraBounds):null;
-    const vertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):horizontal?.kind==="single"?horizontal:null;
+    const preferredVertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):horizontal?.kind==="single"?horizontal:null;
     // Require all four ACTUAL pane intersections to remain usable after
     // excluding the persistent header and other non-camera window regions.
     const clippedQuadRegions=geometry.hinges.length>=2
@@ -657,6 +670,8 @@ export function startDisplayAdaptation(): () => void {
     const quad=clippedQuadRegions.length===4 &&
       clippedQuadRegions.every((r):r is Region=>r!==null)
       ?fourPaneCameraLayout(clippedQuadRegions as Region[]):null;
+    const vertical=preferredVertical??(!quad&&horizontal?.kind!=="tabletop"&&geometry.hinges.length>0
+      ?singleFoldCameraLayout(panes,cameraBounds):null);
     const cameraSplit=quad?"quad":vertical?.kind??"none";
     if(root.dataset["cameraSplit"]!==cameraSplit)root.dataset["cameraSplit"]=cameraSplit;
     const verticalVars:Record<string,number>=vertical?{

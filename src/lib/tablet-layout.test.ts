@@ -247,3 +247,10 @@ it("bounds the tablet editor tools by measured visible height instead of the obs
  expect(css).toContain("max-height:var(--tablet-tools-max-height, 60vh)");
  expect(css).toContain("max-height:var(--tablet-small-tools-max-height, 50vh)");
 });
+
+it("uses compact tablet controls for corrupt negative viewport dimensions and recovers",()=>{
+ const base={width:800,height:600,visibleWidth:800,visibleHeight:600,visibleScale:1};
+ for(const bad of [{visibleWidth:-1},{visibleHeight:-1},{visibleScale:-1}])expect(decide({...base,...bad})).toBe("none");
+ expect(decide(base)).toBe("landscape");
+ expect(decide({...base,visibleWidth:0})).toBe("landscape");
+});

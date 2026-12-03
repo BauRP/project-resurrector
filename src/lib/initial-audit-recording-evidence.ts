@@ -3,7 +3,7 @@ import type { NativeCaptureStatus } from "./native-capture";
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
 import type { NativeCameraProfile } from "./native";
-import { nativeFpsCandidates,uniquePublicCameraProfiles } from "./native-mode-selection";
+import { nativeFpsCandidates,nativeResolutionCandidates,uniquePublicCameraProfiles } from "./native-mode-selection";
 
 export interface InitialAuditRecordingObservation {
   cameraId:string; width:number; height:number; fps:number;
@@ -46,7 +46,7 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
    // cannot prove it valid. Missing legacy fields remain unknown.
    if(row["evidenceVersion"]===2){
     const known=measurements.get(id)??new Map<string,number|boolean>();
-    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates"]){
+    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4SampledFps","mp4TailSampledFps","mp4TailFrameDecodable","mp4TimelineCompleted","mp4TimelineSampledFps","mp4AudioTimelineCompleted","mp4AudioPtsAnomalies","mp4HasAudioTrack","mp4TailAudioNearEnd","mp4AvDriftMeasured","mp4AvDriftMs"]){
      const value=row[field];if(typeof value!=="boolean"&&(typeof value!=="number"||!Number.isFinite(value)))continue;
      if(known.has(field)&&known.get(field)!==value)conflicts.add(id);known.set(field,value);
     }
@@ -132,12 +132,13 @@ export function initialAuditRecordingModes(
       camera.planState!=="complete"||camera.planVersion!==2||
       !positiveInt(camera.codecCheckedAt)||camera.planCodecCheckedAt!==camera.codecCheckedAt||
       !Array.isArray(camera.functionalPlan)||!Array.isArray(camera.codecChecks))continue;
+    const selectableSizes=new Set(nativeResolutionCandidates(profile));
     for(const mode of camera.functionalPlan.slice(0,8)){
       if(!mode||mode.cameraId!==id||mode.status!=="not-run"||mode.verifiedRecording!==false||
         mode.evidence!=="declared-compatible-only"||!positiveInt(mode.width)||!positiveInt(mode.height)||
         ![24,25,30,60].includes(mode.fps))continue;
       const size=mode.width+"x"+mode.height;
-      if(!nativeFpsCandidates(profile,size).includes(mode.fps))continue;
+      if(!selectableSizes.has(size)||!nativeFpsCandidates(profile,size).includes(mode.fps))continue;
       // The normal recorder uses AVC even if the plan ranked a HEVC
       // encoder first. Demand an explicit matching AVC declaration.
       const avc=camera.codecChecks.some(check=>check&&check.width===mode.width&&

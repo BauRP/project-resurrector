@@ -34,6 +34,9 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
   // current window. Avoid activating tablet rails from obsolete geometry.
   if(typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0&&typeof visibleOffsetLeft==="number"&&Number.isFinite(visibleOffsetLeft)&&(visibleOffsetLeft< -1||visibleOffsetLeft+visibleWidth>width+1))return "none";
   if(typeof visibleHeight==="number"&&Number.isFinite(visibleHeight)&&visibleHeight>0&&typeof visibleOffsetTop==="number"&&Number.isFinite(visibleOffsetTop)&&(visibleOffsetTop< -1||visibleOffsetTop+visibleHeight>height+1))return "none";
+  // Negative explicit dimensions are corrupt, unlike the transient zero
+  // emitted during rotation. Do not publish tablet controls for them.
+  if((typeof visibleWidth==="number"&&visibleWidth<0)||(typeof visibleHeight==="number"&&visibleHeight<0)||(typeof visibleScale==="number"&&visibleScale<0))return "none";
   // Pinch zoom can reduce usable visual geometry without a layout resize.
   if(typeof visibleScale==="number"&&Number.isFinite(visibleScale)&&(visibleScale>1.15||(visibleScale>0&&visibleScale<.85)))return "none";
   // Android's soft keyboard often shrinks VisualViewport only. Keep using

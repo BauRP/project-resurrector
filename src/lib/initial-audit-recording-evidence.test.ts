@@ -36,6 +36,11 @@ describe("prepare the next real native diagnostic recording",()=>{
   expect(nextInitialAuditRecordingMode(plan,{entries:[],omittedEarlier:0,maxEntries:24},[profile],"rear")).toEqual({cameraId:"rear",size:"1920x1080",fps:30});
   expect(nextInitialAuditRecordingMode(plan,{entries:[row],omittedEarlier:0,maxEntries:24},[profile],"rear")).toEqual({cameraId:"rear",size:"1280x720",fps:60});
  });
+ it("does not schedule a recording outside the selectable 60-size catalog",()=>{
+  const sizes=Array.from({length:60},(_,i)=>(320+i*2)+"x240");
+  const bounded={...profile,sizes:[...sizes,...profile.sizes],videoOutputSizes:[...sizes.map((_,i)=>({width:320+i*2,height:240,theoreticalMaxFps:30})),...profile.videoOutputSizes]};
+  expect(nextInitialAuditRecordingMode(plan,{entries:[],omittedEarlier:0,maxEntries:24},[bounded],"rear")).toBeNull();
+ });
  it("refuses stale, disconnected or non-AVC candidates",()=>{
   const h={entries:[],omittedEarlier:0,maxEntries:24};
   expect(nextInitialAuditRecordingMode(plan,h,[],"rear")).toBeNull();
@@ -114,4 +119,12 @@ it("rejects contradictory inspections of the same finalized file instead of trus
 it("keeps verified active camera evidence when obsolete incomplete IDs occupy the first inventory slots",()=>{
  const activeCameraIds=[...Array.from({length:70},(_,i)=>"missing-"+i),"rear"];
  expect(matchInitialAuditRecordings({...passport,activeCameraIds},{entries:[row],maxEntries:24,omittedEarlier:0})[0]?.state).toBe("recorded");
+});
+
+it("rejects contradictory timing and audio inspections of the same file without erasing independent captures",()=>{
+ for(const conflict of [{mp4SampledFps:15},{mp4TailSampledFps:15},{mp4TailFrameDecodable:false},{mp4TimelineCompleted:false}]){
+  const baseline={...row,mp4TailFrameDecodable:true,mp4TimelineCompleted:true,mp4TimelineSamples:30,mp4TimelineSampledFps:30};
+  expect(match([baseline,{...baseline,...conflict}])).toEqual([]);
+ }
+ expect(match([row,{...row,captureId:2,mp4SampledFps:15}])[0]?.state).toBe("recorded");
 });

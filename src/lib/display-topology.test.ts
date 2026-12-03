@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { validFoldRegionGeometry } from "./fold-recording-evidence";
-import { horizontalFoldCameraLayout, verticalFoldCameraLayout, calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
+import { singleFoldCameraLayout, horizontalFoldCameraLayout, verticalFoldCameraLayout, calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
 
 const topology = (features: DisplayTopology["foldingFeatures"]): DisplayTopology => ({
   widthPx: 1200, heightPx: 900, widthDp: 600, heightDp: 450,
@@ -603,4 +603,17 @@ it("keeps recording controls inside measured tri-fold panes as the third pane be
 it("moves the preview to an actual remaining pair if the first fold pane is too narrow",()=>{
  const panes=[{left:0,top:0,width:120,height:600},{left:130,top:0,width:300,height:600},{left:440,top:0,width:300,height:600}];
  expect(verticalFoldCameraLayout(panes,{left:0,top:50,width:740,height:500})).toMatchObject({kind:"side",preview:{left:130,width:300},controls:{left:440,width:300}});
+});
+
+
+it("uses real panes for mixed folds when a four-pane workstation no longer fits",()=>{
+ const panes=[{left:0,top:0,width:280,height:300},{left:300,top:0,width:160,height:300},{left:0,top:320,width:280,height:250},{left:300,top:320,width:160,height:250}];
+ expect(fourPaneCameraLayout(panes)).toBeNull();
+ expect(singleFoldCameraLayout(panes,{left:0,top:120,width:460,height:450})).toEqual({kind:"single",preview:panes[2],hud:panes[2],controls:panes[2]});
+ expect(singleFoldCameraLayout(panes,{left:280,top:0,width:20,height:570})).toBeNull();
+});
+it("keeps four-pane roles aligned across subpixel vertical jitter and rejects horizontal overlap",()=>{
+ const panes=[{left:0,top:1,width:240,height:200},{left:260,top:0,width:240,height:200},{left:0,top:221,width:240,height:200},{left:260,top:220,width:240,height:200}];
+ expect(fourPaneCameraLayout(panes)).toEqual({preview:panes[0],hud:panes[1],settings:panes[2],controls:panes[3]});
+ expect(fourPaneCameraLayout([{...panes[0]!,width:280},panes[1]!,{...panes[2]!,width:280},panes[3]!])).toBeNull();
 });
