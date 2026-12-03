@@ -179,3 +179,19 @@ describe("safe WebView camera acquisition across Camera2 and fold lifecycle",()=
   expect(stop).toHaveBeenCalledOnce();
  });
 });
+
+it("does not acquire WebView during native recovery or after save until service actually releases ownership",async()=>{
+ const {stream,stop}=live(),gum=vi.fn(async()=>stream);
+ vi.stubGlobal("navigator",{mediaDevices:{getUserMedia:gum}});
+ for(const state of ["idle","saved"]){
+  expect(nativeCameraStateSafeForWebView(state,true)).toBe(false);
+  await expect(acquireWebViewPreviewWithNativeGuard(Symbol("ui"),{video:true,audio:false},
+   async()=>({state,captureServiceActive:true}))).rejects.toBeInstanceOf(NativeCameraBusyError);
+ }
+ expect(gum).not.toHaveBeenCalled();
+ let checks=0;
+ await expect(acquireWebViewPreviewWithNativeGuard(Symbol("ui"),{video:true,audio:false},
+  async()=>({state:"idle",captureServiceActive:++checks>1}))).rejects.toBeInstanceOf(NativeCameraBusyError);
+ expect(gum).toHaveBeenCalledOnce();
+ expect(stop).toHaveBeenCalledOnce();
+});

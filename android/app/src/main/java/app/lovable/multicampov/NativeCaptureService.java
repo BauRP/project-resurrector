@@ -504,6 +504,11 @@ public class NativeCaptureService extends Service {
     private Handler worker;
     private volatile boolean recoveryReady = false;
     private volatile boolean serviceDestroyed = false;
+    // Only Android MAIN owns this deferred explicit user command. Recovery
+    // completion is also delivered on MAIN; STOP can revoke it before replay.
+    private Intent pendingRecoveryStart;
+    private int pendingRecoveryFlags, pendingRecoveryStartId;
+    private boolean recoveryStartCancelled;
     // Opening deadline must run outside the Camera2 worker: OEM calls can
     // block its Looper, preventing postDelayed on that same queue from firing.
     private HandlerThread openDeadlineThread;
@@ -1117,7 +1122,7 @@ public class NativeCaptureService extends Service {
     public static boolean isRunning() {
         synchronized (STATE_LOCK) {
             return runningInstance != null &&
-              ("starting".equals(state) || "previewing".equals(state) || "recording".equals(state) || "paused".equals(state) || "stopping".equals(state));
+              (!runningInstance.recoveryReady || "starting".equals(state) || "previewing".equals(state) || "recording".equals(state) || "paused".equals(state) || "stopping".equals(state));
         }
     }
     public static com.getcapacitor.JSObject status(Context context) {
@@ -1534,7 +1539,7 @@ public class NativeCaptureService extends Service {
             } catch (Exception error) {
                 android.util.Log.e("NativeCaptureService", "Capture recovery failed", error);
             } finally {
-                recoveryReady = true;
+                new Handler(android.os.Looper.getMainLooper()).post(this::completeInitialRecovery);
             }
         });
         NotificationManager notifications =
@@ -1544,6 +1549,9 @@ public class NativeCaptureService extends Service {
                 NotificationManager.IMPORTANCE_LOW));
     }
     private Notification notification() {
+        return notification(false);
+    }
+    private Notification notification(boolean recovering) {
         Intent stopIntent = new Intent(this, NativeCaptureService.class);
         stopIntent.setAction(ACTION_STOP);
         PendingIntent stopPending = PendingIntent.getService(this, 0, stopIntent,
@@ -1551,7 +1559,8 @@ public class NativeCaptureService extends Service {
         return new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setContentTitle("MULTI-CAM POV · нативная запись")
-            .setContentText(diagnosticClip ? "Короткая диагностическая видеопроба без звука" : "Съёмка выполняется Android Camera2")
+            .setContentText(recovering ? "Восстановление предыдущей записи; камера ещё не открыта" :
+                diagnosticClip ? "Короткая диагностическая видеопроба без звука" : "Съёмка выполняется Android Camera2")
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Завершить запись", stopPending)
             .build();
@@ -1605,17 +1614,52 @@ public class NativeCaptureService extends Service {
             publish("paused", "Не удалось возобновить запись: " + error.getMessage());
         }
     }
+    // MAIN only. Do not expose readiness until the deferred start has
+    // been dispatched here, otherwise another Intent can overtake it.
+    private void completeInitialRecovery() {
+        if(serviceDestroyed)return;
+        recoveryReady = true;
+        final Intent pending=pendingRecoveryStart;
+        pendingRecoveryStart=null;
+        if(recoveryStartCancelled){
+            stopForeground(true);
+            stopSelf();
+            return;
+        }
+        if(pending!=null)onStartCommand(pending,pendingRecoveryFlags,pendingRecoveryStartId);
+    }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        // Replay commands in their original order after the worker completes
-        // interrupted-file recovery. Never block Android MAIN with a latch.
+        // startForegroundService has a short Android promotion deadline.
+        // A previous MP4 can require slow recovery, so promote immediately
+        // before waiting for worker IO, without opening a camera or encoder.
         if (!recoveryReady) {
-            final Intent pendingIntent = intent == null ? null : new Intent(intent);
-            if (worker != null) worker.post(() -> {
-                if (serviceDestroyed) return;
-                new Handler(android.os.Looper.getMainLooper()).post(() -> {
-                    if (!serviceDestroyed) onStartCommand(pendingIntent, flags, startId);
-                });
-            });
+            final String action=intent==null?null:intent.getAction();
+            if(ACTION_STOP.equals(action)||action==null){
+                recoveryStartCancelled=true;
+                pendingRecoveryStart=null;
+                return START_NOT_STICKY;
+            }
+            if(recoveryStartCancelled||pendingRecoveryStart!=null||
+                !(ACTION_START.equals(action)||ACTION_PREVIEW.equals(action)))
+                return START_NOT_STICKY;
+            final boolean audio=ACTION_START.equals(action)&&
+                !intent.getBooleanExtra("diagnosticClip",false)&&intent.getBooleanExtra("audio",false);
+            int type=ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+            if(audio)type|=ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            try{
+                if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,notification(true),type);
+                else startForeground(NOTIFICATION,notification(true));
+            }catch(RuntimeException error){
+                // Never overwrite an earlier recovered file with this
+                // unaccepted command. Android rejected service promotion.
+                android.util.Log.e("NativeCaptureService","Foreground promotion rejected during recovery",error);
+                recoveryStartCancelled=true;
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            pendingRecoveryStart=new Intent(intent);
+            pendingRecoveryFlags=flags;
+            pendingRecoveryStartId=startId;
             return START_NOT_STICKY;
         }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {

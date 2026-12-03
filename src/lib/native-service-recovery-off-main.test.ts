@@ -11,16 +11,26 @@ describe("NativeCaptureService never recovers persisted files on Android MAIN", 
     expect(onCreate).toContain("recoverAbandonedRecording(this, this)");
     expect(onCreate).not.toContain("recoverAbandonedRecording(this);");
     expect(onCreate.indexOf("workerThread.start()")).toBeLessThan(onCreate.indexOf("recoverAbandonedRecording(this, this)"));
-    expect(onCreate).toContain("recoveryReady = true");
+    expect(onCreate).toContain("post(this::completeInitialRecovery)");
   });
 
-  it("replays start/stop after recovery without waiting synchronously in onStartCommand", () => {
+  it("promotes before recovery finishes, then replays only the uncancelled explicit start on MAIN", () => {
     const start = service.slice(service.indexOf("@Override public int onStartCommand("), service.indexOf("private void startPreview(Intent intent)"));
-    expect(start).toContain("if (!recoveryReady)");
-    expect(start).toContain("worker.post(() -> {");
-    expect(start).toContain("onStartCommand(pendingIntent, flags, startId)");
+    const deferred=start.slice(0,start.indexOf('if (intent != null && ACTION_STOP.equals(intent.getAction()))'));
+    expect(deferred).toContain("if (!recoveryReady)");
+    expect(deferred).toContain("startForeground(NOTIFICATION,notification(true),type)");
+    expect(deferred.indexOf("startForeground(NOTIFICATION,notification(true),type)")).toBeLessThan(deferred.indexOf("pendingRecoveryStart=new Intent(intent)"));
+    expect(deferred).toContain("recoveryStartCancelled=true;");
+    expect(deferred).toContain("pendingRecoveryStart=null;");
+    expect(deferred).not.toContain("open(session,");
+    const replay=service.slice(service.indexOf("private void completeInitialRecovery()"),service.indexOf("@Override public int onStartCommand("));
+    expect(replay).toContain("recoveryReady = true");
+    expect(replay.indexOf("if(recoveryStartCancelled)")).toBeLessThan(replay.indexOf("onStartCommand(pending,pendingRecoveryFlags,pendingRecoveryStartId)"));
     expect(start).not.toContain("await()");
     expect(start).not.toContain("CountDownLatch");
+    const plugin=readFileSync("android/app/src/main/java/app/lovable/multicampov/NativeCapturePlugin.java","utf8");
+    const stop=plugin.slice(plugin.indexOf("@PluginMethod public void stop("));
+    expect(stop).toContain("!NativeCaptureService.hasActiveInstance()");
   });
 
   it("never holds the shared camera state lock around slow recovery SharedPreferences commits", () => {

@@ -4,8 +4,10 @@ import {cameraController,CameraBusyError,CameraSupersededError,CameraUnavailable
 /** Only proved released Camera2 states allow WebView to compete for a lens.
  * error/interrupted/unknown states may still retain native sensor ownership.
  */
-export function nativeCameraStateSafeForWebView(state:unknown):boolean {
-  return state==="idle" || state==="saved";
+export function nativeCameraStateSafeForWebView(state:unknown,captureServiceActive?:boolean):boolean {
+  // "idle"/"saved" can still be visible during native recovery or the
+  // last release of Camera2. An active service is not proof of release.
+  return captureServiceActive!==true && (state==="idle" || state==="saved");
 }
 
 /** Native Camera2 and WebView getUserMedia have different owners. A failed
@@ -43,7 +45,7 @@ export function explicitAudioDeviceId(constraints: MediaStreamConstraints): stri
 export async function acquireWebViewPreviewWithNativeGuard(
   owner:symbol,
   constraints:MediaStreamConstraints,
-  nativeStatus:(()=>Promise<{state:string}>)|null,
+  nativeStatus:(()=>Promise<{state:string;captureServiceActive?:boolean}>)|null,
   options:{isCurrent?:()=>boolean;preempt?:boolean}={},
 ):Promise<MediaStream>{
   const current=options.isCurrent??(()=>true);
@@ -58,11 +60,11 @@ export async function acquireWebViewPreviewWithNativeGuard(
     // NativeCapture.status already has a six-second deadline. A shorter
     // deadline here needlessly causes retries before Android Binder replies.
     // Keep a bounded fail-closed result for non-native test bridges, too.
-    const state=(await bounded(nativeStatus(),6500,"Native Camera2 owner")).state;
+    const status=await bounded(nativeStatus(),6500,"Native Camera2 owner");
     if(!current())throw new CameraSupersededError();
     if (diagnosticCaptureGate.activeOperation() !== null)
       throw new NativeCameraBusyError();
-    if(!nativeCameraStateSafeForWebView(state))
+    if(!nativeCameraStateSafeForWebView(status.state,status.captureServiceActive))
       throw new NativeCameraBusyError();
   };
   await check();

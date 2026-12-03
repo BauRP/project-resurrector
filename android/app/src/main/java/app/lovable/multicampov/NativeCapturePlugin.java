@@ -706,7 +706,9 @@ public class NativeCapturePlugin extends Plugin {
  }
  @PluginMethod public void stop(PluginCall call){
   dispatchCameraCommand(call, () -> {
-  if(!NativeCaptureService.isRunning()){resolveStatusAsync(call);return;}
+  // STOP also cancels a queued explicit start while old-file recovery
+  // is running, before the current recording state becomes "starting".
+  if(!NativeCaptureService.hasActiveInstance()){resolveStatusAsync(call);return;}
   Intent intent=new Intent(getContext(),NativeCaptureService.class);
   intent.setAction(NativeCaptureService.ACTION_STOP);
   try{getContext().startService(intent);resolveStatusAsync(call);}
