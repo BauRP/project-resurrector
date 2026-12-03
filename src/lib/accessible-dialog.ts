@@ -8,7 +8,10 @@ export function dialogTabStops(container:HTMLElement):HTMLElement[]{
     .filter(element=>element.getAttribute("aria-hidden")!=="true" &&
       element.getAttribute("tabindex")!=="-1" &&
       !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
-      !element.matches(":disabled") && element.getClientRects().length>0);
+      !element.matches(":disabled") && element.getAttribute("aria-disabled")!=="true" &&
+      element.getClientRects().length>0 &&
+      getComputedStyle(element).visibility!=="hidden" &&
+      getComputedStyle(element).visibility!=="collapse");
 }
 const activeDialogs:HTMLElement[]=[];
 type MaskState={hidden:string|null;inert:string|null};
@@ -46,16 +49,22 @@ function maskDialogBackground(){
   current=parent;
  }
  if(typeof MutationObserver!=="undefined"){
-  observer=new MutationObserver(()=>{
-   maskDialogBackground();
-   // A replaced or removed focused button can leave focus on the body.
-   // Restore the active dialog without moving focus during ordinary edits.
+  observer=new MutationObserver(records=>{
+   // Only DOM structure changes can add unmasked siblings. Do not rewrite
+   // the accessibility mask on every attribute change inside the dialog.
+   if(records.some(record=>record.type==="childList"))maskDialogBackground();
    const current=activeDialogs[activeDialogs.length-1];
-   if(current?.isConnected&&!current.contains(document.activeElement))
-    (dialogTabStops(current)[0]??current).focus();
+   if(!current?.isConnected)return;
+   const focused=document.activeElement;
+   const stops=dialogTabStops(current);
+   // A responsive or asynchronous control may become disabled/hidden
+   // without being removed. Never leave focus on an unavailable action.
+   if(focused!==current&&!stops.includes(focused as HTMLElement))
+    (stops[0]??current).focus();
   });
   for(const parent of parents)observer.observe(parent,{childList:true});
-  observer.observe(top,{childList:true,subtree:true});
+  observer.observe(top,{childList:true,subtree:true,attributes:true,
+   attributeFilter:["disabled","hidden","aria-hidden","aria-disabled","inert","tabindex","style","class"]});
  }
 }
 export function activateAccessibleDialog(

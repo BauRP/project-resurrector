@@ -134,3 +134,19 @@ it("recovers focus when a responsive dialog removes its focused control",async()
  await Promise.resolve();
  expect(document.activeElement).toBe(items[1]);
 });
+
+it("moves focus away from a control disabled in place without leaving the dialog",async()=>{
+ const {dialog,items}=example();teardown=activateAccessibleDialog(dialog,()=>{});
+ expect(document.activeElement).toBe(items[0]);
+ items[0]!.disabled=true;await Promise.resolve();
+ expect(document.activeElement).toBe(items[1]);
+ items[1]!.setAttribute("aria-disabled","true");await Promise.resolve();
+ expect(document.activeElement).toBe(items[2]);
+});
+it("skips invisible focus targets and recovers when a focused action is hidden",async()=>{
+ const {dialog,items}=example();items[0]!.style.visibility="hidden";
+ teardown=activateAccessibleDialog(dialog,()=>{});
+ expect(document.activeElement).toBe(items[1]);
+ items[1]!.setAttribute("hidden","");await Promise.resolve();
+ expect(document.activeElement).toBe(items[2]);
+});

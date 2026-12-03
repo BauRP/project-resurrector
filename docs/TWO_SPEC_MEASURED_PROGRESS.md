@@ -252,3 +252,6 @@ CI #1998 SUCCESS: shell-local Settings/navigation geometry confirmed. F-06 remai
 
 ### 2026-12-03: package 122
 CI #2000 SUCCESS; F-06=1 by actual display adapter preserving open settings/video/input through measured landscape/fold/compact transitions. F=31/36=86.11%, C/F=74/79=93.67%. Editor timeline reflow clamp guard pending CI; F-07 remains partial until full editor state criterion evidence. No device claim.
+
+### 2026-12-03 — подтверждённые F-12/F-13/F-05
+Актуальная сводка в PROGRESS.md: C=43/43, F=34,5/36=95,83%, C/F=77,5/79=98,10%. [CI #2014](https://github.com/BauRP/project-resurrector/actions/runs/47127478677) SUCCESS — F-12/F-13 по 1 за реальный production display adapter `src/lib/fold-camera-adapter.test.ts`: cover, две доступные секции при третьей вне WebView, полный tri-fold, без пересоздания Camera. [CI #2016](https://github.com/BauRP/project-resurrector/actions/runs/47134076336) SUCCESS — F-05 1 по `src/lib/native-recorded-mode-evidence.test.ts`, `src/lib/native-audit-persistence-contract.test.ts` и `NativeCaptureService.java`: полнота учёта точек, сохранение и неполная маркировка вместо ложной непрерывности. Остаток F-16/F-24/F-27 по 0,5. Это индекс программного покрытия, не утверждение о физических устройствах или декодировании каждого кадра.

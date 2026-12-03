@@ -2938,3 +2938,31 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-compact-controls="true"] .connect-fold-modal .connect-paste-row button {
   min-height:44px;max-width:100%;white-space:normal;
 }
+
+/* Compact panes keep essential camera actions in the pane, not in a
+ * horizontally clipped row. The HUD and dock retain independent vertical
+ * scrolling; the timeline's intentional horizontal scrolling is unchanged. */
+:root[data-compact-controls="true"] .camera-hud {
+  flex-wrap:wrap;min-width:0;max-width:100%;max-height:45%;overflow-y:auto;
+}
+:root[data-compact-controls="true"] .camera-hud-controls {
+  flex-wrap:wrap;flex-basis:100%;overflow-x:hidden;overflow-y:visible;
+}
+:root[data-compact-controls="true"] .camera-hud .hud-chip {
+  max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .camera-record-dock .segmented-mini button {
+  max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .camera-record-dock > div > div {
+  max-width:100%;
+}
+:root[data-compact-controls="true"][data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-record-dock {
+  max-height:var(--tablet-camera-height,100%);
+}
+:root[data-compact-controls="true"]:not([data-tablet-layout="landscape"]) .bottom-nav button {
+  min-height:44px;min-width:0;gap:.125rem;
+}
+:root[data-compact-controls="true"]:not([data-tablet-layout="landscape"]) .bottom-nav button span {
+  white-space:normal;overflow-wrap:anywhere;line-height:1.1;
+}

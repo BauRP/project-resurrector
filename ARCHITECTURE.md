@@ -66,6 +66,9 @@ NativeCaptureService explicitly counts uncheckable actual posture/geometry chang
 ### Пакет 137 — fold accounting regression contracts
 #2015 failed two obsolete source-string assertions, not the executable passport tests. Preserve the stricter omitted branch for every uncheckable timestamp. Scoped source contracts now require the append-versus-omission branch in both posture and geometry handling and the final incomplete classification. Native finalization also rejects negative checkpoint counters or changes exceeding actual observations, in alignment with the passport. No camera lifecycle or build configuration changes. Exact source checks PASS, full CI PENDING.
 
+### Пакет 138 — accessible capture mode and measured compact controls
+CameraTab uses controlled CaptureKindSelector (native click, one tab stop, arrows/Home/End, recording/interval lock retained) and accurate photo shutter label. The shared accessible-dialog observer handles in-place hidden/disabled focus targets, remasking only on structural changes. Compact HUD wraps and scrolls vertically, controls keep bounded widths, measured landscape rail retains its usable height, narrow nav labels wrap. No change to capture lifecycle, media formats, intentional timeline scrolling or permissions. #2016 SUCCESS confirms F-05 software evidence; new CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 
