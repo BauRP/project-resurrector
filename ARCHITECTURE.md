@@ -1083,3 +1083,6 @@ CI #1996 failed only the JVM test suite setup (window undefined in explicit node
 
 ### 2026-12-03: package 119 — shell-relative tablet workspaces
 CI #1997 SUCCESS; C-14/C-39/C-40 confirmed executable coverage, C 43/43 (index only). The existing display adapter measures the shell when tablet-sized, intersects it with visible viewport, publishes shell-relative Settings/navigation geometry and bounds camera rail/editor monitor to that intersection. Active tab selects its workspace and clears inherited vertical offset before measuring a replacement. DOM adapter test traverses portrait/wide/shifted/fold/flat; local NOT RUN and new CI PENDING. No hardware claim or F/T credit until confirmation.
+
+### 2026-12-03: package 120 — measured vertical pane navigation
+CI #1998 SUCCESS. The existing display adapter positions editor/Settings navigation in the selected real pane's shell/visible intersection on both axes, reserves only extra overlap with content and clears measured variables when leaving fold or disposing. Full-screen overlays preserve their independent workspace geometry. Tablet/fold navigation wraps labels, retains 44px touch height where room exists, exposes aria-current, and marks icons decorative. Production DOM transition upper/lower/keyboard/flat pending CI, local NOT RUN. Tablet index T-11/T-12/T-13 confirmed by #1998; no OEM claim.

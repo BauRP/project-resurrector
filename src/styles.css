@@ -2462,3 +2462,34 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   max-height:var(--camera-single-height);
   overflow-y:auto;
 }
+
+/* The editor/settings dock follows the measured vertical pane as well as
+ * its width. Reserve only the additional overlap inside the workspace. */
+[data-fold-workspace="pane"][data-fold-surface="editor"] .editor-fold-workspace,
+[data-fold-workspace="pane"][data-fold-surface="settings"] .settings-fold-workspace {
+  max-height:var(--fold-content-height,var(--fold-work-height,100%));
+  overflow-x:hidden;
+}
+[data-fold-workspace="pane"][data-fold-surface="editor"] .app-shell > .bottom-nav,
+[data-fold-workspace="pane"][data-fold-surface="settings"] .app-shell > .bottom-nav {
+  bottom:var(--fold-nav-bottom,0px);
+  height:var(--fold-nav-height,var(--nav-h));
+  box-sizing:border-box;
+  overflow-y:auto;
+}
+[data-fold-workspace="pane"] .bottom-nav button,
+:root[data-tablet-layout="portrait"] .bottom-nav button,
+:root[data-tablet-layout="landscape"] .bottom-nav button {
+  min-width:0;
+  min-height:44px;
+  height:100%;
+  padding:0 .125rem;
+}
+[data-fold-workspace="pane"] .bottom-nav button span,
+:root[data-tablet-layout="portrait"] .bottom-nav button span,
+:root[data-tablet-layout="landscape"] .bottom-nav button span {
+  white-space:normal;
+  overflow-wrap:anywhere;
+  max-width:100%;
+  text-align:center;
+}

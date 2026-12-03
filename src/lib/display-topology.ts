@@ -348,6 +348,26 @@ export function shellRelativeDialogBounds(shell:Region,visible:Region):Region{
  return {left:Math.min(shell.width,Math.max(0,left-shell.left)),top:Math.min(shell.height,Math.max(0,top-shell.top)),width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
 }
 
+/** Fit navigation into the same actual pane as the non-camera workspace.
+ * The content region already excludes the ordinary bottom dock; reserve
+ * additional space only when the relocated dock overlaps that content.
+ */
+export function foldWorkspaceNavigation(regions:readonly Region[],workspace:Region,shell:Region,visible:Region,navHeight:number):{bottom:number;height:number;contentHeight:number}|null{
+  if(!Number.isFinite(navHeight)||navHeight<=0)return null;
+  const pane=regions.find(region=>{
+    const overlap=clipFoldPaneToCamera(region,workspace);
+    return overlap!==null&&Math.abs(overlap.width-workspace.width)<1&&Math.abs(overlap.height-workspace.height)<1;
+  });
+  if(!pane)return null;
+  const safeShell=clipFoldPaneToCamera(shell,visible);
+  const bounds=safeShell?clipFoldPaneToCamera(pane,safeShell):null;
+  if(!bounds)return null;
+  const bottom=bounds.top+bounds.height;
+  const height=Math.min(navHeight,bounds.height);
+  return {bottom:Math.max(0,shell.top+shell.height-bottom),height,
+    contentHeight:Math.max(0,Math.min(workspace.height,bottom-height-workspace.top))};
+}
+
 /** True four-pane camera workstation only with four actual usable regions
  * forming a 2x2 grid. No synthetic sections or device-name heuristics.
  */
@@ -453,6 +473,7 @@ export function startDisplayAdaptation(): () => void {
     const scroll = hasFoldBounds ? document.querySelector(".app-scroll")?.getBoundingClientRect() : null;
     const header = hasFoldBounds ? document.querySelector(".app-header")?.getBoundingClientRect() : null;
     const camera = hasFoldBounds ? document.querySelector(".camera-screen")?.getBoundingClientRect() : null;
+    const foldNavHeight=hasFoldBounds?document.querySelector(".bottom-nav")?.getBoundingClientRect().height:null;
     const restrictedViewport=!!viewport&&((viewport.width>0&&viewport.width<currentWidth)||(viewport.height>0&&viewport.height<currentHeight));
     // Tablet navigation and Settings are positioned inside the app shell,
     // whose width is capped and whose origin can differ from the viewport.
@@ -472,7 +493,7 @@ export function startDisplayAdaptation(): () => void {
       viewport?.offsetTop,viewport?.offsetLeft,
       viewport?.width,viewport?.height,viewport?.scale,
       scroll?.left,scroll?.top,scroll?.width,scroll?.height,
-      header?.bottom,camera?.left,camera?.top,camera?.width,camera?.height,
+      header?.bottom,camera?.left,camera?.top,camera?.width,camera?.height,foldNavHeight,
       measuredShell?.left,measuredShell?.top,measuredShell?.width,measuredShell?.height,
     ]);
     if (signature === lastMeasurement) return;
@@ -556,6 +577,7 @@ export function startDisplayAdaptation(): () => void {
     if (root.dataset["cameraSplit"] !== ("none")) root.dataset["cameraSplit"]="none";if (root.dataset["cameraTabletop"] !== ("false")) root.dataset["cameraTabletop"]="false";
     if (root.dataset["foldSurface"] !== ("none")) root.dataset["foldSurface"]="none";
     workspaceTarget=null;workspaceYOffset=0;previousWorkspace=null;
+    for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
     const vars=["--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top",
       "--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left",
       "--camera-right-pane-width","--camera-control-pane-left",
@@ -616,6 +638,7 @@ export function startDisplayAdaptation(): () => void {
       if (root.dataset["cameraSplit"] !== "none") root.dataset["cameraSplit"] = "none";
       if (root.dataset["cameraTabletop"] !== "false") root.dataset["cameraTabletop"] = "false";
       workspaceTarget = null; workspaceYOffset = 0;previousWorkspace=null;
+      for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       const ordinaryVars = [
         "--fold-work-left","--fold-work-width","--fold-work-height",
         "--fold-work-top","--fold-work-y-offset",
@@ -667,6 +690,16 @@ export function startDisplayAdaptation(): () => void {
     // for pane selection and recording evidence.
     const shellTop=Number.isFinite(shell?.top)?shell!.top:0;
     writeCss("--fold-work-top",Math.max(0,(workspace?.top??contentBounds.top)-shellTop)+"px");
+    const shellBounds={left:shellLeft,top:shellTop,width:shellWidth,height:shell?.height??height()};
+    const navBounds=workspace&&(currentTab==="editor"||currentTab==="settings")
+      ?foldWorkspaceNavigation(geometry.regions,workspace,shellBounds,
+        foldVisibleContentBounds(shellBounds,shellBounds,shellTop,window.visualViewport),
+        document.querySelector(".bottom-nav")?.getBoundingClientRect().height??0):null;
+    if(navBounds){
+      writeCss("--fold-nav-bottom",navBounds.bottom+"px");
+      writeCss("--fold-nav-height",navBounds.height+"px");
+      writeCss("--fold-content-height",navBounds.contentHeight+"px");
+    }else for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
     const target=currentTab==="editor"?document.querySelector(".editor-fold-workspace"):
       currentTab==="settings"?document.querySelector(".settings-fold-workspace"):
       currentTab==="camera"?document.querySelector(".native-camera-fold-workspace"):
@@ -913,6 +946,7 @@ export function startDisplayAdaptation(): () => void {
     void listener?.remove();
     if (Capacitor.isNativePlatform()) void NativeDisplay.stopObserving({ ownerId }).catch(() => {});
     if (activeAdaptation === token) {
+      for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
       ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-settings-columns","--tablet-settings-left","--tablet-settings-width","--tablet-nav-left","--tablet-nav-width","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));

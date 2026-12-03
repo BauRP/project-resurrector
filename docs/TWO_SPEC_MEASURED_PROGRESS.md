@@ -246,3 +246,6 @@ CI #1996 failed JVM suite setup only; 1487/1487 executed tests PASS. Environment
 
 ### 2026-12-03: package 119
 [CI #1997](https://github.com/BauRP/project-resurrector/actions/runs/47066421640) SUCCESS: C-14, C-39, C-40 = 1.0 by executable production lifecycle tests, C=43/43, F=30.5/36, C/F=73.5/79=93.04%. Programmatic coverage only. New measured shell-local Settings/navigation layout and DOM transitions pending CI; no F score change yet.
+
+### 2026-12-03: package 120
+CI #1998 SUCCESS: shell-local Settings/navigation geometry confirmed. F-06 remains 0.5 until actual camera settings sheet scenario; F unchanged. Measured vertical fold navigation and accessibility improvements pending new CI. C/F 93.04%.

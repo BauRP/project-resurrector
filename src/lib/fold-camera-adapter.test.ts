@@ -122,3 +122,50 @@ describe("production fold adapter through native callbacks",()=>{
    if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
   }
  });
+
+ it("keeps editor and Settings navigation inside the selected horizontal pane and clears offsets on flat windows",async()=>{
+  document.body.innerHTML='<div class="app-shell"><header class="app-header"></header><div class="app-scroll"><div class="settings-fold-workspace"><button>Settings</button></div></div><nav class="bottom-nav"><button>Camera</button></nav></div>';
+  const root=document.documentElement,shell=document.querySelector(".app-shell")!,header=document.querySelector(".app-header")!,scroll=document.querySelector(".app-scroll")!,nav=document.querySelector(".bottom-nav")!,settings=document.querySelector(".settings-fold-workspace")!;
+  const rect=(left:number,top:number,width:number,height:number)=>({left,top,width,height,right:left+width,bottom:top+height,x:left,y:top,toJSON:()=>({})});
+  vi.spyOn(shell,"getBoundingClientRect").mockImplementation(()=>rect(0,0,800,1000));
+  vi.spyOn(header,"getBoundingClientRect").mockImplementation(()=>rect(0,0,800,60));
+  vi.spyOn(scroll,"getBoundingClientRect").mockImplementation(()=>rect(0,60,800,876));
+  vi.spyOn(nav,"getBoundingClientRect").mockImplementation(()=>rect(0,936,800,64));
+  vi.spyOn(settings,"getBoundingClientRect").mockImplementation(()=>rect(0,60,800,876));
+  const oldW=Object.getOwnPropertyDescriptor(window,"innerWidth"),oldH=Object.getOwnPropertyDescriptor(window,"innerHeight"),oldV=Object.getOwnPropertyDescriptor(window,"visualViewport");
+  const viewport={width:800,height:1000,offsetTop:0,offsetLeft:0,scale:1,addEventListener:vi.fn(),removeEventListener:vi.fn()};
+  let emit:((state:DisplayTopology)=>void)|undefined;
+  native.addListener.mockImplementation((_name:string,callback:(state:DisplayTopology)=>void)=>{emit=callback;return Promise.resolve({remove:vi.fn().mockResolvedValue(undefined)});});
+  native.startObserving.mockResolvedValue(topology(800,1000,1,[horizontal(650,800)]));
+  native.stopObserving.mockResolvedValue(undefined);
+  const css=(name:string)=>root.style.getPropertyValue(name);
+  let dispose:(()=>void)|undefined;
+  try{
+   Object.defineProperty(window,"innerWidth",{configurable:true,value:800});
+   Object.defineProperty(window,"innerHeight",{configurable:true,value:1000});
+   Object.defineProperty(window,"visualViewport",{configurable:true,value:viewport});
+   root.dataset["activeMulticamTab"]="settings";
+   dispose=startDisplayAdaptation();
+   await vi.waitFor(()=>expect(css("--fold-nav-bottom")).toBe("350px"));
+   expect(css("--fold-nav-height")).toBe("64px");
+   expect(css("--fold-content-height")).toBe("526px");
+   expect(css("--fold-work-height")).toBe("590px");
+   // Move the hinge up so the lower panel is the larger safe workspace.
+   emit!(topology(800,1000,2,[horizontal(250,800)]));
+   expect(css("--fold-nav-bottom")).toBe("0px");
+   expect(css("--fold-content-height")).toBe("666px");
+   // Keyboard now covers the lower panel: dock follows visible bounds.
+   viewport.height=220;emit!(topology(800,1000,3,[horizontal(250,800)]));
+   expect(css("--fold-nav-bottom")).toBe("780px");
+   expect(css("--fold-content-height")).toBe("96px");
+   expect(document.querySelector(".settings-fold-workspace")).toBe(settings);
+   viewport.height=1000;emit!(topology(800,1000,4,[]));
+   expect(css("--fold-nav-bottom")).toBe("");
+   expect(css("--fold-content-height")).toBe("");
+  }finally{
+   dispose?.();delete root.dataset["activeMulticamTab"];
+   if(oldW)Object.defineProperty(window,"innerWidth",oldW);
+   if(oldH)Object.defineProperty(window,"innerHeight",oldH);
+   if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
+  }
+ });

@@ -129,3 +129,6 @@ EditorPro использует EditorMonitorFrame/Canvas, 16:9 flow spacer бе�
 
 ### 2026-12-03 — пакет 119
 Общая display adaptation использует пересечение реальной app-shell с видимой областью для координат Settings/nav, ширины rail и монитора. Прямой DOM adapter сценарий portrait→wide landscape→shifted viewport→fold→flat, одна и две колонки и сохранение Settings node. T-11/T-12/T-13 кандидаты при подтверждении критерия и CI; до этого 14,5/18=80,56%, физическая приёмка отдельно.
+
+### 2026-12-03 — пакет 120
+CI #1998 SUCCESS. T-11/T-12/T-13 = 1 по исполняемому production DOM adapter portrait/landscape/shifted/fold/flat с реальными локальными координатами и одной/двумя колонками, без пересоздания Settings node; T=16/18=88,89% (+8,33 п.п.) по программному индексу, не физический touch/layout. T-17 остаётся 0,5. Новая адаптация вертикальной границы dock, доступность кнопок pending CI.
