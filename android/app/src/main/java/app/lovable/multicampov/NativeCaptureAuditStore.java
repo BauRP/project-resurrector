@@ -98,7 +98,7 @@ public final class NativeCaptureAuditStore {
                     "mp4TimelineMaxGapMs","mp4AudioTimelineMaxGapMs","mp4AvDriftMs",
                     "maxCameraCallbackSilenceMs"};
                 for(String k:longs)item.put(k,status.optLong(k,0L));
-                String[] integers={"width","height","fps","mp4VideoWidth","mp4VideoHeight",
+                String[] integers={"width","height","fps","configuredVideoBitrate","mp4VideoTrackBitrate","mp4VideoWidth","mp4VideoHeight",
                     "mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4TailVideoSamples","mp4AudioSamples","mp4TailAudioSamples","mp4AudioPtsAnomalies","mp4MiddleProbes","mp4MiddleMatched",
                     "mp4FoldProbes","mp4FoldMatched","mp4FoldPointsSkipped",
                     "foldObservations","foldPostureChanges","foldGeometryOnlyChanges",

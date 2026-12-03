@@ -1,4 +1,5 @@
 import { previewTapPoint } from "@/lib/native-preview-coordinate";
+import { nativeBitrateEvidence } from "@/lib/native-bitrate-evidence";
 import { nativePreviewPlacement, nativePreviewSnapshot, samePreviewPlacement, foldPreviewTopologySignature, type PreviewRect } from "@/lib/native-preview-placement";
 import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
@@ -950,6 +951,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const active=nativeRecorderOwnsCamera(status?.state??"");
  // The direct TextureView is a pre-recording preview only. During capture
  // or an unsafe fold transition, use genuine ImageReader frames when available.
+ const bitrate=status?nativeBitrateEvidence({...status}):null;
+ const rateLabel=(value:number|null)=>value===null?"неизвестно":`${(value/1000000).toFixed(2)} Мбит/с`;
  const directSurfaceVisible=directEnabled&&status?.state==="previewing"&&
    status.directPreviewActive===true;
  if(!isNative())return null;
@@ -1154,6 +1157,11 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      Это данные CaptureResult, а не оценка визуальной плавности готового MP4.
    </p>}
    {status&&<p>Ориентация MP4: {status.orientationDegrees ?? "неизвестно"}°. Стабилизация: {status.stabilization} {status.stabilizationCaptureResultObserved?"(CaptureResult получен)":"(не подтверждена)"}. Записано: {status.savedBytes} байт</p>}
+   {bitrate&&(bitrate.configuredVideoBitsPerSecond!==null||bitrate.averageContainerBitsPerSecond!==null)&&<div className="min-w-0 break-words" role="status">
+     <p>Заданный битрейт видео: {rateLabel(bitrate.configuredVideoBitsPerSecond)}</p>
+     <p>Битрейт из заголовка видеодорожки MP4: {rateLabel(bitrate.videoTrackHeaderBitsPerSecond)}</p>
+     <p>Средний битрейт готового MP4 (видео, звук, контейнер): {rateLabel(bitrate.averageContainerBitsPerSecond)}</p>
+   </div>}
    {active&&status&&<div className="grid gap-3 rounded-lg border border-border p-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
       <label className="space-y-1">Увеличение: {(status.zoom??1).toFixed(1)}×
         <input type="range" className="w-full" min={1} max={Math.max(1,status.maxZoom??1)}

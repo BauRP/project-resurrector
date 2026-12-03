@@ -11,6 +11,7 @@ export interface NativeCaptureStatus {
  cameraId?:string;width?:number;height?:number;fps?:number;recordedDurationMs?:number;
  audioRequested?:boolean;mp4TracksInspected?:boolean;mp4HasVideoTrack?:boolean;mp4HasAudioTrack?:boolean;
  mp4VideoWidth?:number;mp4VideoHeight?:number;
+ configuredVideoBitrate?:number;mp4VideoTrackBitrate?:number;
  mp4FirstFrameDecodable?:boolean;mp4TailFrameDecodable?:boolean;mp4AvStartOffsetMs?:number;mp4AvStartMeasured?:boolean;
  foldObservations?:number;foldPostureChanges?:number;foldGeometryOnlyChanges?:number;foldCheckpointsOmitted?:number;foldChangesWhilePaused?:number;foldObserverGap?:boolean;lastFoldAt?:number;
  foldNearbyCallbackGaps?:number;maxFoldNearbyCallbackGapMs?:number;

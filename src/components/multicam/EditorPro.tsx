@@ -1228,7 +1228,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [items, zoom, hidden, muted, selected, selTr, thumbs, mediaById, validTr, vTracks, aTracks, scrollX, tlW, addTrack, attachMedia, attaching]);
 
-  return <section className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
+  return <section data-cropping={cropDraft&&cropItem?"true":undefined} className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
     <div ref={monRef} className={`editor-monitor-block ${pinMon ? "sticky z-20 -mx-4 bg-background px-4 pb-2 pt-1" : "relative"}`} style={pinMon ? { top: headerH } : undefined}>
     <EditorMonitorFrame onClick={() => { setEditing(null); setAspOpen(false); }}>
     <EditorMonitorCanvas ref={previewRef} ratio={ratio}>

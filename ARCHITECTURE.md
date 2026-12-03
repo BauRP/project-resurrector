@@ -45,6 +45,9 @@ DisplayTopologyPlugin reports native fontScale and includes it and screenRound i
 ### Пакет 130 — доступный crop и сохранность геометрии
 EditorPro exposes normalized crop width/height/x/y range controls bound to the existing draft, with clamped bounds and reset; only Apply modifies the clip crop. Native range controls have accessible names/value and 44px height; camera and editor sliders receive explicit names. Recovery rejects non-renderable committed crop geometry without discarding the clip or original media, preserves valid legacy crops. Actual EditorPro remount/Apply test plus sanitizer regression, CI pending. F-23 confirmed programmatically on #2008.
 
+### Пакет 131 — bitrate evidence и размещение точной обрезки
+NativeCaptureService persists configuredVideoBitrate separately from optional MP4 first-video-track KEY_BIT_RATE; new attempts reset both and crash recovery never certifies track metadata. Existing history retains numeric fields. nativeBitrateEvidence derives only a finalized inspected file's whole-container average from bytes/duration, labels it separately from encoder configuration and optional header, and exports only anonymous values. Unknown OEM codec metadata is not explicit rejection. No change to bitrate target, codec, consent or recording limits. Landscape editor crop gets a dedicated grid row when active. F-07 confirmed programmatically on #2009; CI 131 pending.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

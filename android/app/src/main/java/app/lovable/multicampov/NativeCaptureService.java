@@ -131,6 +131,8 @@ public class NativeCaptureService extends Service {
     private static boolean mp4AvTailOffsetMeasured=false;
     private static long mp4AvTailOffsetMs=0L;
     private static int mp4VideoWidth = 0, mp4VideoHeight = 0;
+    // Configured video rate and optional finalized track metadata are distinct.
+    private static volatile int configuredVideoBitrate = 0, mp4VideoTrackBitrate = 0;
     private static int mp4VideoSamples = 0, mp4AudioSamples = 0;
     private static int mp4VideoTimestampRollbacks = 0, mp4VideoTimestampDuplicates = 0;
     private static boolean mp4VideoSampleLimitReached = false;
@@ -253,6 +255,8 @@ public class NativeCaptureService extends Service {
             recovered.put("startedAt",preferences.getLong("started",0L));
             recovered.put("recordedDurationMs",0L); // Unknown after crash.
             recovered.put("savedBytes",0L); // Do not certify an orphan file.
+            recovered.put("configuredVideoBitrate",preferences.getInt("configuredVideoBitrate",0));
+            recovered.put("mp4VideoTrackBitrate",0);
             recovered.put("savedUri","");
             recovered.put("audioRequested",preferences.getBoolean("recordAudio",false));
             recovered.put("foldObservations",preferences.getInt("foldObservations",0));
@@ -327,6 +331,7 @@ public class NativeCaptureService extends Service {
                 .putBoolean("mp4TailAudioNearEnd",false)
                 .putBoolean("mp4AvTailOffsetMeasured",false)
                 .putLong("mp4AvTailOffsetMs",0L)
+                .putInt("mp4VideoTrackBitrate",0)
                 .putLong("mp4DurationMs",-1L)
                 .putBoolean("mp4TailNearEnd",false)
                 .commit())throw new IllegalStateException("Не удалось сохранить состояние прерванной записи");
@@ -1255,6 +1260,8 @@ public class NativeCaptureService extends Service {
                 ? previous.getBoolean("mp4HasVideoTrack", false) : mp4HasVideoTrack);
             out.put("mp4HasAudioTrack", runningInstance == null
                 ? previous.getBoolean("mp4HasAudioTrack", false) : mp4HasAudioTrack);
+            out.put("configuredVideoBitrate",runningInstance==null?previous.getInt("configuredVideoBitrate",0):configuredVideoBitrate);
+            out.put("mp4VideoTrackBitrate",runningInstance==null?previous.getInt("mp4VideoTrackBitrate",0):mp4VideoTrackBitrate);
             out.put("mp4VideoWidth", runningInstance == null
                 ? previous.getInt("mp4VideoWidth", 0) : mp4VideoWidth);
             out.put("mp4VideoHeight", runningInstance == null
@@ -1417,6 +1424,8 @@ public class NativeCaptureService extends Service {
                 .putBoolean("mp4TracksInspected", mp4TracksInspected)
                 .putBoolean("mp4HasVideoTrack", mp4HasVideoTrack)
                 .putBoolean("mp4HasAudioTrack", mp4HasAudioTrack)
+                .putInt("configuredVideoBitrate",configuredVideoBitrate)
+                .putInt("mp4VideoTrackBitrate",mp4VideoTrackBitrate)
                 .putInt("mp4VideoWidth", mp4VideoWidth)
                 .putInt("mp4VideoHeight", mp4VideoHeight)
                 .putInt("mp4VideoSamples", mp4VideoSamples)
@@ -1712,6 +1721,7 @@ public class NativeCaptureService extends Service {
                 selectedHeight=intent.getIntExtra("height",0);
                 selectedFps=intent.getIntExtra("fps",0);
                 savedPath="";savedUri="";
+                configuredVideoBitrate=0;mp4VideoTrackBitrate=0;
                 mp4TracksInspected=false;mp4HasVideoTrack=false;mp4HasAudioTrack=false;
                 mp4VideoSamples=0;mp4AudioSamples=0;
             }
@@ -1740,6 +1750,7 @@ public class NativeCaptureService extends Service {
             totalPausedElapsedMs=0L;
             mp4TracksInspected = false; mp4HasVideoTrack = false;
             mp4HasAudioTrack = false; mp4VideoWidth = 0; mp4VideoHeight = 0;
+            configuredVideoBitrate=0;mp4VideoTrackBitrate=0;
             mp4VideoSamples = 0; mp4AudioSamples = 0;
             mp4VideoTimestampRollbacks = 0; mp4VideoTimestampDuplicates = 0;
             mp4VideoSampleLimitReached = false; mp4SampledFps = -1f;
@@ -2079,7 +2090,7 @@ public class NativeCaptureService extends Service {
     private int advertisedH264Bitrate(int width,int height,int fps) {
         long target=Math.min(16000000L,Math.max(1500000L,
             (long)width*(long)height*(long)fps/9L));
-        boolean inspected=false;
+        boolean inspected=false, unknown=false;
         try{
             for(MediaCodecInfo codec:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
                 if(!codec.isEncoder())continue;
@@ -2088,14 +2099,16 @@ public class NativeCaptureService extends Service {
                     try{
                         MediaCodecInfo.CodecCapabilities caps=codec.getCapabilitiesForType(mime);
                         MediaCodecInfo.VideoCapabilities video=caps.getVideoCapabilities();
-                        if(video==null)continue;
+                        if(video==null){unknown=true;continue;}
+                        boolean supported=video.areSizeAndRateSupported(width,height,fps);
                         inspected=true;
-                        if(!video.areSizeAndRateSupported(width,height,fps))continue;
+                        if(!supported)continue;
                         Range<Integer> bitrate=video.getBitrateRange();
                         long bounded=Math.min(bitrate.getUpper(),Math.max(bitrate.getLower(),target));
                         return (int)bounded;
                     }catch(RuntimeException ignored){
                         // Broken vendor metadata is unknown, not unsupported.
+                        unknown=true;
                     }
                 }
             }
@@ -2103,7 +2116,7 @@ public class NativeCaptureService extends Service {
             // MediaRecorder.prepare() remains the authority if metadata fails.
             return (int)target;
         }
-        if(inspected)throw new IllegalArgumentException(
+        if(inspected&&!unknown)throw new IllegalArgumentException(
             "H.264-кодировщики устройства не объявляют поддержку " +
             width+"×"+height+" при "+fps+" FPS");
         return (int)target;
@@ -2230,6 +2243,7 @@ public class NativeCaptureService extends Service {
             encoder.setVideoSize(width,height);
             encoder.setVideoFrameRate(fps);
             encoder.setVideoEncodingBitRate(selectedVideoBitrate);
+            configuredVideoBitrate=selectedVideoBitrate;
             encoder.setOutputFile(media.getAbsolutePath());
             encoder.prepare();
             final Surface surface = encoder.getSurface();
@@ -2457,6 +2471,7 @@ public class NativeCaptureService extends Service {
         long avStartOffsetMs = 0L;
         boolean avStartMeasured;
         int width, height, videoSamples, audioSamples;
+        int videoTrackBitrate;
         int timestampRollbacks, timestampDuplicates, audioPtsAnomalies;
         boolean sampleLimitReached;
         float sampledFps = -1f;
@@ -2622,6 +2637,12 @@ public class NativeCaptureService extends Service {
                             result.width=format.getInteger(MediaFormat.KEY_WIDTH);
                         if(format.containsKey(MediaFormat.KEY_HEIGHT))
                             result.height=format.getInteger(MediaFormat.KEY_HEIGHT);
+                        // Optional container track metadata, not a measured
+                        // per-frame bitrate. Missing/malformed metadata stays unknown.
+                        try{
+                            if(format.containsKey(MediaFormat.KEY_BIT_RATE))
+                                result.videoTrackBitrate=Math.max(0,format.getInteger(MediaFormat.KEY_BIT_RATE));
+                        }catch(RuntimeException ignored){result.videoTrackBitrate=0;}
                     }
                 } else if (mime.startsWith("audio/")) {
                     result.audio = true;
@@ -2986,6 +3007,7 @@ public class NativeCaptureService extends Service {
             mp4TracksInspected = audit != null;
             mp4HasVideoTrack = audit != null && audit.video;
             mp4HasAudioTrack = audit != null && audit.audio;
+            mp4VideoTrackBitrate = audit == null ? 0 : audit.videoTrackBitrate;
             mp4VideoWidth = audit == null ? 0 : audit.width;
             mp4VideoHeight = audit == null ? 0 : audit.height;
             mp4VideoSamples = audit == null ? 0 : audit.videoSamples;

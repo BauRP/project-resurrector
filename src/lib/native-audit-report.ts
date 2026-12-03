@@ -2,6 +2,7 @@
  * Never export camera identifiers, timestamps, file paths/URIs or raw media.
  * Source may be a malformed Android bridge response; validate every field.
  */
+import {nativeBitrateEvidence} from "./native-bitrate-evidence";
 export interface NativeAuditHistory {
   entries: Array<Record<string,unknown>>;
   modeEntries?: Array<Record<string,unknown>>;
@@ -35,6 +36,7 @@ function entrySummary(item:Record<string,unknown>) {
     mode:{width,height,fps},
     media:{
       bytes:count(item["savedBytes"],100000000000),
+      bitrate:nativeBitrateEvidence(item),
       videoTrack:flag(item["mp4HasVideoTrack"]),
       audioTrack:flag(item["mp4HasAudioTrack"]),
       tailAudioSamples:count(item["mp4TailAudioSamples"],512),
