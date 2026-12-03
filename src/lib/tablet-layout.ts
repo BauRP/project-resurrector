@@ -26,6 +26,7 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
   const {width,height,reportedFoldCount,nativeReportValid,visibleHeight,visibleWidth,visibleScale,visibleOffsetLeft,visibleOffsetTop}=input;
   if (!Number.isFinite(width) || !Number.isFinite(height) ||
       width<=0 || height<=0 || width>10000 || height>10000) return "none";
+  if ((typeof visibleOffsetLeft==="number"&&!Number.isFinite(visibleOffsetLeft))||(typeof visibleOffsetTop==="number"&&!Number.isFinite(visibleOffsetTop)))return "none";
   if (nativeReportValid===false || (reportedFoldCount!==undefined &&
       (!Number.isSafeInteger(reportedFoldCount) || reportedFoldCount<0 ||
         reportedFoldCount>0))) return "none";

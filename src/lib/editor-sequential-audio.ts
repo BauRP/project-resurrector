@@ -1,3 +1,4 @@
+import type {NativeAudioLease,NativePcmSource} from "./editor-native-audio";
 import {canDecodeWaveformInMemory} from "./waveform-memory-budget";
 import {stretchEditorAudio,stretchedAudioLength} from "./editor-audio-time-stretch";
 export interface SequentialAudioItem{mediaId:string;kind:"video"|"audio";track:number;start:number;in:number;out:number;speed:number;reverse:boolean}
@@ -149,7 +150,7 @@ function readAudioBytes(blob:Blob):Promise<ArrayBuffer>{
 }
 /** Read only selected integer/float PCM samples, including reverse direction. The
  * compressed/other codecs retain their existing whole-file safety gate. */
-export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPart,audio:AudioContext,
+export async function readPcmWavTrim(blob:Blob|NativePcmSource,wav:PcmWav,part:SequentialAudioPart,audio:AudioContext,
  available:number,guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio>{
  const bits=wav.bits??16,sampleBytes=bits/8;
  if(!(wav.floating?[32,64]:[8,16,24,32]).includes(bits)||![1,2].includes(wav.channels)||!Number.isSafeInteger(wav.rate)||wav.rate<8000||wav.rate>192000||wav.block!==wav.channels*sampleBytes||!Number.isSafeInteger(wav.offset)||wav.offset<0||!Number.isSafeInteger(wav.frames)||wav.frames<=0||wav.offset+wav.frames*wav.block>blob.size)throw Error("Неверный формат WAV.");
@@ -160,7 +161,8 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
  const buffer=audio.createBuffer(wav.channels,count,wav.rate);
  for(let first=0;first<count;first+=chunkFrames){
   const end=Math.min(count,first+chunkFrames);
-  const raw=await guarded(readAudioBytes(blob.slice(wav.offset+(trim.first+first)*wav.block,wav.offset+(trim.first+end)*wav.block)),8000,"Чтение фрагмента WAV не завершено");
+  const from=wav.offset+(trim.first+first)*wav.block,to=wav.offset+(trim.first+end)*wav.block;
+  const raw=await guarded(blob instanceof Blob?readAudioBytes(blob.slice(from,to)):blob.read(from,to),8000,"Чтение фрагмента PCM не завершено");
   if(raw.byteLength!==(end-first)*wav.block)throw Error("Неполный звуковой фрагмент WAV.");
   const data=new DataView(raw);
   for(let c=0;c<wav.channels;c++){
@@ -186,22 +188,26 @@ export function windowedWavPart(part:SequentialAudioPart,start:number,end:number
  const offset=(a-part.start)*speed,finish=(b-part.start)*speed;
  return {...part,start:a,in:Math.max(part.in,part.reverse?part.out-finish:part.in+offset),out:Math.min(part.out,part.reverse?part.out-offset:part.in+finish)};
 }
-export interface WindowedWavSource{part:SequentialAudioPart;blob:Blob;wav:PcmWav}
+export interface WindowedWavSource{part:SequentialAudioPart;blob:Blob|NativePcmSource;wav:PcmWav}
 export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):number{
  return [...new Set(rows.map(row=>row.buffer))].reduce((n,b)=>n+b.length*b.numberOfChannels*4,0);
 }
 export async function prepareWindowedWavSources(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,
- guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease,sampleRate=48000):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
  const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
- const cache=new Map<string,{blob:Blob;wav:PcmWav}|null>();
+ const cache=new Map<string,{blob:Blob|NativePcmSource;wav:PcmWav}|null>();
  for(const part of parts){
   const speed=part.speed??1;
-  if(!Number.isFinite(speed)||speed<.25||speed>4||part.out-part.in<8){remaining.push(part);continue;}
+  if(!Number.isFinite(speed)||speed<.25||speed>4||(!native&&part.out-part.in<8)){remaining.push(part);continue;}
   if(!cache.has(part.mediaId)){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
    const mime=source.blob.type.split(";")[0]?.toLowerCase();
    const wav=mime&&["audio/wav","audio/wave","audio/x-wav","audio/vnd.wave"].includes(mime)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
-   cache.set(part.mediaId,wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25?{blob:source.blob,wav}:null);
+   if(wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25)cache.set(part.mediaId,{blob:source.blob,wav});
+   else if(native&&shouldStreamSequentialAudio(source,sampleRate)){
+    const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
+    cache.set(part.mediaId,{blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}});
+   }else cache.set(part.mediaId,null);
   }
   const entry=cache.get(part.mediaId);
   if(!entry){remaining.push(part);continue;}

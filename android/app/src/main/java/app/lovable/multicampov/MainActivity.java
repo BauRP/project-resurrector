@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UiFreezePlugin.class);
         registerPlugin(RawDngPlugin.class);
         registerPlugin(StabilizationProbePlugin.class);
+        registerPlugin(EditorAudioDecodePlugin.class);
         super.onCreate(savedInstanceState);
         configureWebView();
         UiFreezeMonitor.start(getApplicationContext(),

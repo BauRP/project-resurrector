@@ -1,3 +1,4 @@
+import {availableNativeAudioLease} from "./editor-native-audio";
 import type {EditorExportConfig} from "./editor-render-bridge";
 import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions,type SimpleVideoSegment,type SimpleOverlay} from "./editor-webm-render";
 import {paintSequentialFrame,planSequentialVideoRender,type SequentialPart,type SequentialTransition,type SequentialTransitionWindow} from "./editor-sequential-render";
@@ -199,6 +200,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
  if(!source.type.startsWith("video/")||source.size<1024)throw Error("Исходное видео недоступно.");
  const controller=new AbortController(),abort=()=>controller.abort(),hidden=()=>{if(document.hidden)abort();};
  const guard=<T>(p:Promise<T>,ms:number,msg:string)=>awaitEditorExportStep(p,ms,controller.signal,msg);
+ const nativeAudio=availableNativeAudioLease(controller.signal);
  const video=document.createElement("video"),canvas=document.createElement("canvas");
  canvas.width=output.width;canvas.height=output.height;
  const ctx=canvas.getContext("2d",{alpha:false});
@@ -306,7 +308,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    const original=await audioLoader(mediaId);
    return {...original,duration:decodedDurations.get(mediaId)??original.duration};
   };
-  const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard);
+  const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard,nativeAudio,audio.sampleRate);
   const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard);
   const availablePcm=MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(prepared);
   await guard(audio.resume(),3500,"Аудиомикшер не запущен.");
@@ -377,7 +379,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   if(controller.signal.aborted)throw Error("Экспорт отменён.");
   progress(100);return {blob,filename:`multicam-${plan.parts.some(p=>p.segment.reverse||p.layer?.segment.reverse)?"reverse":"timeline"}-${Date.now()}.${container.extension}`};
  }finally{
-  abort();if(timer!==undefined)clearTimeout(timer);cancelAnimationFrame(raf);
+  abort();nativeAudio?.close();if(timer!==undefined)clearTimeout(timer);cancelAnimationFrame(raf);
   signal.removeEventListener("abort",abort);window.removeEventListener("pagehide",abort);document.removeEventListener("visibilitychange",hidden);
   stopSequentialAudio(scheduled);scheduled=[];frames.length=0;releaseExportColor(ctx);
   try{if(recorder&&recorder.state!=="inactive")recorder.stop();}catch{/* cleanup */}

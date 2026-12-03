@@ -101,8 +101,9 @@ export function retainNativeCameraSelection(previous:string,profiles:readonly Pi
 export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"cameraId"|"physicalCameraIds">|undefined,
  profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):{id:string;publicId:boolean}[]{
  if(!Array.isArray(profile?.physicalCameraIds))return [];
- return [...new Set(profile.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==profile.cameraId))]
-   .map(id=>({id,publicId:uniquePublicCameraProfiles(profiles).some(p=>p.cameraId===id)}));
+ const publicIds=new Set(uniquePublicCameraProfiles(profiles).map(p=>p.cameraId));
+ return [...new Set(profile.physicalCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==profile.cameraId))].slice(0,64)
+   .map(id=>({id,publicId:publicIds.has(id)}));
 }
 
 export interface NativeSelectionSnapshot {camera:string;resolution:string;fps:number}

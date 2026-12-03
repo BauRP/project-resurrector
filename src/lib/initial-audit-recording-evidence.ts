@@ -170,7 +170,7 @@ export function orderInitialAuditModes(modes:readonly InitialAuditMode[],observa
  for(const r of [0,1,2]){
   const groups=new Map<string,InitialAuditMode[]>();
   for(const m of modes)if(rank(m)===r){const group=groups.get(m.cameraId)??[];group.push(m);groups.set(m.cameraId,group);}
-  const rows=[...groups.values()].sort((a,b)=>attempts(a[0]!.cameraId)-attempts(b[0]!.cameraId)),max=Math.max(0,...rows.map(g=>g.length));
+  const rows=[...groups.values()].sort((a,b)=>attempts(a[0]!.cameraId)-attempts(b[0]!.cameraId)),max=rows.reduce((n,g)=>Math.max(n,g.length),0);
   for(let i=0;i<max;i++)for(const group of rows){const mode=group[i];if(mode)result.push(mode);}
  }
  return result;

@@ -3,6 +3,7 @@
  * At most two HTMLVideoElements feed one Canvas+MediaRecorder,
  * avoiding fake JSON manifests. Android WebView codec support still varies.
  */
+import {availableNativeAudioLease} from "./editor-native-audio";
 import type { EditorExportConfig } from "./editor-render-bridge";
 import { editorOutputContainer, verifyEditorOutputContainer } from "./editor-output-container";
 import { assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
@@ -343,6 +344,7 @@ export async function renderSequentialVideoWebm(
   let frame=0, watchdog:ReturnType<typeof setTimeout>|null=null;
   let stopped=false,completed=false,partIndex=0,switching=false;
   const pendingWork=new AbortController();
+  const nativeAudio=availableNativeAudioLease(pendingWork.signal);
   let lastPaintMs=Number.NEGATIVE_INFINITY;
   const progressOnce=makeExportProgressReporter(report);
   let rejectFinish:((reason:Error)=>void)|null=null;
@@ -603,7 +605,7 @@ export async function renderSequentialVideoWebm(
       const streamed=new Set(soundtracks.map(track=>track.part));
       const pcmParts=allAudio.filter(part=>!streamed.has(part));
       const cachedLoad:SequentialAudioLoader=async id=>{let original=loaded.get(id);if(!original){original=await loadAudio(id);loaded.set(id,original);}return original;};
-      const wav=await prepareWindowedWavSources(pcmParts,cachedLoad,bounded);
+      const wav=await prepareWindowedWavSources(pcmParts,cachedLoad,bounded,nativeAudio,audio.sampleRate);
       wavSources=wav.windowed;
       if(wavSources.length){const split=splitSequentialForWav(plan,wavSources.map(row=>row.part));sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;}
       // Preserve the caller's original clip index contract after internal cuts.
@@ -655,7 +657,7 @@ export async function renderSequentialVideoWebm(
     releaseExportColor(ctx);
     stopped=true;
     pendingWork.abort();
-    stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];blockAudio=[];wavSources=[];
+    stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];blockAudio=[];wavSources=[];nativeAudio?.close();
     if(watchdog!==null)clearTimeout(watchdog);
     cancelAnimationFrame(frame);
     signal.removeEventListener("abort",abort);
