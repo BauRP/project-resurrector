@@ -1,7 +1,16 @@
 import {describe,it,expect} from "vitest";
 import {readFileSync} from "node:fs";
-import {tabletLayoutForWindow as decide,tabletCameraRailWidth} from "./tablet-layout";
+import {tabletLayoutForWindow as decide,tabletCameraRailWidth,tabletEditorMonitorWidth} from "./tablet-layout";
 
+it("computes measured 16:9 monitor limits in both orientations and suppresses stale compact geometry",()=>{
+ expect(tabletEditorMonitorWidth("landscape",800,600)).toBe(540);
+ expect(tabletEditorMonitorWidth("landscape",1280,800)).toBe(720);
+ expect(tabletEditorMonitorWidth("portrait",600,800)).toBe(600);
+ expect(tabletEditorMonitorWidth("landscape",1920,1200)).toBe(980);
+ expect(tabletEditorMonitorWidth("none",800,600)).toBeNull();
+ expect(tabletEditorMonitorWidth("landscape",0,600)).toBeNull();
+ expect(tabletEditorMonitorWidth("landscape",800,NaN)).toBeNull();
+});
 describe("sixth direction: Android tablets in both rotations",()=>{
  it("classifies usable app CSS windows, including rotation in both directions",()=>{
   expect(decide({width:800,height:1280,reportedFoldCount:0})).toBe("portrait");

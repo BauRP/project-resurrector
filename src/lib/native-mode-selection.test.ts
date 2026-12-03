@@ -1,7 +1,14 @@
 import {describe,expect,it} from "vitest";
+import {nativeResolutionCandidates} from "./native-mode-selection";
 import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers,nativeCaptureSelectionIsCurrent,uniquePublicCameraProfiles,cameraCatalogSummary} from "./native-mode-selection";
 const camera={sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],
  videoOutputSizes:[{width:1280,height:720,theoreticalMaxFps:60},{width:1920,height:1080,theoreticalMaxFps:30}]};
+it("exposes only actual unique normal modes including supported two-digit sizes",()=>{
+ const profile={...camera,sizes:["96x96","96x96","9999x9999","1280x720","640x480"],videoOutputSizes:[...camera.videoOutputSizes,{width:96,height:96,theoreticalMaxFps:30},{width:9999,height:9999,theoreticalMaxFps:30}]};
+ expect(nativeResolutionCandidates(profile)).toEqual(["96x96","1280x720"]);
+ expect(validNativeSelection(profile,"96x96",25)).toMatchObject({size:"96x96",fps:25});
+ expect(nativeResolutionCandidates(undefined)).toEqual([]);
+});
 describe("native per-lens candidate selection",()=>{
  it("respects output timing before offering 60 FPS",()=>{
   expect(nativeFpsCandidates(camera,"1920x1080")).toEqual([24,25,30]);

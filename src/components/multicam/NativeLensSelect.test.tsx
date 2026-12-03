@@ -18,5 +18,6 @@ it("selects only independent public lenses, labels logical groups and never subs
  expect(onSelect).toHaveBeenCalledTimes(1);
  view.rerender(<NativeLensSelect profiles={profiles} value="wide" disabled={true} onSelect={onSelect}/>);
  expect(select).toBeDisabled();
+ fireEvent.change(select,{target:{value:"rear"}});expect(onSelect).toHaveBeenCalledTimes(1);
  }finally{cleanup();}
 });

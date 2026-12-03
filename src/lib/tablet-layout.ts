@@ -68,6 +68,12 @@ export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
 
 /** Use the real visible width to size the landscape controls, not the
  * physical panel or a wide layout viewport behind a floating keyboard. */
+/** The existing measured window drives the editor monitor without a second
+ * observer. Keep its 16:9 width within the visible area. */
+export function tabletEditorMonitorWidth(layout:TabletLayout,width:number,height:number):number|null{
+ if(layout==="none"||![width,height].every(Number.isFinite)||width<=0||height<=0)return null;
+ return Math.floor(Math.min(width,980,height*.9));
+}
 export function tabletCameraRailWidth(layout:TabletLayout,visibleWidth:number):number|null{
  if(layout!=="landscape"||!Number.isFinite(visibleWidth)||visibleWidth<600)return null;
  return Math.round(Math.min(360,Math.max(200,visibleWidth*.26),visibleWidth*.36));

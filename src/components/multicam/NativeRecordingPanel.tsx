@@ -4,7 +4,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles, nativeResolutionCandidates, nativeFpsCandidates } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -34,7 +34,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  });
  const [resolution,setResolution]=useState(()=>{
    try{const saved=localStorage.getItem("multicam-native-last-size-v1");
-     return saved && /^\d{3,4}x\d{3,4}$/.test(saved) ? saved : "1920x1080";
+     return saved && /^\d{2,4}x\d{2,4}$/.test(saved) ? saved : "1920x1080";
    }catch{return "1920x1080";}
  });
  const [fps,setFps]=useState(()=>{
@@ -453,9 +453,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  },[previewIntervalMs]);
  const current=uniquePublicCameraProfiles(cameras).find(x=>x.cameraId===camera);
  const physicalMembers=declaredPhysicalCameraMembers(current,cameras);
- const sizes=(current?.sizes??[]).filter((x:string)=>/^\d{3,4}x\d{3,4}$/.test(x)).slice(0,60);
+ const sizes=nativeResolutionCandidates(current);
  const mode=validNativeSelection(current,resolution,fps);
- const availableFps=mode.choices;
+ const availableFps=sizes.includes(resolution)?nativeFpsCandidates(current,resolution):[];
  useEffect(()=>{
    if(!isNative()||!camera||!resolution||!fps){setEncoderSupport("unknown");return;}
    const [width,height]=resolution.split("x").map(Number);
@@ -1022,12 +1022,13 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
     <NativeLensSelect profiles={cameras} value={camera} disabled={active||busy||planBusy||discovering}
       onSelect={profile=>{const selected=restoreNativeLensMode(profile,resolution,fps);setCamera(profile.cameraId);setResolution(selected.size);setFps(selected.fps);}} />
-    <label>Разрешение<select className="w-full bg-background p-2" value={resolution} disabled={active||busy||planBusy}
-      onChange={e=>{const next=e.target.value;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);rememberNativeLensMode(current,selected.size,selected.fps);}}>
-       {(sizes.length?sizes:[resolution]).map(x=><option key={x} value={x}>{x}</option>)}
+    <label>Разрешение<select className="w-full min-w-0 min-h-11 bg-background p-2" value={resolution} disabled={active||busy||planBusy||discovering||!sizes.length}
+      onChange={e=>{const next=e.target.value;if(!sizes.includes(next))return;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);rememberNativeLensMode(current,selected.size,selected.fps);}}>
+       {!sizes.includes(resolution)&&<option value={resolution} disabled>{resolution||"Выберите разрешение"} · недоступно</option>}
+       {sizes.map(x=><option key={x} value={x}>{x}</option>)}
      </select></label>
-    <label>FPS<select className="w-full bg-background p-2" value={availableFps.includes(fps)?fps:0} disabled={active||busy||planBusy||!availableFps.length}
-     onChange={e=>{const next=Number(e.target.value);setFps(next);rememberNativeLensMode(current,resolution,next);}}>
+    <label>FPS<select className="w-full min-w-0 min-h-11 bg-background p-2" value={availableFps.includes(fps)?fps:0} disabled={active||busy||planBusy||discovering||!availableFps.length}
+     onChange={e=>{const next=Number(e.target.value);if(!availableFps.includes(next))return;setFps(next);rememberNativeLensMode(current,resolution,next);}}>
       {!availableFps.includes(fps)&&<option value={0}>Выберите поддерживаемый FPS</option>}
       {availableFps.map(x=><option key={x} value={x}>{x}</option>)}
      </select></label>

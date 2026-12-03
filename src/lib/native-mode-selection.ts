@@ -17,9 +17,15 @@ export function nativeFpsCandidates(camera:Profile|null|undefined,size:string):n
   outputs.every(output=>output.theoreticalMaxFps===undefined||fps<=output.theoreticalMaxFps+.5) &&
   ranges.some(pair=>fps>=pair[0]!&&fps<=pair[1]!));
 }
+/** All selectable normal recording sizes must have a real sensor FPS candidate.
+ * Same catalog for the UI, saved choices and the pre-recording guard. */
+export function nativeResolutionCandidates(camera:Profile|null|undefined):string[]{
+ if(!camera||!Array.isArray(camera.sizes))return [];
+ return [...new Set(camera.sizes)].filter(size=>typeof size==="string"&&nativeFpsCandidates(camera,size).length>0).slice(0,60);
+}
 export function validNativeSelection(camera:Profile|null|undefined,size:string,fps:number){
  if(!camera||!Array.isArray(camera.sizes))return {size:"",fps:0,choices:[] as number[]};
- const sizes=[...new Set(camera.sizes.filter(s=>typeof s==="string"&&/^\d{2,4}x\d{2,4}$/.test(s)&&s.split("x").every(v=>Number(v)>=80&&Number(v)<=8192)))];
+ const sizes=nativeResolutionCandidates(camera);
  // A persisted mode can refer to a disconnected lens or an OEM may
  // advertise a size but not report any matching AE range. Choose the first
  // ACTUAL candidate rather than leaving the user stranded at FPS=0.
@@ -116,7 +122,7 @@ export function nativeCaptureSelectionIsCurrent(
  if(typeof requested.camera!=="string"||!requested.camera||requested.camera.length>512||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
  const selected=uniquePublicCameraProfiles(profiles).find(p=>p.cameraId===requested.camera);
  if(!selected)return false;
- return !recording||nativeFpsCandidates(selected,requested.resolution).includes(requested.fps);
+ return !recording||(nativeResolutionCandidates(selected).includes(requested.resolution)&&nativeFpsCandidates(selected,requested.resolution).includes(requested.fps));
 }
 
 export interface CameraCatalogEntry {
