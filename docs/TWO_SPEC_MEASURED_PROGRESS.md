@@ -75,12 +75,12 @@
 | F-06 | Настройки камеры | 0.5 | `src/lib/display-topology.test.ts` |
 | F-07 | Редактор при fold | 0.5 | `src/lib/fold-ui-recovery.test.ts` |
 | F-08 | Tabletop | 1.0 | `src/lib/display-topology.test.ts` |
-| F-09 | Tri-fold одна часть | 0.5 | `src/lib/display-topology.test.ts` |
-| F-10 | Tri-fold две части | 0.5 | `src/lib/display-topology.test.ts` |
+| F-09 | Tri-fold одна часть | 1.0 | `src/lib/fold-camera-adapter.test.ts`, CI #1991 SUCCESS |
+| F-10 | Tri-fold две части | 1.0 | `src/lib/fold-camera-adapter.test.ts`, CI #1991 SUCCESS |
 | F-11 | Tri-fold открыт | 1.0 | `src/lib/display-topology.test.ts` |
 | F-12 | Samsung ограничения | 0.5 | `src/lib/display-topology.test.ts` |
 | F-13 | Huawei XT/XTs | 0.5 | `src/lib/display-topology.test.ts` |
-| F-14 | Flip открыт | 0.5 | `src/lib/display-topology.test.ts` |
+| F-14 | Flip открыт | 1.0 | `src/lib/fold-camera-adapter.test.ts`, CI #1991 SUCCESS |
 | F-15 | Flip полуоткрыт | 1.0 | `src/lib/display-topology.test.ts` |
 | F-16 | Flip cover | 0.5 | `src/lib/display-topology.test.ts` |
 | F-17 | Круглый экран | 0.5 | `src/lib/fold-fullscreen-overlays.test.ts` |
@@ -234,3 +234,6 @@ CI #1984 1458/1458 unit PASS, strict TypeScript FAIL readonly physical IDs, сб
 
 ### 2026-12-03 — подтверждение C-02/C-03
 [CI #1986](https://github.com/BauRP/project-resurrector/actions/runs/47041903599) SUCCESS на 8bda252520c417a9eb1a6dea367eb917b5c82ed6, unit/TS/WebView69/APK/AAB/artifacts PASS. C-02/C-03 1,0 по прямым production React DOM сценариям. C=41,5/43=96,51%, F=29/36=80,56%, общий индекс 70,5/79=89,24%. Не аппаратная приёмка. Пакет 108 добавляет измеренное horizontal tabletop/compact расположение; F-14 остаётся 0,5.
+
+### 2026-12-03 — подтверждение пакета 112
+[CI #1991](https://github.com/BauRP/project-resurrector/actions/runs/47050183770) SUCCESS на e1a93a5ad7de90ceb0c7695d8dfa068df3d91b53. F-09/F-10/F-14 по 1,0 за исполняемый production DOM adapter tri/side/single/tabletop/flat; F 30,5/36=84,72%, C 41,5/43=96,51%, C/F 72/79=91,14%. Это индекс программного покрытия, не OEM и не полная приёмка.

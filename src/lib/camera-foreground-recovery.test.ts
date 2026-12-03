@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { ForegroundReturnEpoch, mayRecoverForegroundPreview,
+import { ForegroundReturnEpoch, mayRecoverForegroundPreview, backgroundCaptureAction,
   type ForegroundPreviewStatus } from "./camera-foreground-recovery";
 
 const live = {getVideoTracks: () => [{readyState:"live"} as MediaStreamTrack]};
@@ -50,4 +50,17 @@ describe("Camera foreground recovery without losing capture on Android fold",()=
     expect(source).toContain("setHotplugRevision(revision => revision + 1)");
     expect(source).not.toContain("foregroundReturn.current.markReturned();\n      s.toggleRecording()");
   });
+});
+
+it("cancels unconfirmed background starts, stops active encoders and never overwrites saving",()=>{
+ expect(backgroundCaptureAction({recording:true,phase:"starting"},false,false)).toBe("cancel");
+ expect(backgroundCaptureAction({recording:true,phase:"recording"},true,false)).toBe("stop");
+ expect(backgroundCaptureAction({recording:true,phase:"starting"},false,true)).toBe("stop");
+ expect(backgroundCaptureAction({recording:false,phase:"saving"},false,true)).toBe("none");
+ expect(backgroundCaptureAction({recording:false,phase:"saved"},false,false)).toBe("none");
+ const source=readFileSync("src/components/multicam/CameraTab.tsx","utf8");
+ expect(source).toContain('window.addEventListener("orientationchange", returned)');
+ expect(source).toContain('window.removeEventListener("orientationchange", returned)');
+ expect(source).toContain("!confirmed || document.hidden || !recordingRequested.current");
+ expect(source).toContain("const action=backgroundCaptureAction(lastRecordingState.current");
 });

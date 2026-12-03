@@ -32,7 +32,7 @@ import { saveRecordedClip } from "@/lib/clip-persistence";
 import { canPublishCaptureStatus, createRecorderStartGuard, createRecordingStopGuard, planRecordingFinalization } from "@/lib/recording-finalization";
 import { verifyStoredClipPlayback, sampleStoredClipDisplayedFps, assessSavedVideoDuration } from "@/lib/clip-playback";
 import { isCameraSwitchBlocked } from "@/lib/camera-device-switch";
-import { ForegroundReturnEpoch } from "@/lib/camera-foreground-recovery";
+import { ForegroundReturnEpoch, backgroundCaptureAction } from "@/lib/camera-foreground-recovery";
 import { CameraHotplugGeneration, confirmSelectedCameraRemoved, verifyCameraPresence,
   confirmSelectedMicrophoneRemoved, verifyMicrophonePresence } from "@/lib/camera-hotplug-recovery";
 import { captureRealDng } from "@/lib/raw-dng";
@@ -184,9 +184,11 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     };
     document.addEventListener("visibilitychange", returned);
     window.addEventListener("pageshow", returned);
+    window.addEventListener("orientationchange", returned);
     return () => {
       document.removeEventListener("visibilitychange", returned);
       window.removeEventListener("pageshow", returned);
+      window.removeEventListener("orientationchange", returned);
     };
   }, []);
   useEffect(() => {
@@ -500,38 +502,45 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     return () => videoTrack.removeEventListener("ended", onEnded);
   }, [stream, s.set]);
   useEffect(() => {
-    const onPageHidden = () => {
-      if (!document.hidden) return;
-      const active = recorderRef.current;
-      if (dualSession.current) {
-        dualSession.current.stop("Приложение ушло в фон; обе записи завершаются");
-        s.set({ recording: false, recordingPhase: "stopping" });
+    const interrupt = (reason:string) => {
+      // Cancel delayed photography and recording intent synchronously:
+      // React may not commit its next render before a late onstart callback.
+      photoCountdown.current?.abort();
+      activePhoto.current?.abort();
+      if(intervalRef.current!==null){
+        window.clearInterval(intervalRef.current);intervalRef.current=null;setIntervalOn(false);
       }
-      if (active && active.state !== "inactive") {
-        stopReasonRef.current = "Приложение ушло в фон; непрерывность WebView-записи не гарантирована. Завершаю текущий сегмент.";
-        s.set({ recording: false, recordingPhase: "stopping" });
+      const active=recorderRef.current;
+      const action=backgroundCaptureAction(lastRecordingState.current,
+        !!active&&active.state!=="inactive",!!dualSession.current||dualSessionStarting.current);
+      recordingRequested.current=false;
+      if(action==="none")return;
+      if(action==="cancel"){
+        recordingStartCancel.current?.();
+        s.set({recording:false,recordingStartedAt:null,paused:false,recordingPhase:"error",captureSaveError:reason});
+        return;
+      }
+      // Stop is idempotent at the recorder/session level. Do not change a
+      // saving phase back to stopping on a second pagehide notification.
+      if(dualSession.current){
+        s.set({recording:false,recordingPhase:"stopping"});
+        dualSession.current.stop(reason);
+      }
+      if(active&&active.state!=="inactive"){
+        stopReasonRef.current ||= reason;
+        s.set({recording:false,recordingPhase:"stopping"});
         recordingStartCancel.current?.();
         recordingStopWatch.current?.();
-        try { active.stop(); } catch (error) {
-          s.set({ recording: false, recordingPhase: "error", captureSaveError: "Ошибка остановки при сворачивании: " + String(error) });
+        try{active.stop();}catch(error){
+          s.set({recording:false,recordingPhase:"error",captureSaveError:"Ошибка остановки при сворачивании: "+String(error)});
         }
       }
     };
-    // pagehide also fires for Activity/WebView teardown where visibilitychange
-    // is omitted. Never promise that a pagehide permits async save to finish.
-    const onPageExit = () => {
-      if (document.hidden) onPageHidden();
-      else {
-        const active = recorderRef.current;
-        if (dualSession.current) dualSession.current.stop("Страница WebView закрывается; сохранение записей не гарантировано");
-        if (active && active.state !== "inactive") {
-          stopReasonRef.current ||= "Страница WebView закрывается; запись могла прерваться";
-          recordingStartCancel.current?.();
-          recordingStopWatch.current?.();
-          try { active.stop(); } catch { /* interruption marker survives */ }
-        }
-      }
+    const onPageHidden = () => {
+      if(document.hidden)interrupt("Приложение ушло в фон; непрерывность WebView-записи не гарантирована. Завершаю текущий сегмент.");
     };
+    // pagehide can arrive without visibilitychange during Activity teardown.
+    const onPageExit = () => interrupt("Страница WebView закрывается; запись могла прерваться");
     document.addEventListener("visibilitychange", onPageHidden);
     window.addEventListener("pagehide", onPageExit);
     return () => {
@@ -591,6 +600,11 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
           s.set({ recordingPhase: "error", captureSaveError: stopReasonRef.current });
         }
       }
+      return;
+    }
+    if(document.hidden){
+      recordingRequested.current=false;
+      if(!active||active.state==="inactive")s.set({recording:false,recordingStartedAt:null,recordingPhase:"error",captureSaveError:"Запуск записи отменён: приложение скрыто"});
       return;
     }
     if (!stream?.getVideoTracks().some((t) => t.readyState === "live") || typeof MediaRecorder === "undefined") {
@@ -700,7 +714,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       };
       recorder.onstart = () => {
         const confirmed = startGuard?.started() ?? false;
-        if (!confirmed || !recordingRequested.current || !cameraMounted.current ||
+        if (!confirmed || document.hidden || !recordingRequested.current || !cameraMounted.current ||
             recordingSessionGeneration.current !== sessionGeneration) {
           // A late OEM onstart after STOP/watchdog/remount must never
           // resurrect recording=true or leave a live orphaned encoder.
@@ -866,6 +880,11 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       return;
     }
     if (dualSession.current || dualSessionStarting.current) return;
+    if(document.hidden){
+      recordingRequested.current=false;
+      s.set({recording:false,recordingStartedAt:null,recordingPhase:"error",captureSaveError:"Запуск двухкамерной записи отменён: приложение скрыто"});
+      return;
+    }
     if (!independentStreamsReady(stream, secondaryStream)) {
       s.set({ recording: false, recordingPhase: "error", captureSaveError: "Dual Camera: две разные живые камеры не подтверждены. Выберите вторую камеру." });
       return;
@@ -879,6 +898,12 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       s.set({ recordingPhase: "starting", captureSaveError: "" });
       const dualStartedAt = Date.now();
       const session = startDualRecording(stream!, secondaryStream!, skew => {
+        if(document.hidden||!recordingRequested.current||!cameraMounted.current){
+          // Synchronous onstart may run before the session ref is assigned.
+          // Defer only this stop so both encoders can be salvaged together.
+          Promise.resolve().then(()=>{if(dualSession.current===session)session.stop("Запуск отменён при уходе в фон");});
+          return;
+        }
         markUnfinishedCapture("dual", dualStartedAt);
         updateCurrentDual({ recording: true, recordingStartedAt: Date.now(), recordingPhase: "recording",
           captureSaveError: "Два кодировщика запущены. Разница старта " + skew + " мс; синхронизация кадров не проверена." });
@@ -1045,7 +1070,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     }
   };
   const capturePhoto = async () => {
-    if (!cameraMounted.current) return;
+    if (!cameraMounted.current || document.hidden) return;
     if (intervalRef.current) { window.clearInterval(intervalRef.current); intervalRef.current = null; setIntervalOn(false); notify("Интервальная съёмка остановлена"); return; }
     // Prevent duplicate countdowns before React disables the shutter.
     if (countdown || photoCountdown.current) return;
@@ -1065,7 +1090,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       if (request.signal.aborted || !cameraMounted.current) return;
       if (s.shoot.interval) {
         intervalRef.current = window.setInterval(() => {
-          if (cameraMounted.current) void shootOnce();
+          if (cameraMounted.current && !document.hidden) void shootOnce();
         }, s.shoot.interval * 1000);
         setIntervalOn(true);
       }

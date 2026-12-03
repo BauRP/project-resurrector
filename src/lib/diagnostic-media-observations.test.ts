@@ -70,3 +70,10 @@ it("rejects conflicting evidence for the same saved export even across a newer i
  installStorage({[EXPORT_OBSERVATION_KEY]:[first,{...first,verifiedSeekFrames:2,downloadsVerifiedAt:140}]});
  expect(readDiagnosticExportObservations()).toEqual([{...first,verifiedSeekFrames:2,downloadsVerifiedAt:140}]);
 });
+
+it("accepts display rotation of the exact MP4 but excludes unrelated decoded dimensions",()=>{
+ const rotated=editor({decodedWidth:1080,decodedHeight:1920});
+ installStorage({[EDITOR_OBSERVATION_KEY]:[rotated,editor({captureId:8,decodedWidth:640,decodedHeight:480})]});
+ expect(readDiagnosticEditorObservations()).toEqual([rotated]);
+ expect(diagnosticExportCandidate(8)).toBeNull();
+});

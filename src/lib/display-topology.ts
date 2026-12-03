@@ -250,6 +250,12 @@ export function verticalFoldCameraLayout(regions:readonly Region[],camera:Region
  if(!panes.length)return null;
  const aligned=panes.every(p=>Math.abs(p.top-panes[0]!.top)<4&&Math.abs(p.height-panes[0]!.height)<4);
  if(!aligned)return null;
+ // Slightly offset OEM pane edges may be reported as aligned. Use their
+ // common vertical intersection so no CSS child can escape its own pane.
+ const commonTop=Math.max(...panes.map(p=>p.top));
+ const commonBottom=Math.min(...panes.map(p=>p.top+p.height));
+ if(commonBottom<=commonTop)return null;
+ for(const pane of panes){pane.top=commonTop;pane.height=commonBottom-commonTop;}
  const usable=(p:Region,width:number)=>p.width>=width&&p.height>=260;
  const first=panes[0],second=panes[1],third=panes[2];
  if(first&&second&&third&&usable(first,260)&&usable(second,230)&&usable(third,230))

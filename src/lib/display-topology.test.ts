@@ -625,3 +625,10 @@ it("uses shell-relative navigation coordinates for measured quad and tabletop co
  expect(code).toContain('Math.max(0,navLeft-shellLeft)+"px"');
  expect(css).toContain('[data-camera-tabletop="true"][data-fold-surface="camera"] .app-shell > .bottom-nav');
 });
+
+it("uses the common visible vertical extent of slightly staggered adjacent fold panels",()=>{
+ const layout=verticalFoldCameraLayout([{left:0,top:60,width:300,height:500},{left:310,top:62,width:290,height:498},{left:610,top:61,width:290,height:499}],{left:0,top:0,width:900,height:700});
+ expect(layout?.kind).toBe("tri");
+ expect(layout?.preview).toEqual({left:0,top:62,width:300,height:498});
+ expect(layout?.controls).toEqual({left:610,top:62,width:290,height:498});
+});

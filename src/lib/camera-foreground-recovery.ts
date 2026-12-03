@@ -38,3 +38,12 @@ export class ForegroundReturnEpoch {
     return mayRecoverForegroundPreview(status);
   }
 }
+
+/** Classify a background/teardown event without reviving capture or
+ * overwriting a durable save that is already in progress. */
+export function backgroundCaptureAction(status:Pick<ForegroundPreviewStatus,"recording"|"phase">,
+ singleActive:boolean,dualActive:boolean):"stop"|"cancel"|"none"{
+ if(status.phase==="saving")return "none";
+ if(singleActive||dualActive)return "stop";
+ return status.recording||status.phase==="starting"||status.phase==="recording"?"cancel":"none";
+}

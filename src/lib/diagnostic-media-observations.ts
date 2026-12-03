@@ -12,6 +12,10 @@ export function validObservation(value:unknown):value is DiagnosticEditorObserva
  const x=value as DiagnosticEditorObservation;
  return positive(x.captureId)&&typeof x.cameraId==="string"&&x.cameraId.length>0&&
  [x.width,x.height,x.fps,x.bytes,x.decodedWidth,x.decodedHeight,x.checkedAt].every(positive)&&
+ // A rotated MP4 may expose display dimensions in the opposite order.
+ // Arbitrarily different dimensions cannot prove this exact planned mode.
+ ((x.decodedWidth===x.width&&x.decodedHeight===x.height)||
+  (x.decodedWidth===x.height&&x.decodedHeight===x.width))&&
  x.bytes>=1024&&x.bytes<=MAX_DIAGNOSTIC_EDITOR_BYTES&&
  (x.verifiedSeekFrames===undefined||[0,1,2].includes(x.verifiedSeekFrames))&&
  (x.durationSeconds===null||(typeof x.durationSeconds==="number"&&Number.isFinite(x.durationSeconds)&&x.durationSeconds>0));
