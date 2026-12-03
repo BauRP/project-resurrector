@@ -167,7 +167,7 @@ function QrFlow() {
     </div>}
     {phase === "scan" && <Scanner label={t("step2")} onCode={(c) => void handleCode(c)} />}
     {phase === "done" && <div className="py-6 text-center"><p className="text-lg font-semibold text-status">{t("connected")} · {peers.length} {t("devices")}</p>{host && <Button className="mt-4 w-full" onClick={() => void makeOffer()}>{t("addCamera")}</Button>}</div>}
-    {(phase === "idle" || phase === "scan") && <div className="mt-3 flex gap-2"><input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={t("pasteCode")} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-xs outline-none" /><Button size="sm" variant="secondary" disabled={!paste} onClick={() => void handleCode(paste)}>{t("apply")}</Button></div>}
+    {(phase === "idle" || phase === "scan") && <div className="connect-paste-row mt-3 flex gap-2"><input value={paste} onChange={(e) => setPaste(e.target.value)} aria-label={t("pasteCode")} placeholder={t("pasteCode")} className="h-9 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-xs outline-none" /><Button size="sm" variant="secondary" disabled={!paste} onClick={() => void handleCode(paste)}>{t("apply")}</Button></div>}
     {error && <p className="mt-3 text-center text-sm text-record">{error}</p>}
   </div>;
 }

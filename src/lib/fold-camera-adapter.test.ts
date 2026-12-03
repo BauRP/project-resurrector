@@ -65,6 +65,27 @@ describe("production fold adapter through native callbacks",()=>{
    expect(root.style.getPropertyValue("--camera-single-height")).toBe("");
    expect(root.dataset["compactControls"]).toBeUndefined();
    expect(root.style.getPropertyValue("--help-safe-width")).toBe("400px");
+   // Actual active cover window, not an inferred device model or extra pane.
+   w=300;h=400;cameraWidth=300;cameraHeight=280;setWindow();
+   emit!({...topology(w,h,7,[]),webViewBoundsPx:{left:0,top:0,right:w,bottom:h}});
+   expect(root.dataset["foldRegions"]).toBe("1");
+   expect(root.dataset["cameraSplit"]).toBe("none");
+   expect(root.dataset["compactControls"]).toBe("true");
+   expect(root.style.getPropertyValue("--help-safe-width")).toBe("300px");
+   expect(root.style.getPropertyValue("--camera-control-pane-width")).toBe("");
+   // OEM exposes two real panes; the third is outside the active window.
+   w=600;h=720;cameraWidth=600;cameraHeight=600;setWindow();
+   emit!({...topology(900,h,8,[vertical(300,h),vertical(610,h)]),
+     webViewBoundsPx:{left:0,top:0,right:600,bottom:h}});
+   expect(root.dataset["foldRegions"]).toBe("2");
+   expect(root.dataset["cameraSplit"]).toBe("side");
+   expect(root.style.getPropertyValue("--camera-control-pane-width")).toBe("290px");
+   // A third region is allowed only when Android actually exposes it.
+   w=900;cameraWidth=900;setWindow();
+   emit!({...topology(w,h,9,[vertical(300,h),vertical(610,h)]),
+     webViewBoundsPx:{left:0,top:0,right:w,bottom:h}});
+   expect(root.dataset["foldRegions"]).toBe("3");
+   expect(root.dataset["cameraSplit"]).toBe("tri");
    expect(document.querySelector(".camera-screen")).toBe(camera);
   }finally{
    dispose?.();delete root.dataset["activeMulticamTab"];
@@ -203,6 +224,8 @@ describe("production fold adapter through native callbacks",()=>{
    expect(css("--tablet-camera-preview-width")).toBe("740px");
    expect(css("--tablet-camera-controls-left")).toBe("860px");
    expect(css("--tablet-measured-rail-width")).toBe("260px");
+   expect(root.dataset["compactControls"]).toBe("true");
+   expect(css("--help-safe-width")).toBe("1000px");
    expect(css("--tablet-camera-height")).toBe("680px");
    viewport.offsetTop=100;viewport.height=640;emit!(topology(w,h,2,[]));
    expect(css("--tablet-camera-top")).toBe("40px");
@@ -223,6 +246,10 @@ describe("production fold adapter through native callbacks",()=>{
    cw=1200;emit!(topology(w,h,5,[]));
    expect(root.dataset["tabletLayout"]).toBe("landscape");
    expect(css("--tablet-camera-preview-width")).toBe("888px");
+   expect(root.dataset["compactControls"]).toBe("true");
+   root.dataset["activeMulticamTab"]="settings";
+   emit!(topology(w,h,6,[]));
+   expect(root.dataset["compactControls"]).toBeUndefined();
    expect(document.querySelector(".camera-settings-sheet")).toBe(sheet);
   }finally{
    dispose?.();delete root.dataset["activeMulticamTab"];

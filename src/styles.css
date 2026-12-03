@@ -2900,3 +2900,41 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-compact-controls="true"] .editor-color-label {
   min-width:0;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere;
 }
+
+/* A narrow measured camera rail is independent of the full tablet window.
+ * Keep the existing one-column landscape dock; only reflow its children. */
+:root[data-compact-controls="true"][data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-record-dock > div > div {
+  flex-wrap:wrap;min-width:0;max-width:100%;
+}
+:root[data-compact-controls="true"] .camera-settings-sheet .camera-setting-row > *,
+:root[data-compact-controls="true"] .camera-settings-sheet .camera-setting-row > span,
+:root[data-compact-controls="true"] .camera-settings-sheet .camera-setting-row > div {
+  min-width:0;max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .connect-fold-modal > * {
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-role-switch {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-role-switch button {
+  flex:1 1 100%;min-width:0;min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-choice {
+  gap:.5rem;min-width:0;min-height:44px;white-space:normal;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-choice > * {
+  min-width:0;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .connect-fold-modal input {
+  min-width:0;max-width:100%;min-height:44px;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-session-id {
+  overflow-wrap:anywhere;letter-spacing:normal;font-size:clamp(1rem,5vw,2rem);
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-paste-row {
+  flex-wrap:wrap;
+}
+:root[data-compact-controls="true"] .connect-fold-modal .connect-paste-row button {
+  min-height:44px;max-width:100%;white-space:normal;
+}

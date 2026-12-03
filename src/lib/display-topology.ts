@@ -484,6 +484,7 @@ export function startDisplayAdaptation(): () => void {
     }else clearCompactControls();
   };
   let helpFallback:Region|null=null;
+  let compactFallback:Region|null=null;
   const width = () => window.innerWidth;
   const height = () => window.innerHeight;
   let lastGoodWidth: number | null = null;
@@ -556,7 +557,7 @@ export function startDisplayAdaptation(): () => void {
       for(const axis of ["left","top","width","height"] as const)writeCss("--round-safe-"+axis,roundBounds[axis]+"px");
     }else clearRoundLayout();
     helpFallback=visibleBounds;
-    if(!hasFoldBounds){publishHelpBounds(visibleBounds);publishCompactControls(visibleBounds);}
+    if(!hasFoldBounds)publishHelpBounds(visibleBounds);
     const usableHeight=visibleBounds.height;
     const windowHeight=usableHeight<480?"short":"regular";
     if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
@@ -592,6 +593,13 @@ export function startDisplayAdaptation(): () => void {
       ?shellRelativeDialogBounds(measuredShell,visibleBounds):visibleBounds;
     const rail=tabletCameraRailWidth(tabletMode,cameraVisible?.width??tabletBounds.width);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
+    // The tablet controls rail may be narrow even in a wide window.
+    // Use its measured width for camera control reflow, not for body dialogs.
+    const cameraTab=root.dataset["activeMulticamTab"]==="camera"||
+      (!root.dataset["activeMulticamTab"]&&!!camera);
+    compactFallback=cameraTab&&rail!==null&&cameraVisible
+      ?{...visibleBounds,width:rail,height:cameraVisible.height}:visibleBounds;
+    if(!hasFoldBounds)publishCompactControls(compactFallback);
     const cameraVars:Record<string,number>=rail!==null&&cameraVisible?{
       "--tablet-camera-preview-left":cameraVisible.left,
       "--tablet-camera-preview-width":cameraVisible.width-rail,
@@ -710,7 +718,8 @@ export function startDisplayAdaptation(): () => void {
     // expansion, Camera HUD tap or editor panel animation. It preserves
     // genuine fold observations above, including non-separating postures.
     if (geometry.hinges.length === 0) {
-      if(helpFallback){publishHelpBounds(helpFallback);publishCompactControls(helpFallback);}
+      if(helpFallback)publishHelpBounds(helpFallback);
+      if(compactFallback)publishCompactControls(compactFallback);
       if (root.dataset["foldWorkspace"] !== "normal") root.dataset["foldWorkspace"] = "normal";
       if (root.dataset["cameraSplit"] !== "none") root.dataset["cameraSplit"] = "none";
       if (root.dataset["cameraTabletop"] !== "false") root.dataset["cameraTabletop"] = "false";
