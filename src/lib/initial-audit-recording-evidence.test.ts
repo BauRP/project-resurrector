@@ -93,7 +93,14 @@ it("rejects contradictory audio evidence for the same finalized diagnostic captu
 it("resumes across lenses instead of exhausting a preferred lens and finds current cameras behind stale history",()=>{
  const a={cameraId:"rear",size:"1920x1080",fps:30,recorded:true},b={...a,size:"1280x720",recorded:false},c={...b,cameraId:"front"};
  expect(orderInitialAuditModes([a,b,c],match([row]))).toEqual([c,b,a]);
- const stale=Object.fromEntries(Array.from({length:70},(_,i)=>["old-"+i,{...passport.cameras.rear,cameraId:"old-"+i}]));
- const current={...passport,activeCameraIds:["rear"],cameras:{...stale,...passport.cameras}};
+ const stale:CameraAuditCheckpoint["cameras"]=Object.fromEntries(Array.from({length:70},(_,i)=>["old-"+i,{...passport.cameras["rear"]!,cameraId:"old-"+i}] as const));
+ const current:CameraAuditCheckpoint={...passport,activeCameraIds:["rear"],cameras:{...stale,...passport.cameras}};
  expect(matchInitialAuditRecordings(current,{entries:[row],maxEntries:24,omittedEarlier:0})[0]?.state).toBe("recorded");
+});
+
+it("does not treat missing legacy audio metadata as contradictory to a complete genuine recording",()=>{
+ const {audioRequested:_,...legacy}=row;
+ expect(match([{...legacy,evidenceVersion:1},row])[0]?.state).toBe("recorded");
+ expect(match([row,{...legacy,evidenceVersion:1}])[0]?.state).toBe("recorded");
+ expect(match([row,{...row,audioRequested:true}])).toEqual([]);
 });

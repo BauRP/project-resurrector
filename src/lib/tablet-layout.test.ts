@@ -221,3 +221,8 @@ it("falls back from portrait or square tablet when the visible pane is too narro
   expect(decide({...base,visibleWidth:600})).toBe("portrait");
  }
 });
+
+it("does not retain a wide camera rail during the transition into a narrow visible window",()=>{
+ expect(tabletCameraRailWidth("landscape",599)).toBeNull();
+ expect(tabletCameraRailWidth("landscape",600)).toBe(200);
+});

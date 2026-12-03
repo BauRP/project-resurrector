@@ -5,7 +5,7 @@ type Profile = Pick<NativeCameraProfile,"sizes"|"fpsRanges"|"videoOutputSizes">;
 /** Candidate sensor FPS only; neither recording nor codec operation is proved. */
 export function nativeFpsCandidates(camera:Profile|null|undefined,size:string):number[]{
  if(!camera||!Array.isArray(camera.sizes)||!Array.isArray(camera.videoOutputSizes)||!Array.isArray(camera.fpsRanges))return [];
- const outputs=camera.videoOutputSizes.filter(x=>x&&Number.isSafeInteger(x.width)&&Number.isSafeInteger(x.height)&&x.width>0&&x.height>0&&x.width+"x"+x.height===size);
+ const outputs=camera.videoOutputSizes.filter(x=>x&&Number.isSafeInteger(x.width)&&Number.isSafeInteger(x.height)&&x.width>=80&&x.height>=80&&x.width<=8192&&x.height<=8192&&x.width+"x"+x.height===size);
  if(!outputs.length||!camera.sizes.includes(size))return [];
  // When the OEM repeats an output size with conflicting timing, intersect
  // its restrictions. An invalid explicit bound cannot authorize a mode.

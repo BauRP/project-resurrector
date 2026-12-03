@@ -576,3 +576,11 @@ it("keeps empty fold/tablet visible bounds within the shell during disjoint view
  expect(foldVisibleContentBounds(shell,shell,60,{offsetLeft:900,width:100,offsetTop:900,height:100})).toEqual({left:680,top:680,width:0,height:0});
  expect(shellRelativeDialogBounds(shell,{left:680,top:680,width:0,height:0})).toEqual({left:600,top:640,width:0,height:0});
 });
+
+it("uses the visible intersection, not the full shell, when no fold workspace is selected",()=>{
+ const shell={left:80,top:40,width:600,height:640};
+ expect(foldVisibleContentBounds(shell,shell,60,{offsetLeft:180,width:200,offsetTop:120,height:200})).toEqual({left:180,top:120,width:200,height:200});
+ const code=readFileSync("src/lib/display-topology.ts","utf8");
+ expect(code).toContain("(workspace?.left??contentBounds.left)-shellLeft");
+ expect(code).toContain("(workspace?.width??contentBounds.width)");
+});

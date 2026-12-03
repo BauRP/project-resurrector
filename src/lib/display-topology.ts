@@ -580,8 +580,8 @@ export function startDisplayAdaptation(): () => void {
       return;
     }
     if (root.dataset["foldWorkspace"] !== (workspace ? "pane" : "normal")) root.dataset["foldWorkspace"] = workspace ? "pane" : "normal";
-    writeCss("--fold-work-left",Math.max(0,(workspace?.left??shellLeft)-shellLeft)+"px");
-    writeCss("--fold-work-width",(workspace?.width??shellWidth)+"px");
+    writeCss("--fold-work-left",Math.max(0,(workspace?.left??contentBounds.left)-shellLeft)+"px");
+    writeCss("--fold-work-width",(workspace?.width??contentBounds.width)+"px");
     writeCss("--fold-work-height",(workspace?.height??contentBounds.height)+"px");
     // Fixed descendants of the transformed app shell use shell-relative
     // coordinates. The measured workspace remains in viewport coordinates

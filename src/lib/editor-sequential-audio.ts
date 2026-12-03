@@ -48,6 +48,17 @@ export function mixedTimelineStreamingAudio(parts:readonly SequentialAudioPart[]
  const candidates=parts.filter(part=>fullTimelineStreamingAudio([part],duration)!==null);
  return candidates.length===1?candidates[0]!:null;
 }
+/** Up to three independently clocked full forward soundtracks; the existing
+ * planner already bounds simultaneous separately audible clips to three. */
+export function fullTimelineStreamingAudioParts(parts:readonly SequentialAudioPart[],duration:number):SequentialAudioPart[]{
+ const candidates=parts.filter(part=>fullTimelineStreamingAudio([part],duration)!==null);
+ if(candidates.length>3)throw Error("Одновременно допускаются не более трёх потоковых звуковых дорожек.");
+ return candidates;
+}
+export function streamingAudioInSync(part:SequentialAudioPart,timelineTime:number,sourceTime:number,ended:boolean):boolean{
+ const expected=streamingAudioSourceTime(part,timelineTime),speed=part.speed??1;
+ return Number.isFinite(sourceTime)&&Number.isFinite(expected)&&Number.isFinite(speed)&&speed>=.25&&speed<=4&&Math.abs(sourceTime-expected)/speed<=.25&&(!ended||expected+.12>=part.out);
+}
 export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);
 }
@@ -98,7 +109,7 @@ export function parsePcmWavHeader(bytes:ArrayBuffer,fileSize:number):PcmWav|null
    if(encoding===0xfffe){
     // WAVE_FORMAT_EXTENSIBLE: reject unknown channel layouts or reduced
     // valid-bit precision instead of interpreting the wrong sample format.
-    if(size<40||offset+40>v.byteLength||v.getUint16(offset+16,true)<22||v.getUint16(offset+18,true)!==bits)return null;
+    if(size<40||offset+40>v.byteLength||v.getUint16(offset+16,true)<22||v.getUint16(offset+16,true)>size-18||v.getUint16(offset+18,true)!==bits)return null;
     const mask=v.getUint32(offset+20,true);
     if(mask!==0&&mask!==(channels===1?4:3))return null;
     const tail=[0,0,16,0,128,0,0,170,0,56,155,113];

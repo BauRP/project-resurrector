@@ -164,3 +164,9 @@ it("keeps small genuinely declared camera output sizes selectable without invent
  expect(validNativeSelection(low,"96x96",25)).toEqual({size:"96x96",fps:25,choices:[24,25,30]});
  expect(validNativeSelection({...low,sizes:["20x20"]},"20x20",30)).toEqual({size:"",fps:0,choices:[]});
 });
+
+it("uses the same supported dimensions for candidate discovery and recording revalidation",()=>{
+ const p={cameraId:"rear",sizes:["20x20","9999x9999","96x96"],fpsRanges:["15-30"],videoOutputSizes:[{width:20,height:20},{width:9999,height:9999},{width:96,height:96}]};
+ for(const resolution of ["20x20","9999x9999"]){const selection={camera:"rear",resolution,fps:30};expect(nativeFpsCandidates(p,resolution)).toEqual([]);expect(nativeCaptureSelectionIsCurrent(selection,selection,[p],true)).toBe(false);}
+ expect(nativeFpsCandidates(p,"96x96")).toEqual([24,25,30]);
+});

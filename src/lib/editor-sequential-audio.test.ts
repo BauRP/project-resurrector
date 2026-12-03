@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,streamingAudioInSync,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -261,6 +261,15 @@ it("reads real IEEE float WAV and extensible float samples in reverse without a 
   expect([...result.buffer.getChannelData(0)]).toEqual([.75,-.25]);
   if(bits===32)v.setFloat32(offset,NaN,true);else v.setFloat64(offset,Infinity,true);
   await expect(readPcmWavTrim(new Blob([bytes]),wav,part,audio,128,async task=>task)).rejects.toThrow();
-  if(extensible){v.setUint8(59,0);expect(parsePcmWavHeader(bytes.slice(0,offset),bytes.byteLength)).toBeNull();}
+  if(extensible){v.setUint16(36,23,true);expect(parsePcmWavHeader(bytes.slice(0,offset),bytes.byteLength)).toBeNull();v.setUint16(36,22,true);v.setUint8(59,0);expect(parsePcmWavHeader(bytes.slice(0,offset),bytes.byteLength)).toBeNull();}
  }
+});
+
+it("selects three full streaming tracks with independent trims, tempo and end-of-file guards",()=>{
+ const a={mediaId:"a",start:0,in:40,out:100,speed:2},b={mediaId:"b",start:0,in:5,out:35},c={mediaId:"a",start:0,in:0,out:15,speed:.5};
+ expect(fullTimelineStreamingAudioParts([a,b,c,{...a,reverse:true}],30)).toEqual([a,b,c]);
+ expect(()=>fullTimelineStreamingAudioParts([a,b,c,{...b,mediaId:"d"}],30)).toThrow();
+ expect(streamingAudioInSync(a,10,60,false)).toBe(true);expect(streamingAudioInSync(b,10,15,false)).toBe(true);expect(streamingAudioInSync(c,10,5,false)).toBe(true);
+ expect(streamingAudioInSync(c,10,5.2,false)).toBe(false);expect(streamingAudioInSync(a,10,60,true)).toBe(false);
+ expect(streamingAudioInSync(a,30,100,true)).toBe(true);expect(streamingAudioInSync(b,10,NaN,false)).toBe(false);
 });

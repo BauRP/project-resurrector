@@ -31,14 +31,17 @@ export function confirmedInitialAuditRecordingRow(row:Record<string,unknown>):bo
 /** Reused by all diagnostic stages; one capture ID must identify one mode and
  * one finalized file. Exact duplicate archive/journal rows are harmless. */
 export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[]):Set<number>{
- const identities=new Map<number,string>(),finalized=new Map<number,string>(),conflicts=new Set<number>();
+ const identities=new Map<number,string>(),finalized=new Map<number,string>(),audioFlags=new Map<number,boolean>(),conflicts=new Set<number>();
  for(const row of rows){
   if(!row||!positiveInt(row["captureId"]))continue;
   const id=row["captureId"], mode=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
   const old=identities.get(id); if(old!==undefined&&old!==mode)conflicts.add(id);
   identities.set(id,mode);
   if(row["state"]==="saved"&&positiveInt(row["savedAt"])&&positiveInt(row["savedBytes"])){
-   const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true,row["audioRequested"]]);
+   const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true]);
+   // Legacy rows without a microphone flag cannot prove or contradict it.
+   const audio=row["audioRequested"];
+   if(typeof audio==="boolean"){const previous=audioFlags.get(id);if(previous!==undefined&&previous!==audio)conflicts.add(id);audioFlags.set(id,audio);}
    const prior=finalized.get(id); if(prior!==undefined&&prior!==file)conflicts.add(id);
    finalized.set(id,file);
   }

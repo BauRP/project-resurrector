@@ -13,7 +13,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,mixedTimelineStreamingAudio,shouldStreamSequentialAudio,streamingAudioSourceTime,type SequentialAudioPart,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,fullTimelineStreamingAudioParts,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -295,7 +295,7 @@ export async function renderSequentialVideoWebm(
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
   let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
   let preparedAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
-  let soundtrack:HTMLAudioElement|null=null,soundtrackPart:SequentialAudioPart|null=null,soundtrackUrl:string|null=null,soundtrackNode:MediaElementAudioSourceNode|null=null;
+  const soundtracks:{element:HTMLAudioElement;part:SequentialAudioPart;url:string;node:MediaElementAudioSourceNode|null}[]=[];
   let audioClock=0,videoClock=0;
   let frame=0, watchdog:ReturnType<typeof setTimeout>|null=null;
   let stopped=false,completed=false,partIndex=0,switching=false;
@@ -309,7 +309,7 @@ export async function renderSequentialVideoWebm(
     pendingWork.abort();
     stopSequentialAudio(scheduled);scheduled=[];
     rejectFinish?.(Error(reason));
-    try { video.pause();layerVideo?.pause();soundtrack?.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
+    try { video.pause();layerVideo?.pause();for(const track of soundtracks)track.element.pause();if(recorder?.state!=="inactive")recorder?.stop(); }
     catch {/* cleanup in finally */}
   };
   const abort=()=>stop("Экспорт отменён или приложение закрыто.");
@@ -405,8 +405,8 @@ export async function renderSequentialVideoWebm(
     }
     paintSequentialComposite(ctx,video,layerVideo,current,plan.overlays,output.width,output.height,current.timelineStart,plan.transitions);
   };
-  const seekSoundtrack=async(timelineTime:number)=>{
-    const element=soundtrack,part=soundtrackPart;if(!element||!part)return;
+  const seekSoundtrack=async(track:typeof soundtracks[number],timelineTime:number)=>{
+    const {element,part}=track;
     const target=streamingAudioSourceTime(part,timelineTime);
     element.pause();
     if(Math.abs(element.currentTime-target)>.01||element.seeking){
@@ -427,8 +427,8 @@ export async function renderSequentialVideoWebm(
   };
   const playCurrent=async(message:string)=>{
     const current=plan.parts[partIndex]!;
-    await seekSoundtrack(current.timelineStart);
-    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...(soundtrack?[soundtrack.play()]:[])]),4500,message);
+    await Promise.all(soundtracks.map(track=>seekSoundtrack(track,current.timelineStart)));
+    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...soundtracks.map(track=>track.element.play())]),4500,message);
   };
   const scheduleCurrentAudio=()=>{
     if(!audio||!audioDest||!preparedAudio.length)return;
@@ -442,10 +442,9 @@ export async function renderSequentialVideoWebm(
     stopSequentialAudio(scheduled);scheduled=[];
     const current=plan.parts[partIndex]!;
     if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
-    if(soundtrack&&soundtrackPart){
-      const expected=streamingAudioSourceTime(soundtrackPart,current.timelineEnd);
-      if(soundtrack.error||Math.abs(soundtrack.currentTime-expected)/(soundtrackPart.speed??1)>.25){stop("Звуковая дорожка не завершилась синхронно.");return;}
-      soundtrack.pause();
+    for(const {element,part} of soundtracks){
+      if(element.error||!streamingAudioInSync(part,current.timelineEnd,element.currentTime,element.ended)){stop("Звуковая дорожка не завершилась синхронно.");return;}
+      element.pause();
     }
     if(partIndex===plan.parts.length-1){
       completed=true;
@@ -481,9 +480,8 @@ export async function renderSequentialVideoWebm(
     if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
     }
-    if(soundtrack&&soundtrackPart){
-      const expected=streamingAudioSourceTime(soundtrackPart,part.timelineStart+Math.max(0,position));
-      if(soundtrack.error||Math.abs(soundtrack.currentTime-expected)/(soundtrackPart.speed??1)>.25||(soundtrack.ended&&expected+.12<soundtrackPart.out)){stop("Потоковый звук и видео потеряли синхронизацию.");return;}
+    for(const track of soundtracks){
+      if(track.element.error||!streamingAudioInSync(track.part,part.timelineStart+Math.max(0,position),track.element.currentTime,track.element.ended)){stop("Потоковый звук и видео потеряли синхронизацию.");return;}
     }
     // Switching and finalization are checked before render throttling.
     if(position>=part.timelineEnd-part.timelineStart){
@@ -526,21 +524,26 @@ export async function renderSequentialVideoWebm(
     }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
-      const candidate=mixedTimelineStreamingAudio(plan.audioParts,plan.duration);
-      const loadAudio=audioLoader;
-      const original=candidate?await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился"):null;
-      if(candidate&&original&&shouldStreamSequentialAudio(original,audio.sampleRate)){
-        const element=document.createElement("audio");soundtrack=element;soundtrackPart=candidate;
+      const candidates=fullTimelineStreamingAudioParts(plan.audioParts,plan.duration);
+      const loadAudio=audioLoader,loaded=new Map<string,SequentialAudioSource>();
+      for(const candidate of candidates){
+        let original=loaded.get(candidate.mediaId);
+        if(!original){original=await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился");loaded.set(candidate.mediaId,original);}
+        if(!shouldStreamSequentialAudio(original,audio.sampleRate))continue;
+        const element=document.createElement("audio"),url=URL.createObjectURL(original.blob);
+        const track:{element:HTMLAudioElement;part:SequentialAudioPart;url:string;node:MediaElementAudioSourceNode|null}={element,part:candidate,url,node:null};
+        soundtracks.push(track);
         element.preload="auto";element.style.cssText=video.style.cssText;document.body.appendChild(element);
-        soundtrackUrl=URL.createObjectURL(original.blob);
         const metadata=new Promise<void>((resolve,reject)=>{element.onloadedmetadata=()=>resolve();element.onerror=()=>reject(Error("Длинный звук не декодируется."));});
-        element.src=soundtrackUrl;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
+        element.src=url;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
         element.onloadedmetadata=null;
         if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
-        soundtrackNode=audio.createMediaElementSource(element);soundtrackNode.connect(audioDest);
+        track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
       }
-      const pcmParts=soundtrackPart?plan.audioParts.filter(p=>p!==soundtrackPart):plan.audioParts;
-      preparedAudio=await prepareSequentialAudio(pcmParts,id=>candidate&&original&&id===candidate.mediaId?Promise.resolve(original):loadAudio(id),audio,bounded);
+      const streamed=new Set(soundtracks.map(track=>track.part));
+      const pcmParts=plan.audioParts.filter(part=>!streamed.has(part));
+      preparedAudio=await prepareSequentialAudio(pcmParts,id=>{const original=loaded.get(id);return original?Promise.resolve(original):loadAudio(id);},audio,bounded);
+      loaded.clear();
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
@@ -599,8 +602,12 @@ export async function renderSequentialVideoWebm(
     if(currentUrl)URL.revokeObjectURL(currentUrl);
     if(layerVideo){layerVideo.pause();layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;layerVideo.removeAttribute("src");layerVideo.load();layerVideo.remove();}
     if(layerUrl)URL.revokeObjectURL(layerUrl);
-    if(soundtrack){soundtrack.pause();soundtrack.onloadedmetadata=null;soundtrack.onseeked=null;soundtrack.oncanplay=null;soundtrack.onerror=null;soundtrack.removeAttribute("src");soundtrack.load();soundtrack.remove();}
-    soundtrackNode?.disconnect();if(soundtrackUrl)URL.revokeObjectURL(soundtrackUrl);
+    for(const {element,node,url} of soundtracks){
+      try{element.pause();element.onloadedmetadata=null;element.onseeked=null;element.oncanplay=null;element.onerror=null;element.removeAttribute("src");element.load();element.remove();}catch{/* release all remaining tracks */}
+      try{node?.disconnect();}catch{/* disconnected */}
+      URL.revokeObjectURL(url);
+    }
+    soundtracks.length=0;
     if(audio)void audio.close().catch(()=>undefined);
   }
 }
