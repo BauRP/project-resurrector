@@ -57,11 +57,23 @@ const numericMap=(v:unknown):Record<string,number>|undefined=>{
   const entries=Object.entries(v).filter(([k,x])=>/^[a-zA-Z]{1,30}$/.test(k)&&finite(x,-1000,1000)).slice(0,30);
   return Object.fromEntries(entries) as Record<string,number>;
 };
+/** Invalid recovered crops must never reach renderer division by width/height.
+ * Preserve valid normalized legacy crops, including those smaller than the
+ * current editor's interactive 10% minimum. Original media is untouched. */
+function validCommittedCrop(value:unknown):Record<string,number>|undefined {
+  if(!plain(value))return undefined;
+  const {x,y,w,h}=value;
+  if(!finite(x,0,100)||!finite(y,0,100)||!finite(w,Number.EPSILON,100)||
+    !finite(h,Number.EPSILON,100)||x+w>100.000001||y+h>100.000001||
+    100-x<=0||100-y<=0)return undefined;
+  return {x,y,w:Math.min(w,100-x),h:Math.min(h,100-y)};
+}
 function cleanItem(v:AnyRecord):AnyRecord {
+  const crop=validCommittedCrop(v["crop"]);
   return {id:v["id"],mediaId:v["mediaId"],kind:v["kind"],track:v["track"],start:v["start"],
     in:v["in"],out:v["out"],speed:v["speed"],reverse:v["reverse"],scale:v["scale"],
     posX:v["posX"],opacity:v["opacity"],look:v["look"],
-    ...(numericMap(v["crop"])?{crop:numericMap(v["crop"])}:{}),
+    ...(crop?{crop}:{}),
     ...(numericMap(v["color"])?{color:numericMap(v["color"])}:{})};
 }
 function cleanOverlay(v:AnyRecord):AnyRecord {

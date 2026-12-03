@@ -1153,11 +1153,11 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     {!clean && s.audioUi && <AudioRail stream={stream} />}
 
     <AnimatePresence>{hud && !clean && <motion.div key={hud} initial={{ opacity: 0, y: -6, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={{ type: "spring", stiffness: 420, damping: 32 }} className="glass-panel absolute inset-x-3 top-12 z-30 rounded-xl p-3 text-xs">
-      {hud === "shutter" && <MicroSlider label={<LongPressLabel tipKey="shutter" onOpen={setTipKey}>{t("shutter")}</LongPressLabel>} help="shutter" value={`${s.shutter}s`} v={Math.max(0, SHUTTERS.indexOf(s.shutter))} min={0} max={SHUTTERS.length - 1} on={(i) => s.set({ shutter: SHUTTERS[i] ?? "1/48" })} />}
+      {hud === "shutter" && <MicroSlider accessibleName={t("shutter")} label={<LongPressLabel tipKey="shutter" onOpen={setTipKey}>{t("shutter")}</LongPressLabel>} help="shutter" value={`${s.shutter}s`} v={Math.max(0, SHUTTERS.indexOf(s.shutter))} min={0} max={SHUTTERS.length - 1} on={(i) => s.set({ shutter: SHUTTERS[i] ?? "1/48" })} />}
       {hud === "iso" && camCaps && !camCaps.iso && <p className="text-muted-foreground">ISO · {NS}</p>}
       {hud === "wb" && camCaps && !camCaps.whiteBalance && !camCaps.colorTemperature && <p className="text-muted-foreground">Баланс белого · {NS} (только предпросмотр)</p>}
-      {hud === "iso" && (!camCaps || camCaps.iso) && <MicroSlider label={<span className="flex items-center gap-1">ISO<HelpDot id="manualIso" /></span>} value={s.capture.iso ?? "Авто"} v={s.capture.iso ?? 100} min={50} max={3200} step={50} on={(iso) => s.set({ capture: { ...s.capture, iso }, isoLock: true })} onAuto={() => s.set({ capture: { ...s.capture, iso: null }, isoLock: false })} />}
-      {hud === "wb" && <MicroSlider label={<span className="flex items-center gap-1">Баланс белого<HelpDot id="wbKelvin" /></span>} value={s.wbKelvin ? `${s.wbKelvin}K` : "Авто"} v={s.wbKelvin ?? 5600} min={2500} max={8000} step={100} on={(wbKelvin) => s.set({ wbKelvin, wbLock: true })} onAuto={() => s.set({ wbKelvin: null, wbLock: false })} />}
+      {hud === "iso" && (!camCaps || camCaps.iso) && <MicroSlider accessibleName="ISO" label={<span className="flex items-center gap-1">ISO<HelpDot id="manualIso" /></span>} value={s.capture.iso ?? "Авто"} v={s.capture.iso ?? 100} min={50} max={3200} step={50} on={(iso) => s.set({ capture: { ...s.capture, iso }, isoLock: true })} onAuto={() => s.set({ capture: { ...s.capture, iso: null }, isoLock: false })} />}
+      {hud === "wb" && <MicroSlider accessibleName="Баланс белого" label={<span className="flex items-center gap-1">Баланс белого<HelpDot id="wbKelvin" /></span>} value={s.wbKelvin ? `${s.wbKelvin}K` : "Авто"} v={s.wbKelvin ?? 5600} min={2500} max={8000} step={100} on={(wbKelvin) => s.set({ wbKelvin, wbLock: true })} onAuto={() => s.set({ wbKelvin: null, wbLock: false })} />}
       {hud === "grid" && <div className="flex items-center gap-1"><HelpDot id="grid" />{GRIDS.map((g) => <button key={g.id} onClick={() => s.set({ grid: g.id })} className={`flex-1 rounded-md px-1 py-1.5 text-[10px] ${s.grid === g.id ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{g.label}</button>)}</div>}
     </motion.div>}</AnimatePresence>
 
@@ -1183,7 +1183,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       <Accordion title="Объектив">
         <div className="space-y-3">
           <div className="camera-setting-row flex items-center justify-between gap-2"><span className="flex items-center gap-1.5"><LongPressLabel tipKey="anamorphic" onOpen={setTipKey}>{t("anamorphic")}</LongPressLabel><HelpDot id="anamorphic" /></span><div className="flex gap-1">{["off", "1.33x", "1.55x"].map((v) => <button key={v} aria-pressed={s.anamorphic === v} onClick={() => s.set({ anamorphic: v })} className={`rounded-md px-2 py-1 ${s.anamorphic === v ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{v === "off" ? "Выкл" : v}</button>)}</div></div>
-          <MicroSlider label={<LongPressLabel tipKey="distortion" onOpen={setTipKey}>{t("lens")}</LongPressLabel>} help="distortion" value={s.distortion} v={s.distortion} min={-50} max={50} on={(distortion) => s.set({ distortion })} />
+          <MicroSlider accessibleName={t("lens")} label={<LongPressLabel tipKey="distortion" onOpen={setTipKey}>{t("lens")}</LongPressLabel>} help="distortion" value={s.distortion} v={s.distortion} min={-50} max={50} on={(distortion) => s.set({ distortion })} />
           <Button size="sm" variant={s.touchLocked ? "default" : "outline"} className="w-full" onPointerDown={() => s.set({ touchLocked: true })} onPointerUp={() => s.set({ touchLocked: false })} onPointerLeave={() => s.set({ touchLocked: false })}><Maximize /> {t("holdLock")}</Button>
         </div>
       </Accordion>
@@ -1253,8 +1253,8 @@ export function Accordion({ title, help, defaultOpen = false, children }: { titl
   </div>;
 }
 
-function MicroSlider({ label, help, value, v, min, max, step = 1, on, onAuto }: { label: React.ReactNode; help?: string; value: React.ReactNode; v: number; min: number; max: number; step?: number; on: (v: number) => void; onAuto?: () => void }) {
-  return <div><div className="camera-setting-row mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider aria-label={typeof label==="string"?label:undefined} value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
+function MicroSlider({ label, accessibleName, help, value, v, min, max, step = 1, on, onAuto }: { label: React.ReactNode; accessibleName?: string; help?: string; value: React.ReactNode; v: number; min: number; max: number; step?: number; on: (v: number) => void; onAuto?: () => void }) {
+  return <div><div className="camera-setting-row mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider aria-label={accessibleName??(typeof label==="string"?label:undefined)} value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
 }
 function ToolButton({ active, onTap, onLong, children }: { active: boolean; onTap: () => void; onLong: () => void; children: React.ReactNode }) {
   const handlers = useLongPress(onLong, onTap);

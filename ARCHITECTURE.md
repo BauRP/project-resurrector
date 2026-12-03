@@ -42,6 +42,9 @@ DisplayTopologyPlugin reports actual Configuration.isScreenRound; no model or sq
 ### Пакет 129 — адаптация к системному крупному шрифту
 DisplayTopologyPlugin reports native fontScale and includes it and screenRound in the window fingerprint; the existing adapter marks largeText for valid scale >=1.25 without applying extra text zoom. Conditional reflow and accessible targets in header/nav/camera HUD/dock/settings/editor tools; named color/camera sliders, color labels wrap. Invalid/normal reports and disposal clear the marker, old revisions ignored. Runtime adapter scenario retains camera node and input through scale changes. CI #2007 confirms prior round geometry; package 129 PENDING. No physical-device claim.
 
+### Пакет 130 — доступный crop и сохранность геометрии
+EditorPro exposes normalized crop width/height/x/y range controls bound to the existing draft, with clamped bounds and reset; only Apply modifies the clip crop. Native range controls have accessible names/value and 44px height; camera and editor sliders receive explicit names. Recovery rejects non-renderable committed crop geometry without discarding the clip or original media, preserves valid legacy crops. Actual EditorPro remount/Apply test plus sanitizer regression, CI pending. F-23 confirmed programmatically on #2008.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

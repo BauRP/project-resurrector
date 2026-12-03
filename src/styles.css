@@ -2808,3 +2808,11 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-large-text="true"] .editor-side-tools .editor-tab {
   font-size:.75rem;
 }
+
+/* Exact crop is an alternative to precision dragging, not a second
+ * crop mechanism. Four normalized controls share the existing draft. */
+.editor-crop-controls {min-width:0;overflow-wrap:anywhere;}
+.editor-crop-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem;}
+.editor-crop-field {display:flex;flex-direction:column;min-width:0;gap:.125rem;}
+.editor-crop-field input {display:block;width:100%;min-width:0;max-width:100%;height:44px;accent-color:var(--primary);}
+.editor-crop-controls button {min-height:44px;height:auto;white-space:normal;max-width:100%;}

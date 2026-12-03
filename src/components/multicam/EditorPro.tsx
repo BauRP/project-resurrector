@@ -1091,6 +1091,25 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const startCrop = () => { if (selItem?.kind !== "video") return; setPlaying(false); setEditing(null); setCropFor(selItem.id); setCropDraft({ ...(selItem.crop ?? FULL_CROP) }); if (!(t >= selItem.start && t < selItem.start + len(selItem))) setT(selItem.start); };
   const applyCrop = () => { if (cropFor && cropDraft) { const full = cropDraft.x <= 0.01 && cropDraft.y <= 0.01 && cropDraft.w >= 99.99 && cropDraft.h >= 99.99; setItems((cur) => cur.map((i) => i.id === cropFor ? { ...i, crop: full ? undefined : { ...cropDraft } } : i)); } setCropFor(null); setCropDraft(null); };
   const cancelCrop = () => { setCropFor(null); setCropDraft(null); };
+  // Equivalent normalized controls for keyboard, TalkBack and tiny panes.
+  // They edit only the existing draft; Apply remains the sole commit action.
+  const adjustCrop = (axis:keyof CropBox,value:number) => {
+    if(!Number.isFinite(value))return;
+    setCropDraft(current=>{
+      if(!current)return current;
+      const next={...current};
+      if(axis==="w"||axis==="h"){
+        const origin=axis==="w"?"x":"y";
+        next[axis]=Math.min(100,Math.max(10,value));
+        next[origin]=Math.max(0,Math.min(next[origin],100-next[axis]));
+      }else{
+        const size=axis==="x"?"w":"h";
+        next[axis]=Math.max(0,Math.min(value,100-next[size]));
+      }
+      return next;
+    });
+    setSnap({v:false,h:false});
+  };
     const cropDrag = (mode: string) => (e: React.PointerEvent) => {
     e.stopPropagation(); e.preventDefault();
     const box = previewRef.current?.getBoundingClientRect(); if (!box || !cropDraft || ![box.left,box.top,box.width,box.height].every(Number.isFinite) || box.width<=0 || box.height<=0) return;
@@ -1257,6 +1276,17 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <Button size="icon" className="timeline-play" aria-label={playing ? "Пауза" : "Играть"} onClick={() => { if (!playing && (t >= total || t < first)) setT(first); setPlaying(!playing); }}>{playing ? <Pause /> : <Play />}</Button>
       <Button size="icon" variant="secondary" aria-label="Кадр вперёд" onClick={() => setT((v) => Math.min(total, v + FRAME))}><SkipForward /></Button>
     </div>
+    {cropDraft && cropItem && <div className="editor-crop-controls rounded-lg border border-border bg-card p-2" role="group" aria-label="Точная обрезка">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">Точная обрезка</span><Button size="sm" variant="outline" onClick={()=>{setCropDraft({...FULL_CROP});setSnap({v:false,h:false});}}>Сбросить рамку</Button></div>
+      <div className="editor-crop-grid">
+        {([["w","Ширина обрезки",10,100],["h","Высота обрезки",10,100],["x","Смещение обрезки по горизонтали",0,Math.max(0,100-cropDraft.w)],["y","Смещение обрезки по вертикали",0,Math.max(0,100-cropDraft.h)]] as const).map(([axis,label,min,max])=>
+          <label key={axis} className="editor-crop-field">
+            <span>{label}: {Math.round(cropDraft[axis]*10)/10}%</span>
+            <input type="range" aria-label={label} aria-valuetext={`${Math.round(cropDraft[axis]*10)/10}%`} min={min} max={max} step="any" disabled={max<=min} value={cropDraft[axis]} onChange={event=>adjustCrop(axis,Number(event.currentTarget.value))}/>
+          </label>
+        )}
+      </div>
+    </div>}
     <div className="editor-zoom-controls flex w-full min-w-0 items-center gap-2 overflow-hidden">
       <Button size="icon" variant="secondary" className="size-8 shrink-0" aria-label="Уменьшить масштаб" onClick={() => { setPreferredZoom(z => Math.max(minZoom,resolveTimelineZoom(z,minZoom) / 1.5)); }}><Minus /></Button>
       <Slider aria-label="Масштаб таймлайна" className="zoom-slider min-w-0 flex-1" value={[zoomPos]} min={0} max={100} step={1} onValueChange={([v = zoomPos]) => { setPreferredZoom(minZoom * Math.pow(600 / minZoom, v / 100)); }} />
@@ -1334,7 +1364,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <input value={editOverlay.text} onChange={(e) => setOverlays((o) => o.map((x) => x.id === editOverlay.id ? { ...x, text: e.target.value } : x))} className="w-full rounded-md border border-border bg-secondary px-2 py-1.5" />
       <div className="grid max-h-36 grid-cols-3 gap-1 overflow-y-auto overscroll-contain pr-0.5" role="listbox" aria-label="Шрифт">{FONTS.map((f, k) => <button key={f} role="option" aria-selected={editOverlay.font === f} onClick={() => patchOverlay({ font: f })} className={`truncate rounded border px-1 py-1.5 text-[11px] ${editOverlay.font === f ? "border-primary bg-primary/15" : "border-border"}`} style={{ fontFamily: f }}>{FONT_NAMES[k]}</button>)}</div>
       <div className="flex items-center gap-2"><input type="color" value={editOverlay.color} onChange={(e) => patchOverlay({ color: e.target.value })} /><label className="flex items-center gap-1"><input type="checkbox" checked={editOverlay.bg} onChange={(e) => patchOverlay({ bg: e.target.checked })} />Подложка</label>
-        <div className="flex-1"><Slider value={[editOverlay.size]} min={10} max={48} onValueChange={([size = 18]) => patchOverlay({ size })} /></div></div>
+        <div className="flex-1"><Slider aria-label="Размер текста" value={[editOverlay.size]} min={10} max={48} onValueChange={([size = 18]) => patchOverlay({ size })} /></div></div>
       <Button size="sm" variant="outline" className="w-full" onClick={() => { setOverlays((o) => o.filter((x) => x.id !== editOverlay.id)); setEditing(null); }}><Trash2 />Удалить</Button>
     </motion.div>}</AnimatePresence>
     <div className="editor-side-tools -mx-1 rounded-lg bg-card p-1.5">
@@ -1371,5 +1401,5 @@ function cropTransform(c?: CropBox) {
   return `scale(${k}) translate(${-cx}%, ${-cy}%)`;
 }
 function Fs({ label, v, min, max, on, dis }: { label: string; v: number; min: number; max: number; on: (v: number) => void; dis: boolean }) {
-  return <div><div className="mb-1.5 flex justify-between"><span>{label}</span><span className="text-muted-foreground">{v}</span></div><Slider disabled={dis} value={[v]} min={min} max={max} onValueChange={([x = v]) => on(x)} /></div>;
+  return <div><div className="mb-1.5 flex justify-between"><span>{label}</span><span className="text-muted-foreground">{v}</span></div><Slider aria-label={label} disabled={dis} value={[v]} min={min} max={max} onValueChange={([x = v]) => on(x)} /></div>;
 }

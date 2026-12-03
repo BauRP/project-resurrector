@@ -3,6 +3,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {MulticamStoreProvider} from "@/lib/multicam-store";
 import {EditorPro} from "@/components/multicam/EditorPro";
 import {SettingsTab} from "@/components/multicam/SettingsTab";
+import {loadEditorProject,saveEditorProject,flushQueuedEditorProject} from "./editor-project-recovery";
 
 beforeEach(()=>vi.stubGlobal("ResizeObserver",class {
  observe(){} unobserve(){} disconnect(){}
@@ -27,3 +28,26 @@ describe("real transition and audio panels remain responsive without recorded cl
    ui.unmount();
  },20000);
 });
+
+it("restores the same accessible crop draft after editor recreation and commits only on Apply",async()=>{
+ const item={id:"crop-video",mediaId:"stored-video",kind:"video",track:1,start:0,in:0,out:10,speed:1,reverse:false,scale:100,posX:0,opacity:100,look:"Без цвета"};
+ const project={items:[item],overlays:[],transitions:[],hidden:{},muted:{},selectedItemId:item.id,cropDraft:{itemId:item.id,x:10,y:15,w:80,h:70}};
+ expect(saveEditorProject(project)).toBe(true);
+ const mount=()=>render(<MulticamStoreProvider><EditorPro audio={<button type="button">Звук</button>} /></MulticamStoreProvider>);
+ const first=mount();
+ const width=screen.getByRole("slider",{name:"Ширина обрезки"});
+ expect(width).toHaveValue("80");
+ fireEvent.change(width,{target:{value:"60"}});
+ expect(width).toHaveValue("60");
+ window.dispatchEvent(new Event("pagehide"));
+ expect(loadEditorProject().cropDraft?.w).toBe(60);
+ expect(loadEditorProject().items[0]?.["crop"]).toBeUndefined();
+ first.unmount();flushQueuedEditorProject();
+ const second=mount();
+ expect(screen.getByRole("slider",{name:"Ширина обрезки"})).toHaveValue("60");
+ fireEvent.click(screen.getByRole("button",{name:"Применить обрезку"}));
+ window.dispatchEvent(new Event("pagehide"));
+ expect(loadEditorProject().cropDraft).toBeUndefined();
+ expect(loadEditorProject().items[0]?.["crop"]).toEqual({x:10,y:15,w:60,h:70});
+ second.unmount();flushQueuedEditorProject();
+},20000);

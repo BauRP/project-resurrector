@@ -213,3 +213,13 @@ it("retains the newest unsaved project in memory after storage fails and retries
   expect(JSON.parse(map.get("multicam-editor-project-v1")??"{}").items[0].id).toBe("new");
  }finally{fail=false;flushQueuedEditorProject();vi.unstubAllGlobals();}
 });
+
+it("keeps valid committed crop metadata and excludes non-renderable recovered crop geometry",()=>{
+ const project={items:[{...item,crop:{x:20,y:10,w:60,h:80}}]};
+ expect(sanitizeEditorProject(project).items[0]?.["crop"]).toEqual({x:20,y:10,w:60,h:80});
+ for(const crop of [{x:0,y:0,w:0,h:10},{x:90,y:0,w:20,h:10},{x:0,y:0,w:NaN,h:20},{x:0,y:0,w:20}]){
+  const restored=sanitizeEditorProject({items:[{...item,crop}]}).items[0];
+  expect(restored?.["id"]).toBe("one");
+  expect(restored?.["crop"]).toBeUndefined();
+ }
+});
