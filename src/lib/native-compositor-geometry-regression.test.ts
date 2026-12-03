@@ -4,7 +4,14 @@ import {readFileSync} from "node:fs";
 describe("native WebView compositor and pane geometry stability",()=>{
   it("keeps editor transitions/audio fully functional but does not animate panel height through JS frames",()=>{
     const code=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
-    expect(code).toContain('role="tabpanel" initial={nativeWebView ? false : { opacity: 0, y: -6 }}');
+    // Accessibility attributes may appear in any order. Scope the existing
+    // animation guard to the actual panel opening tag, not adjacent strings.
+    const panelTag=code.match(/<motion\.div\s+role="tabpanel"[^\n]*?className="overflow-hidden">/)?.[0];
+    expect(panelTag).toBeDefined();
+    expect(panelTag).toContain('initial={nativeWebView ? false : { opacity: 0, y: -6 }}');
+    expect(panelTag).toContain('animate={nativeWebView ? { opacity: 1 } : { opacity: 1, y: 0 }}');
+    expect(panelTag).toContain('exit={nativeWebView ? { opacity: 1 } : { opacity: 0, y: -6 }}');
+    expect(panelTag).toContain('duration: nativeWebView ? 0 : .18');
     expect(code).toContain('key={nativeWebView ? "native-editor-panel" : panel}');
     expect(code).toContain('panel === "transitions"');
     expect(code).toContain('panel === "audio" && audio');

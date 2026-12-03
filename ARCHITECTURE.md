@@ -27,6 +27,9 @@
 ### Пакет 124 — адаптивная доступность камеры, редактора и настроек
 CameraTab settings remains a non-modal region (no background masking or camera ownership change); opening focuses close, explicit close/Escape restores trigger, fold geometry alone does not refocus. HUD/tool toggles expose expanded/pressed state and teleprompter controls expose names. EditorPro links tab/panel via useId, labels selected controls and keeps original selection/project state. Scoped fold/tablet CSS wraps settings rows and tool categories, uses flexible transition grid and 44px tool targets; no changes to intentional timeline scrolling or capture/encoder. Existing editor runtime test extends selected tab/panel name/ID checks; CI PENDING, local NOT RUN. T-01 confirmed programmatically on prior #2002 (unlocked manifest plus actual resize adapter rotation test); physical acceptance separate.
 
+### Пакет 125 — устойчивый к порядку атрибутов compositor regression test
+CI #2003 failed only the prior source-string assertion requiring adjacent role/initial attributes after package 124 added accessible id/aria-labelledby. Match the actual panel opening tag and assert the original native animation guard plus animate/exit/duration; preserve all old functional and no-height-animation assertions. No runtime, CI or accessibility contract change. Local NOT RUN, corrective CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 
