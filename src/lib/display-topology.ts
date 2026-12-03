@@ -476,11 +476,19 @@ export function startDisplayAdaptation(): () => void {
   const publishHelpBounds=(bounds:Region)=>{
     for(const axis of helpAxes)writeCss("--help-safe-"+axis,bounds[axis]+"px");
   };
-  const clearCompactControls=()=>{delete root.dataset["compactControls"];};
+  const clearCompactControls=()=>{
+    delete root.dataset["compactControls"];
+    delete root.dataset["stackedCaptureControls"];
+  };
   const publishCompactControls=(bounds:Region)=>{
     // Use the actual visible pane, not the physical device or its name.
     if(bounds.width<360||bounds.height<=280){
       if(root.dataset["compactControls"]!=="true")root.dataset["compactControls"]="true";
+      // Below 220px the two side groups and wider central shutter group
+      // cannot reliably share a three-column grid with 44px touch targets.
+      if(bounds.width<220){
+        if(root.dataset["stackedCaptureControls"]!=="true")root.dataset["stackedCaptureControls"]="true";
+      }else delete root.dataset["stackedCaptureControls"];
     }else clearCompactControls();
   };
   let helpFallback:Region|null=null;

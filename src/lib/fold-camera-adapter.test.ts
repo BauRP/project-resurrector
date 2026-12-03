@@ -73,16 +73,25 @@ describe("production fold adapter through native callbacks",()=>{
    expect(root.dataset["compactControls"]).toBe("true");
    expect(root.style.getPropertyValue("--help-safe-width")).toBe("300px");
    expect(root.style.getPropertyValue("--camera-control-pane-width")).toBe("");
+   expect(root.dataset["stackedCaptureControls"]).toBeUndefined();
+   // An ultra-narrow active cover uses a stacked dock without losing the
+   // existing camera node; a later wider window must clear the flag.
+   w=180;cameraWidth=180;setWindow();
+   emit!({...topology(w,h,8,[]),webViewBoundsPx:{left:0,top:0,right:w,bottom:h}});
+   expect(root.dataset["compactControls"]).toBe("true");
+   expect(root.dataset["stackedCaptureControls"]).toBe("true");
+   expect(document.querySelector(".camera-screen")).toBe(camera);
    // OEM exposes two real panes; the third is outside the active window.
    w=600;h=720;cameraWidth=600;cameraHeight=600;setWindow();
-   emit!({...topology(900,h,8,[vertical(300,h),vertical(610,h)]),
+   emit!({...topology(900,h,9,[vertical(300,h),vertical(610,h)]),
      webViewBoundsPx:{left:0,top:0,right:600,bottom:h}});
    expect(root.dataset["foldRegions"]).toBe("2");
    expect(root.dataset["cameraSplit"]).toBe("side");
    expect(root.style.getPropertyValue("--camera-control-pane-width")).toBe("290px");
+   expect(root.dataset["stackedCaptureControls"]).toBeUndefined();
    // A third region is allowed only when Android actually exposes it.
    w=900;cameraWidth=900;setWindow();
-   emit!({...topology(w,h,9,[vertical(300,h),vertical(610,h)]),
+   emit!({...topology(w,h,10,[vertical(300,h),vertical(610,h)]),
      webViewBoundsPx:{left:0,top:0,right:w,bottom:h}});
    expect(root.dataset["foldRegions"]).toBe("3");
    expect(root.dataset["cameraSplit"]).toBe("tri");

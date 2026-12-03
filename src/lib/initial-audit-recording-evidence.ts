@@ -32,12 +32,20 @@ export function confirmedInitialAuditRecordingRow(row:Record<string,unknown>):bo
  * one finalized file. Exact duplicate archive/journal rows are harmless. */
 export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[]):Set<number>{
  const identities=new Map<number,string>(),finalized=new Map<number,string>(),audioFlags=new Map<number,boolean>(),measurements=new Map<number,Map<string,number|boolean>>(),conflicts=new Set<number>();
+ const terminalStates=new Map<number,string>();
  for(const row of rows){
   if(!row||!positiveInt(row["captureId"]))continue;
   const id=row["captureId"], mode=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
   const old=identities.get(id); if(old!==undefined&&old!==mode)conflicts.add(id);
   identities.set(id,mode);
-  if(row["state"]==="saved"&&positiveInt(row["savedAt"])&&positiveInt(row["savedBytes"])){
+  // A retained successful row cannot override an explicit interrupted
+  // finalization for the SAME capture. Independent failed attempts keep
+  // their own IDs and do not invalidate earlier genuine recordings.
+  const state=row["state"];
+  if((state==="saved"||state==="saved_interrupted")&&positiveInt(row["savedAt"])&&positiveInt(row["savedBytes"])){
+   const priorState=terminalStates.get(id);
+   if(priorState!==undefined&&priorState!==state)conflicts.add(id);
+   terminalStates.set(id,state);
    const file=JSON.stringify([row["savedAt"],row["savedBytes"],row["diagnosticClip"]===true]);
    // Legacy rows without a microphone flag cannot prove or contradict it.
    const audio=row["audioRequested"];
@@ -46,7 +54,13 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
    // cannot prove it valid. Missing legacy fields remain unknown.
    if(row["evidenceVersion"]===2){
     const known=measurements.get(id)??new Map<string,number|boolean>();
-    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4SampledFps","mp4TailSampledFps","mp4TailFrameDecodable","mp4TimelineCompleted","mp4TimelineSampledFps","mp4AudioTimelineCompleted","mp4AudioPtsAnomalies","mp4HasAudioTrack","mp4TailAudioNearEnd","mp4AvDriftMeasured","mp4AvDriftMs"]){
+    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4SampledFps","mp4TailSampledFps","mp4TailFrameDecodable","mp4TimelineCompleted","mp4TimelineSampledFps","mp4AudioTimelineCompleted","mp4AudioPtsAnomalies","mp4HasAudioTrack","mp4TailAudioNearEnd","mp4AvDriftMeasured","mp4AvDriftMs",
+     "mp4CheckpointAuditCompleted","mp4MiddleProbes","mp4MiddleMatched","mp4FoldProbes","mp4FoldMatched",
+     "mp4FoldPointsSkipped","mp4FoldPtsSpanChecks","mp4FoldPtsLargeGaps","mp4MaxFoldPtsGapMs",
+     "mp4FoldAudioPtsSpanChecks","mp4FoldAudioPtsLargeGaps","mp4MaxFoldAudioPtsGapMs",
+     "foldObservations","foldPostureChanges","foldGeometryOnlyChanges","foldChangesWhilePaused",
+     "foldCheckpointsOmitted","foldObserverGap","sensorTimestampMissingEvents",
+     "sensorTimestampDiscontinuities","cameraCaptureFailureEvents","cameraCallbackStallEpisodes"]){
      const value=row[field];if(typeof value!=="boolean"&&(typeof value!=="number"||!Number.isFinite(value)))continue;
      if(known.has(field)&&known.get(field)!==value)conflicts.add(id);known.set(field,value);
     }

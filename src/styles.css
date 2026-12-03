@@ -2966,3 +2966,29 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-compact-controls="true"]:not([data-tablet-layout="landscape"]) .bottom-nav button span {
   white-space:normal;overflow-wrap:anywhere;line-height:1.1;
 }
+
+/* Centering an oversized flex child can put its first controls above the
+ * scroll origin. Use auto margins that collapse to zero when space runs
+ * out, so short fold/tablet panes retain reachable first and last actions. */
+:root[data-compact-controls="true"] .camera-record-dock {
+  align-items:flex-start;
+}
+:root[data-compact-controls="true"] .camera-record-dock > div {
+  flex-shrink:0;margin-block:auto;max-width:100%;
+}
+:root[data-compact-controls="true"][data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-record-dock {
+  align-items:flex-start;
+}
+:root[data-stacked-capture-controls="true"] .camera-record-dock > div {
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+}
+:root[data-stacked-capture-controls="true"] .camera-record-dock > div > div {
+  width:100%;justify-content:center;
+}
+:root[data-stacked-capture-controls="true"] .camera-record-dock .segmented-mini {
+  width:100%;min-width:0;
+}
+:root[data-stacked-capture-controls="true"] .camera-record-dock .segmented-mini button {
+  flex:1 1 44px;min-width:44px;max-width:100%;
+}

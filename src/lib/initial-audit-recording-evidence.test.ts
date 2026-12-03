@@ -137,3 +137,23 @@ it("deduplicates normal declared AVC modes and includes portrait and small real 
  const profile={cameraId:"rear",sizes:["96x96","2160x3840"],fpsRanges:["24-30"],videoOutputSizes:modes.map(m=>({width:m.width,height:m.height,theoreticalMaxFps:30}))} as import("./native").NativeCameraProfile;
  expect(nextInitialAuditRecordingMode(plan,{entries:[],maxEntries:24,omittedEarlier:0},[profile],"rear")).toEqual({cameraId:"rear",size:"96x96",fps:25});
 });
+
+it("rejects contradictory final states and fold inspection of one capture but preserves independent recordings",()=>{
+ const observed={...row,foldObservations:3,foldPostureChanges:1,foldGeometryOnlyChanges:0,
+  foldChangesWhilePaused:0,foldCheckpointsOmitted:0,foldObserverGap:false,
+  mp4CheckpointAuditCompleted:true,mp4FoldProbes:1,mp4FoldMatched:1,mp4FoldPtsSpanChecks:1};
+ expect(match([observed,observed])[0]?.state).toBe("recorded");
+ for(const conflict of [
+  {...observed,state:"saved_interrupted"},
+  {...observed,foldObserverGap:true},
+  {...observed,foldCheckpointsOmitted:1},
+  {...observed,mp4CheckpointAuditCompleted:false},
+  {...observed,mp4FoldPtsSpanChecks:0},
+  {...observed,cameraCaptureFailureEvents:1},
+ ]){
+  const clean={...observed,cameraCaptureFailureEvents:0};
+  expect(match([clean,conflict])).toEqual([]);
+  expect(match([conflict,clean])).toEqual([]);
+ }
+ expect(match([observed,{...observed,captureId:2,state:"saved_interrupted"}])[0]?.state).toBe("recorded");
+});
