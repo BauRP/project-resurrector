@@ -170,3 +170,7 @@ it("uses the same supported dimensions for candidate discovery and recording rev
  for(const resolution of ["20x20","9999x9999"]){const selection={camera:"rear",resolution,fps:30};expect(nativeFpsCandidates(p,resolution)).toEqual([]);expect(nativeCaptureSelectionIsCurrent(selection,selection,[p],true)).toBe(false);}
  expect(nativeFpsCandidates(p,"96x96")).toEqual([24,25,30]);
 });
+
+it("rejects noncanonical high-speed size aliases that could appear as duplicate physical modes",()=>{
+ expect(declaredHighSpeedCandidates({highSpeed:[{size:"01280x720",fps:[120]},{size:"1280x0720",fps:[120]},{size:"1280x720",fps:[120]}]})).toEqual([{size:"1280x720",fps:120,evidence:"camera2-declared-only"}]);
+});

@@ -145,3 +145,9 @@ it("hides native preview on stale larger visible geometry until the new fold or 
  expect(nativePreviewSnapshot(rect,viewport,undefined,visible)).toBeNull();
  expect(nativePreviewSnapshot(rect,viewport,undefined,{...visible,width:400})?.placement).toEqual(rect);
 });
+
+it("clips subpixel keyboard and multi-window edges before sending native overlay coordinates",()=>{
+ const visible={offsetLeft:10.5,offsetTop:20.5,width:300,height:400,scale:1},viewport={width:400,height:800};
+ expect(nativePreviewSnapshot({left:10,top:20,width:200,height:200},viewport,undefined,visible)?.placement).toEqual({left:10.5,top:20.5,width:199.5,height:199.5});
+ expect(nativePreviewSnapshot({left:10,top:20,width:80,height:80},viewport,undefined,visible)).toBeNull();
+});

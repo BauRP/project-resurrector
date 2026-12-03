@@ -98,7 +98,11 @@ export function nativePreviewSnapshot(
  // Reject a stale VisualViewport measured before a fold/rotation even
  // when the target rectangle alone happens to fit the obsolete report.
  if(visible&&(visible.offsetLeft< -1||visible.offsetTop< -1||visible.offsetLeft+visible.width>viewport.width+1||visible.offsetTop+visible.height>viewport.height+1))return null;
- return placement && nativePreviewInsideVisibleViewport(placement,visible) ? {placement,viewport:{width:viewport.width,height:viewport.height}} : null;
+ if(!placement||!nativePreviewInsideVisibleViewport(placement,visible))return null;
+ // Subpixel tolerance permits measurement rounding, not painting over the
+ // keyboard edge or clipped tablet controls. Submit the actual intersection.
+ const clipped=visible?{left:Math.max(placement.left,visible.offsetLeft),top:Math.max(placement.top,visible.offsetTop),width:Math.min(placement.left+placement.width,visible.offsetLeft+visible.width)-Math.max(placement.left,visible.offsetLeft),height:Math.min(placement.top+placement.height,visible.offsetTop+visible.height)-Math.max(placement.top,visible.offsetTop)}:placement;
+ return clipped.width>=80&&clipped.height>=80?{placement:clipped,viewport:{width:viewport.width,height:viewport.height}}:null;
 }
 
 /** A native overlay is not clipped by the keyboard or VisualViewport.

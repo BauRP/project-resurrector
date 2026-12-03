@@ -13,7 +13,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,fullTimelineStreamingAudioParts,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -425,10 +425,11 @@ export async function renderSequentialVideoWebm(
     element.preservesPitch=true;element.playbackRate=part.speed??1;
     if(Math.abs(element.playbackRate-(part.speed??1))>.001||!element.preservesPitch)throw Error("Скорость или сохранение высоты звука недоступны.");
   };
+  const activeSoundtracks=(part:SequentialPart)=>soundtracks.filter(track=>streamingAudioCoversInterval(track.part,part.timelineStart,part.timelineEnd));
   const playCurrent=async(message:string)=>{
-    const current=plan.parts[partIndex]!;
-    await Promise.all(soundtracks.map(track=>seekSoundtrack(track,current.timelineStart)));
-    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...soundtracks.map(track=>track.element.play())]),4500,message);
+    const current=plan.parts[partIndex]!,active=activeSoundtracks(current);
+    await Promise.all(active.map(track=>seekSoundtrack(track,current.timelineStart)));
+    await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...active.map(track=>track.element.play())]),4500,message);
   };
   const scheduleCurrentAudio=()=>{
     if(!audio||!audioDest||!preparedAudio.length)return;
@@ -442,7 +443,7 @@ export async function renderSequentialVideoWebm(
     stopSequentialAudio(scheduled);scheduled=[];
     const current=plan.parts[partIndex]!;
     if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
-    for(const {element,part} of soundtracks){
+    for(const {element,part} of activeSoundtracks(current)){
       if(element.error||!streamingAudioInSync(part,current.timelineEnd,element.currentTime,element.ended)){stop("Звуковая дорожка не завершилась синхронно.");return;}
       element.pause();
     }
@@ -480,7 +481,7 @@ export async function renderSequentialVideoWebm(
     if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
     }
-    for(const track of soundtracks){
+    for(const track of activeSoundtracks(part)){
       if(track.element.error||!streamingAudioInSync(track.part,part.timelineStart+Math.max(0,position),track.element.currentTime,track.element.ended)){stop("Потоковый звук и видео потеряли синхронизацию.");return;}
     }
     // Switching and finalization are checked before render throttling.
@@ -524,9 +525,10 @@ export async function renderSequentialVideoWebm(
     }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
-      const candidates=fullTimelineStreamingAudioParts(plan.audioParts,plan.duration);
+      const candidates=cutAlignedStreamingAudioParts(plan.audioParts,plan.duration,plan.parts.flatMap(p=>[p.timelineStart,p.timelineEnd]));
       const loadAudio=audioLoader,loaded=new Map<string,SequentialAudioSource>();
       for(const candidate of candidates){
+        if(soundtracks.length>=3)break;
         let original=loaded.get(candidate.mediaId);
         if(!original){original=await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился");loaded.set(candidate.mediaId,original);}
         if(!shouldStreamSequentialAudio(original,audio.sampleRate))continue;

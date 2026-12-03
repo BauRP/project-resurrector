@@ -55,6 +55,16 @@ export function fullTimelineStreamingAudioParts(parts:readonly SequentialAudioPa
  if(candidates.length>3)throw Error("Одновременно допускаются не более трёх потоковых звуковых дорожек.");
  return candidates;
 }
+/** Forward tracks may also occupy exact existing video intervals. Do not
+ * start or stop a decoder at a mid-interval timestamp or create extra cuts. */
+export function cutAlignedStreamingAudioParts(parts:readonly SequentialAudioPart[],duration:number,boundaries:readonly number[]):SequentialAudioPart[]{
+ const full=fullTimelineStreamingAudioParts(parts,duration);
+ const atCut=(time:number)=>boundaries.some(t=>Number.isFinite(t)&&Math.abs(t-time)<1e-6);
+ return [...full,...parts.filter(p=>!full.includes(p)&&!p.reverse&&[p.start,p.in,p.out,p.speed??1].every(Number.isFinite)&&p.start>=0&&p.in>=0&&p.out>p.in&&(p.speed??1)>=.25&&(p.speed??1)<=4&&p.start+audioTimelineDuration(p)<=duration+1e-6&&atCut(p.start)&&atCut(p.start+audioTimelineDuration(p)))];
+}
+export function streamingAudioCoversInterval(part:SequentialAudioPart,start:number,end:number):boolean{
+ return end>start&&start>=part.start-1e-6&&end<=part.start+audioTimelineDuration(part)+.001;
+}
 export function streamingAudioInSync(part:SequentialAudioPart,timelineTime:number,sourceTime:number,ended:boolean):boolean{
  const expected=streamingAudioSourceTime(part,timelineTime),speed=part.speed??1;
  return Number.isFinite(sourceTime)&&Number.isFinite(expected)&&Number.isFinite(speed)&&speed>=.25&&speed<=4&&Math.abs(sourceTime-expected)/speed<=.25&&(!ended||expected+.12>=part.out);
@@ -164,6 +174,47 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
   }
  }
  return {part:trim.part,buffer};
+}
+/** Long unscaled WAVs can be read in the same small windows as the video.
+ * Reverse slices must descend through the original source, not just reverse
+ * the samples inside forward-moving windows. No pitch processing per block. */
+export function windowedWavPart(part:SequentialAudioPart,start:number,end:number):SequentialAudioPart|null{
+ if((part.speed??1)!==1||![part.start,part.in,part.out,start,end].every(Number.isFinite)||part.start<0||part.in<0||part.out<=part.in||end<=start)return null;
+ const a=Math.max(start,part.start),b=Math.min(end,part.start+part.out-part.in);
+ if(b-a<1e-9)return null;
+ const offset=a-part.start,finish=b-part.start;
+ return {...part,start:a,in:Math.max(part.in,part.reverse?part.out-finish:part.in+offset),out:Math.min(part.out,part.reverse?part.out-offset:part.in+finish)};
+}
+export interface WindowedWavSource{part:SequentialAudioPart;blob:Blob;wav:PcmWav}
+export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):number{
+ return [...new Set(rows.map(row=>row.buffer))].reduce((n,b)=>n+b.length*b.numberOfChannels*4,0);
+}
+export async function prepareWindowedWavSources(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
+ const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
+ const cache=new Map<string,{blob:Blob;wav:PcmWav}|null>();
+ for(const part of parts){
+  if((part.speed??1)!==1||part.out-part.in<8){remaining.push(part);continue;}
+  if(!cache.has(part.mediaId)){
+   const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
+   const wav=/^audio\\/(wav|wave|x-wav|vnd\\.wave)(;|$)/i.test(source.blob.type)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
+   cache.set(part.mediaId,wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25?{blob:source.blob,wav}:null);
+  }
+  const entry=cache.get(part.mediaId);
+  if(!entry){remaining.push(part);continue;}
+  if(part.in<0||part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
+  windowed.push({part,...entry});
+ }
+ return {windowed,remaining};
+}
+export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],start:number,end:number,audio:AudioContext,available:number,
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
+ const rows:PreparedSequentialAudio[]=[];
+ for(const source of sources){
+  const part=windowedWavPart(source.part,start,end);if(!part)continue;
+  const row=await readPcmWavTrim(source.blob,source.wav,part,audio,available-preparedAudioBytes(rows),guarded);rows.push(row);
+ }
+ return rows;
 }
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */

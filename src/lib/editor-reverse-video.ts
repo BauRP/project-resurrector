@@ -5,7 +5,7 @@ import {awaitEditorExportStep} from "./editor-export-deadline";
 import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
 import {editorOutputContainer,verifyEditorOutputContainer} from "./editor-output-container";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioLoader} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioLoader} from "./editor-sequential-audio";
 import {releaseExportColor,assertExportColorBudget,validateExportColor} from "./editor-render-color";
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
@@ -300,12 +300,15 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Частота аудиомикшера недоступна.");
   destination=audio.createMediaStreamDestination();
   const sourceDuration=decodedDurations.get(part.segment.mediaId)??storedDuration??0;
-  const prepared=await prepareSequentialAudio(plan.audioParts,async mediaId=>{
+  const loadAudio:SequentialAudioLoader=async mediaId=>{
    if(mediaId===part.segment.mediaId)return {blob:source,duration:sourceDuration};
    if(!audioLoader)throw Error("Источник отдельного звукового клипа недоступен.");
    const original=await audioLoader(mediaId);
    return {...original,duration:decodedDurations.get(mediaId)??original.duration};
-  },audio,guard);
+  };
+  const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard);
+  const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard);
+  const availablePcm=MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(prepared);
   await guard(audio.resume(),3500,"Аудиомикшер не запущен.");
   if(audio.state!=="running")throw Error("Аудиомикшер недоступен.");
   ctx.putImageData(frames[0]!,0,0);
@@ -340,11 +343,14 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     if(capture.state!=="paused")throw Error("Кодировщик не приостановлен.");
     await decodeWindow(window);
     ctx.putImageData(frames[0]!,0,0);
-    await recorderState("resume",()=>capture.resume());
-   }else await recorderState("start",()=>capture.start(500));
+   }
+   // Decode only this block while capture is paused; do not record I/O time.
+   const blockAudio=await readWindowedWavAudio(wavSources.windowed,window.startTime,window.endTime,mixer,availablePcm,guard);
+   if(block>0)await recorderState("resume",()=>capture.resume());
+   else await recorderState("start",()=>capture.start(500));
    if(capture.state!=="recording")throw Error("Кодировщик не запущен.");
    const anchor=mixer.currentTime,duration=window.endTime-window.startTime;
-   scheduled=scheduleSequentialAudio(prepared,mixer,outputAudio,window.startTime,window.endTime,anchor);
+   scheduled=scheduleSequentialAudio([...prepared,...blockAudio],mixer,outputAudio,window.startTime,window.endTime,anchor);
    let last=0;
    await guard(new Promise<void>((resolve,reject)=>{
     const draw=()=>{

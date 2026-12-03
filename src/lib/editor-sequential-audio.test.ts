@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,streamingAudioInSync,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -272,4 +272,27 @@ it("selects three full streaming tracks with independent trims, tempo and end-of
  expect(streamingAudioInSync(a,10,60,false)).toBe(true);expect(streamingAudioInSync(b,10,15,false)).toBe(true);expect(streamingAudioInSync(c,10,5,false)).toBe(true);
  expect(streamingAudioInSync(c,10,5.2,false)).toBe(false);expect(streamingAudioInSync(a,10,60,true)).toBe(false);
  expect(streamingAudioInSync(a,30,100,true)).toBe(true);expect(streamingAudioInSync(b,10,NaN,false)).toBe(false);
+});
+
+it("streams forward tracks only across exact existing cut boundaries",()=>{
+ const a={mediaId:"a",start:2,in:30,out:38,speed:2},b={...a,start:3},c={...a,reverse:true},d={...a,start:0,out:50};
+ expect(cutAlignedStreamingAudioParts([a,b,c,d],10,[0,2,4,6,10])).toEqual([d,a]);
+ expect(streamingAudioCoversInterval(a,0,2)).toBe(false);expect(streamingAudioCoversInterval(a,2,4)).toBe(true);expect(streamingAudioCoversInterval(a,4,6)).toBe(true);expect(streamingAudioCoversInterval(a,6,10)).toBe(false);
+});
+it("reads actual forward and reverse WAV windows in source order without decoding the whole track",async()=>{
+ const rate=8000,frames=rate*10,bytes=new ArrayBuffer(44+frames*2),v=new DataView(bytes);
+ const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,frames*2,true);
+ for(let i=0;i<frames;i++)v.setInt16(44+2*i,Math.floor(i/rate)*2048,true);
+ const blob=new Blob([bytes],{type:"audio/wav"}),forward={mediaId:"wav",start:1,in:1,out:9},reverse={...forward,reverse:true};
+ const load=vi.fn(async()=>({blob,duration:10})),guard=async<T>(task:Promise<T>)=>task;
+ const sources=await prepareWindowedWavSources([forward,reverse,{...forward,speed:2}],load,guard);
+ expect(load).toHaveBeenCalledTimes(1);expect(sources.windowed).toHaveLength(2);expect(sources.remaining).toHaveLength(1);
+ expect(windowedWavPart(reverse,1,2)).toEqual({...reverse,in:8,out:9});expect(windowedWavPart(reverse,2,3)).toEqual({...reverse,start:2,in:7,out:8});expect(windowedWavPart(reverse,0,1)).toBeNull();
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const first=await readWindowedWavAudio(sources.windowed,1,2,audio,128000,guard);
+ expect(first.map(x=>x.buffer.getChannelData(0)[0])).toEqual([1/16,8/16]);expect(preparedAudioBytes(first)).toBe(64000);
+ const second=await readWindowedWavAudio(sources.windowed,2,3,audio,128000,guard);
+ expect(second.map(x=>x.buffer.getChannelData(0)[0])).toEqual([2/16,7/16]);
+ await expect(readWindowedWavAudio(sources.windowed,1,2,audio,100,guard)).rejects.toThrow();
 });

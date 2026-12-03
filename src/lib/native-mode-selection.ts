@@ -63,7 +63,7 @@ export function declaredHighSpeedCandidates(
     const m=/^(\d{2,5})x(\d{2,5})$/.exec(group.size);
     if(!m)continue;
     const width=Number(m[1]),height=Number(m[2]);
-    if(width<80||width>8192||height<80||height>8192)continue;
+    if(width<80||width>8192||height<80||height>8192||group.size!==width+"x"+height)continue;
     for(const fps of group.fps.slice(0,32)){
       if(!Number.isSafeInteger(fps)||fps<60||fps>960)continue;
       const key=group.size+"|"+fps;

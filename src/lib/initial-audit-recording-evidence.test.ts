@@ -104,3 +104,8 @@ it("does not treat missing legacy audio metadata as contradictory to a complete 
  expect(match([row,{...legacy,evidenceVersion:1}])[0]?.state).toBe("recorded");
  expect(match([row,{...row,audioRequested:true}])).toEqual([]);
 });
+
+it("rejects contradictory inspections of the same finalized file instead of trusting an earlier good row",()=>{
+ for(const invalid of [{mp4VideoWidth:1280},{mp4FirstFrameDecodable:false},{mp4TailNearEnd:false},{mp4VideoTimestampDuplicates:2}])expect(match([row,{...row,...invalid}])).toEqual([]);
+ expect(match([row,{...row,captureId:2,mp4TailNearEnd:false}])[0]?.state).toBe("recorded");
+});

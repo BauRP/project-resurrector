@@ -31,7 +31,7 @@ export function confirmedInitialAuditRecordingRow(row:Record<string,unknown>):bo
 /** Reused by all diagnostic stages; one capture ID must identify one mode and
  * one finalized file. Exact duplicate archive/journal rows are harmless. */
 export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[]):Set<number>{
- const identities=new Map<number,string>(),finalized=new Map<number,string>(),audioFlags=new Map<number,boolean>(),conflicts=new Set<number>();
+ const identities=new Map<number,string>(),finalized=new Map<number,string>(),audioFlags=new Map<number,boolean>(),measurements=new Map<number,Map<string,number|boolean>>(),conflicts=new Set<number>();
  for(const row of rows){
   if(!row||!positiveInt(row["captureId"]))continue;
   const id=row["captureId"], mode=JSON.stringify([row["cameraId"],row["width"],row["height"],row["fps"]]);
@@ -42,6 +42,16 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
    // Legacy rows without a microphone flag cannot prove or contradict it.
    const audio=row["audioRequested"];
    if(typeof audio==="boolean"){const previous=audioFlags.get(id);if(previous!==undefined&&previous!==audio)conflicts.add(id);audioFlags.set(id,audio);}
+   // Conflicting explicit inspections of the very same finalized file
+   // cannot prove it valid. Missing legacy fields remain unknown.
+   if(row["evidenceVersion"]===2){
+    const known=measurements.get(id)??new Map<string,number|boolean>();
+    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates"]){
+     const value=row[field];if(typeof value!=="boolean"&&(typeof value!=="number"||!Number.isFinite(value)))continue;
+     if(known.has(field)&&known.get(field)!==value)conflicts.add(id);known.set(field,value);
+    }
+    measurements.set(id,known);
+   }
    const prior=finalized.get(id); if(prior!==undefined&&prior!==file)conflicts.add(id);
    finalized.set(id,file);
   }
