@@ -472,6 +472,18 @@ export function startDisplayAdaptation(): () => void {
   const roundVars=["--round-safe-left","--round-safe-top","--round-safe-width","--round-safe-height"];
   const clearRoundLayout=()=>{delete root.dataset["roundDisplay"];for(const name of roundVars)clearCss(name);};
   const clearLargeText=()=>{delete root.dataset["largeText"];};
+  const helpAxes=["left","top","width","height"] as const;
+  const publishHelpBounds=(bounds:Region)=>{
+    for(const axis of helpAxes)writeCss("--help-safe-"+axis,bounds[axis]+"px");
+  };
+  const clearCompactControls=()=>{delete root.dataset["compactControls"];};
+  const publishCompactControls=(bounds:Region)=>{
+    // Use the actual visible pane, not the physical device or its name.
+    if(bounds.width<360||bounds.height<=280){
+      if(root.dataset["compactControls"]!=="true")root.dataset["compactControls"]="true";
+    }else clearCompactControls();
+  };
+  let helpFallback:Region|null=null;
   const width = () => window.innerWidth;
   const height = () => window.innerHeight;
   let lastGoodWidth: number | null = null;
@@ -543,6 +555,8 @@ export function startDisplayAdaptation(): () => void {
       root.dataset["roundDisplay"]="true";
       for(const axis of ["left","top","width","height"] as const)writeCss("--round-safe-"+axis,roundBounds[axis]+"px");
     }else clearRoundLayout();
+    helpFallback=visibleBounds;
+    if(!hasFoldBounds){publishHelpBounds(visibleBounds);publishCompactControls(visibleBounds);}
     const usableHeight=visibleBounds.height;
     const windowHeight=usableHeight<480?"short":"regular";
     if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
@@ -619,7 +633,10 @@ export function startDisplayAdaptation(): () => void {
     // Fail closed: an invalid new window measurement must not leave the old
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
-    clearRoundLayout();clearLargeText();
+    clearRoundLayout();clearLargeText();clearCompactControls();
+    // Invalid topology cannot authorize stale pane placement. A help dialog
+    // still needs the current visible window to be dismissible.
+    if(helpFallback)publishHelpBounds(helpFallback);else for(const axis of helpAxes)clearCss("--help-safe-"+axis);
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
     clearCss("--tablet-measured-rail-width");for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);clearCss("--tablet-settings-columns");
     clearCss("--tablet-settings-left");clearCss("--tablet-settings-width");
@@ -693,6 +710,7 @@ export function startDisplayAdaptation(): () => void {
     // expansion, Camera HUD tap or editor panel animation. It preserves
     // genuine fold observations above, including non-separating postures.
     if (geometry.hinges.length === 0) {
+      if(helpFallback){publishHelpBounds(helpFallback);publishCompactControls(helpFallback);}
       if (root.dataset["foldWorkspace"] !== "normal") root.dataset["foldWorkspace"] = "normal";
       if (root.dataset["cameraSplit"] !== "none") root.dataset["cameraSplit"] = "none";
       if (root.dataset["cameraTabletop"] !== "false") root.dataset["cameraTabletop"] = "false";
@@ -851,6 +869,12 @@ export function startDisplayAdaptation(): () => void {
       else clearCss(name);
     }
     const tabletop=horizontal?.kind==="tabletop"&&!quad;
+    // Both help overlays are body portals: use absolute CSS viewport
+    // coordinates, not the shell-local offsets used by inline dialogs.
+    const controls=quad?.controls??(tabletop?horizontal?.controls:vertical?.controls);
+    const actualHelpPane=currentTab==="camera"?(controls??workspace):workspace;
+    if(actualHelpPane){publishHelpBounds(actualHelpPane);publishCompactControls(actualHelpPane);}
+    else if(helpFallback){publishHelpBounds(helpFallback);publishCompactControls(helpFallback);}
     // Navigation is a child of app-shell, not the camera viewport. In the
     // quad and tabletop layouts use the actual control pane's horizontal
     // intersection in shell coordinates, just as side/single layouts do.
@@ -1005,7 +1029,8 @@ export function startDisplayAdaptation(): () => void {
     void listener?.remove();
     if (Capacitor.isNativePlatform()) void NativeDisplay.stopObserving({ ownerId }).catch(() => {});
     if (activeAdaptation === token) {
-      clearRoundLayout();clearLargeText();
+      clearRoundLayout();clearLargeText();clearCompactControls();
+      for(const axis of helpAxes)clearCss("--help-safe-"+axis);
       for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);
       for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       activeAdaptation = null;

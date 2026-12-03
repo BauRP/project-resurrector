@@ -9,7 +9,7 @@ export function HelpOverlay({ entry, open, onClose }: {
 }) {
   const dialogRef=useRef<HTMLDivElement>(null);
   const closeRef=useRef(onClose);closeRef.current=onClose;
-  useEffect(()=>{if(open&&dialogRef.current)return activateAccessibleDialog(dialogRef.current,()=>closeRef.current());},[open]);
+  useEffect(()=>{if(open&&dialogRef.current)return activateAccessibleDialog(dialogRef.current,()=>closeRef.current());return undefined;},[open]);
   if (typeof document === "undefined") return null;
   return createPortal(
     <AnimatePresence>{open && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="multicam-help-overlay fixed inset-0 z-[200] flex items-center justify-center bg-background p-6">

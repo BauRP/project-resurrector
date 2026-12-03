@@ -42,6 +42,9 @@ describe("production fold adapter through native callbacks",()=>{
    dispose=startDisplayAdaptation();
    await vi.waitFor(()=>expect(root.dataset["cameraSplit"]).toBe("tri"));
    expect(root.style.getPropertyValue("--camera-control-pane-left")).toBe("620px");
+   expect(root.dataset["compactControls"]).toBe("true");
+   expect(root.style.getPropertyValue("--help-safe-left")).toBe("620px");
+   expect(root.style.getPropertyValue("--help-safe-width")).toBe("280px");
    cameraWidth=600;emit!(topology(w,h,2,[vertical(300,h),vertical(610,h)]));
    expect(root.dataset["cameraSplit"]).toBe("side");
    expect(root.style.getPropertyValue("--camera-control-pane-width")).toBe("290px");
@@ -60,6 +63,8 @@ describe("production fold adapter through native callbacks",()=>{
    viewport.height=h;emit!(topology(w,h,6,[]));
    expect(root.dataset["cameraSplit"]).toBe("none");
    expect(root.style.getPropertyValue("--camera-single-height")).toBe("");
+   expect(root.dataset["compactControls"]).toBeUndefined();
+   expect(root.style.getPropertyValue("--help-safe-width")).toBe("400px");
    expect(document.querySelector(".camera-screen")).toBe(camera);
   }finally{
    dispose?.();delete root.dataset["activeMulticamTab"];
@@ -252,6 +257,9 @@ it("uses measured circular bounds only for an explicitly round Android display a
   for(const x of [safe.left,safe.left+safe.width])for(const y of [safe.top,safe.top+safe.height])expect(Math.hypot(x-200,y-200)).toBeLessThan(200);
   expect(root.dataset["roundDisplay"]).toBe("true");
   expect(root.style.getPropertyValue("--round-safe-width")).toBe("280px");
+  expect(root.style.getPropertyValue("--help-safe-left")).toBe("60px");
+  expect(root.style.getPropertyValue("--help-safe-width")).toBe("280px");
+  expect(root.dataset["compactControls"]).toBe("true");
   expect(root.dataset["tabletLayout"]).toBe("none");
   expect(document.querySelector(".camera-screen")).toBe(camera);
   const inset={...round,webViewBoundsPx:{left:20,top:40,right:380,bottom:360}};
@@ -260,10 +268,14 @@ it("uses measured circular bounds only for an explicitly round Android display a
   emit!({...square,revision:3,screenRound:false});
   expect(root.dataset["roundDisplay"]).toBeUndefined();
   expect(root.style.getPropertyValue("--round-safe-width")).toBe("");
+  expect(root.dataset["compactControls"]).toBeUndefined();
+  expect(root.style.getPropertyValue("--help-safe-width")).toBe("400px");
   emit!({...round,revision:4});
   dispose();dispose=undefined;
   expect(root.dataset["roundDisplay"]).toBeUndefined();
   expect(root.style.getPropertyValue("--round-safe-width")).toBe("");
+  expect(root.dataset["compactControls"]).toBeUndefined();
+  expect(root.style.getPropertyValue("--help-safe-width")).toBe("");
  }finally{
   dispose?.();
   if(oldW)Object.defineProperty(window,"innerWidth",oldW);

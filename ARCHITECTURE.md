@@ -51,6 +51,9 @@ NativeCaptureService persists configuredVideoBitrate separately from optional MP
 ### Пакет 132 — доступная активация инструментов и справки
 Camera tool long press uses one standard click activation path for keyboard/TalkBack/tap; long press suppresses the following pointer click, cancellation/unmount clears the timer. LongPressLabel can open help without holding. Help and ProTip dialogs share existing accessible-dialog focus/mask/Escape behavior; adaptive safe pane CSS and scrollable cards, 44px help targets. Camera accordion trigger and help are siblings, not nested buttons. Editor tool tabs support arrow/Home/End focus navigation. Runtime tests cover these paths. F-33 confirmed programmatically on #2010; CI 132 pending.
 
+### Пакет 133 — compact controls и viewport-relative help portals
+Both dialog effects explicitly return undefined when inactive (strict TS7030 correction). ProTip and HelpOverlay are body portals using --help-safe-* measured in absolute CSS viewport coordinates, not the shell-local fold offsets. Current safe control pane or visible window supplies the bounds; compactControls activates from actual width <360 or height <=280 including narrow fold panes in a wide window. Reflow/scroll/44px targets only; no capture lifecycle or timeline mechanism changes. Existing adapter runtime scenarios exercise pane handoff and round/flat cleanup. CI #2011 tests PASS but TS FAIL, corrective/new CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { activateAccessibleDialog } from "@/lib/accessible-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { Info, X } from "lucide-react";
@@ -36,11 +37,12 @@ export function ProTipPopover({ tipKey, onClose }: { tipKey: TipKey | null; onCl
   const { tip, t } = useT();
   const dialogRef=useRef<HTMLDivElement>(null);
   const closeRef=useRef(onClose);closeRef.current=onClose;
-  useEffect(()=>{if(tipKey&&dialogRef.current)return activateAccessibleDialog(dialogRef.current,()=>closeRef.current());},[tipKey]);
-  return <AnimatePresence>{tipKey && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="multicam-protip-overlay fixed inset-0 z-[55] flex items-end justify-center p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:items-center" onClick={onClose}>
+  useEffect(()=>{if(tipKey&&dialogRef.current)return activateAccessibleDialog(dialogRef.current,()=>closeRef.current());return undefined;},[tipKey]);
+  if(typeof document==="undefined")return null;
+  return createPortal(<AnimatePresence>{tipKey && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="multicam-protip-overlay fixed inset-0 z-[55] flex items-end justify-center p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:items-center" onClick={onClose}>
     <motion.div ref={dialogRef} role="dialog" aria-modal="true" aria-label={tip(tipKey)[0]} tabIndex={-1} initial={{ y: 20, scale: .96 }} animate={{ y: 0, scale: 1 }} exit={{ y: 12, opacity: 0 }} transition={{ type: "spring", damping: 24, stiffness: 340 }} onClick={(e) => e.stopPropagation()} className="multicam-help-card glass-panel w-full max-w-sm rounded-2xl p-4">
       <div className="mb-2 flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><Info className="size-4 text-tracking" />{tip(tipKey)[0]}</h3><button aria-label={t("close")} onClick={onClose} className="rounded-full p-1 text-muted-foreground hover:text-foreground"><X className="size-4" /></button></div>
       <p className="text-sm leading-relaxed text-muted-foreground">{tip(tipKey)[1]}</p>
     </motion.div>
-  </motion.div>}</AnimatePresence>;
+  </motion.div>}</AnimatePresence>,document.body);
 }

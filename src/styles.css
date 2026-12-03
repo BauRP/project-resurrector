@@ -2829,19 +2829,64 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  * existing safe pane. The modal background remains inert while open. */
 .multicam-help-card {min-width:0;max-height:100%;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;}
 .multicam-help-card button {min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
-[data-fold-workspace="pane"] .multicam-help-overlay,
-[data-fold-workspace="pane"] .multicam-protip-overlay {
-  left:var(--fold-work-left,0px);top:var(--fold-work-top,0px);right:auto;bottom:auto;
-  width:var(--fold-work-width,100%);height:var(--fold-work-height,100vh);
+.multicam-help-overlay,.multicam-protip-overlay {
+  left:var(--help-safe-left,0px);top:var(--help-safe-top,0px);right:auto;bottom:auto;
+  width:var(--help-safe-width,100%);height:var(--help-safe-height,100vh);
   padding:.5rem;align-items:center;box-sizing:border-box;
 }
-:root[data-round-display="true"] .multicam-help-overlay {
-  left:var(--round-safe-left);top:var(--round-safe-top);right:auto;bottom:auto;
-  width:var(--round-safe-width);height:var(--round-safe-height);padding:.25rem;
-}
-:root[data-round-display="true"] .multicam-protip-overlay {padding:.25rem;align-items:center;}
 :root[data-tablet-layout="portrait"] .multicam-help-trigger,
 :root[data-tablet-layout="landscape"] .multicam-help-trigger,
 [data-fold-workspace="pane"] .multicam-help-trigger,
 :root[data-large-text="true"] .multicam-help-trigger,
 :root[data-round-display="true"] .multicam-help-trigger {min-width:44px;min-height:44px;}
+
+/* Compact measured controls: keep the original capture actions, without
+ * relying on media queries for a narrow pane within a wide fold display.
+ * Do not change the measured pane offsets, recording session or timeline. */
+:root[data-compact-controls="true"] .camera-hud-controls {
+  min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
+}
+:root[data-compact-controls="true"] .camera-hud button,
+:root[data-compact-controls="true"] .camera-record-dock button,
+:root[data-compact-controls="true"] .camera-record-dock a {
+  min-height:44px;min-width:44px;
+}
+:root[data-compact-controls="true"] .camera-record-dock {
+  padding-inline:.25rem;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+}
+:root[data-compact-controls="true"] .camera-record-dock > div {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);
+  gap:.25rem;min-width:0;
+}
+:root[data-compact-controls="true"] .camera-record-dock > div > div {
+  flex-wrap:wrap;justify-content:center;min-width:0;margin-bottom:0;
+}
+:root[data-compact-controls="true"] .camera-record-dock .segmented-mini {
+  flex-wrap:wrap;justify-content:center;max-width:100%;
+}
+:root[data-compact-controls="true"] .camera-record-dock .record-shutter {
+  width:44px;height:44px;
+}
+:root[data-compact-controls="true"]:not([data-separating-fold="true"]) .camera-record-dock {
+  max-height:65%;
+}
+:root[data-compact-controls="true"] .camera-settings-sheet .camera-setting-row,
+:root[data-compact-controls="true"] .settings-fold-workspace .settings-item,
+:root[data-compact-controls="true"] .editor-transport,
+:root[data-compact-controls="true"] .editor-zoom-controls,
+:root[data-compact-controls="true"] .editor-transition-layout {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-compact-controls="true"] .camera-settings-sheet button,
+:root[data-compact-controls="true"] .settings-fold-workspace button,
+:root[data-compact-controls="true"] .settings-fold-workspace select,
+:root[data-compact-controls="true"] .editor-side-tools button,
+:root[data-compact-controls="true"] .editor-transport button,
+:root[data-compact-controls="true"] .editor-zoom-controls button,
+:root[data-compact-controls="true"] .editor-timeline-tools button {
+  min-height:44px;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .editor-color-grid,
+:root[data-compact-controls="true"] .editor-transition-choices {grid-template-columns:minmax(0,1fr);min-width:0;}
+:root[data-compact-controls="true"] .editor-timeline-tools {grid-template-columns:repeat(auto-fit,minmax(44px,1fr));min-width:0;}
+:root[data-compact-controls="true"] .multicam-help-card {padding:.5rem;}
