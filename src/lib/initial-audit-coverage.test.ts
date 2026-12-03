@@ -203,3 +203,8 @@ it("does not count a microphone-enabled clip as completion of the silent diagnos
  const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120};
  expect(auditMediaCoverage(passport,{...h,modeEntries:[{...row,diagnosticClip:true,audioRequested:true}]},[ed],[ex])).toMatchObject({editor:0,exported:0});
 });
+
+it("counts actual planned and recorded modes consistently behind stale inventory IDs",()=>{
+ const current={...passport,activeCameraIds:[...Array.from({length:70},(_,i)=>"missing-"+i),"rear"]};
+ expect(auditRecordingCoverage(current,{...h,modeEntries:[row]})).toEqual({total:1,recorded:1,unconfirmed:0});
+});

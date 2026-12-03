@@ -12,7 +12,8 @@ const key=(id:string,w:number,h:number,f:number)=>JSON.stringify([id,w,h,f]);
 function plannedRecordingKeys(passport:CameraAuditCheckpoint):Set<string>{
  const planned=new Set<string>();
  if(passport.schema!==2||!Array.isArray(passport.activeCameraIds))return planned;
- for(const id of new Set(passport.activeCameraIds.slice(0,64))){
+ const ids=[...new Set(passport.activeCameraIds)].filter(id=>{const c=passport.cameras?.[id];return c?.cameraId===id&&c.state==="metadata-collected"&&c.planVersion===2&&c.planState==="complete"&&Number.isSafeInteger(c.codecCheckedAt)&&(c.codecCheckedAt??0)>0&&c.planCodecCheckedAt===c.codecCheckedAt&&Array.isArray(c.functionalPlan)&&Array.isArray(c.codecChecks);}).slice(0,64);
+ for(const id of ids){
   const c=passport.cameras?.[id];
   if(!c||c.cameraId!==id||c.state!=="metadata-collected"||c.planVersion!==2||
     c.planState!=="complete"||!Number.isSafeInteger(c.codecCheckedAt)||(c.codecCheckedAt??0)<=0||

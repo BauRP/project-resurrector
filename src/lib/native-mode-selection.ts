@@ -113,9 +113,9 @@ export function nativeCaptureSelectionIsCurrent(
  profiles:readonly (Profile & {cameraId:string})[],recording:boolean,
 ):boolean{
  if(typeof requested.camera!=="string"||!requested.camera||requested.camera.length>512||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
- const matches=profiles.filter(p=>p?.cameraId===requested.camera);
- if(matches.length!==1)return false;
- return !recording||nativeFpsCandidates(matches[0],requested.resolution).includes(requested.fps);
+ const selected=uniquePublicCameraProfiles(profiles).find(p=>p.cameraId===requested.camera);
+ if(!selected)return false;
+ return !recording||nativeFpsCandidates(selected,requested.resolution).includes(requested.fps);
 }
 
 export interface CameraCatalogEntry {

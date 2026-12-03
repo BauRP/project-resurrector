@@ -287,12 +287,36 @@ it("reads actual forward and reverse WAV windows in source order without decodin
  const blob=new Blob([bytes],{type:"audio/wav"}),forward={mediaId:"wav",start:1,in:1,out:9},reverse={...forward,reverse:true};
  const load=vi.fn(async()=>({blob,duration:10})),guard=async<T>(task:Promise<T>)=>task;
  const sources=await prepareWindowedWavSources([forward,reverse,{...forward,speed:2}],load,guard);
- expect(load).toHaveBeenCalledTimes(1);expect(sources.windowed).toHaveLength(2);expect(sources.remaining).toHaveLength(1);
+ expect(load).toHaveBeenCalledTimes(1);expect(sources.windowed).toHaveLength(3);expect(sources.remaining).toHaveLength(0);
  expect(windowedWavPart(reverse,1,2)).toEqual({...reverse,in:8,out:9});expect(windowedWavPart(reverse,2,3)).toEqual({...reverse,start:2,in:7,out:8});expect(windowedWavPart(reverse,0,1)).toBeNull();
  const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
- const first=await readWindowedWavAudio(sources.windowed,1,2,audio,128000,guard);
+ const first=await readWindowedWavAudio(sources.windowed.slice(0,2),1,2,audio,128000,guard);
  expect(first.map(x=>x.buffer.getChannelData(0)[0])).toEqual([1/16,8/16]);expect(preparedAudioBytes(first)).toBe(64000);
- const second=await readWindowedWavAudio(sources.windowed,2,3,audio,128000,guard);
+ const second=await readWindowedWavAudio(sources.windowed.slice(0,2),2,3,audio,128000,guard);
  expect(second.map(x=>x.buffer.getChannelData(0)[0])).toEqual([2/16,7/16]);
  await expect(readWindowedWavAudio(sources.windowed,1,2,audio,100,guard)).rejects.toThrow();
+});
+
+it("stretches bounded WAV source ranges at four tempos in both directions without changing output pitch",async()=>{
+ const rate=8000,frames=rate*12,bytes=new ArrayBuffer(44+frames*2),v=new DataView(bytes);
+ const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,frames*2,true);
+ for(let i=0;i<frames;i++)v.setInt16(44+2*i,Math.round(16000*Math.sin(2*Math.PI*440*i/rate)),true);
+ const blob=new Blob([bytes],{type:"audio/wav"}),guard=async<T>(task:Promise<T>)=>task;
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ for(const speed of [.25,.5,2,4])for(const reverse of [false,true]){
+  const part={mediaId:"tone",start:2,in:1,out:11,speed,reverse};
+  const source=await prepareWindowedWavSources([part],async()=>({blob,duration:12}),guard);
+  const interval=windowedWavPart(part,2.5,3.5)!;
+  expect(interval.in).toBeCloseTo(reverse?11-1.5*speed:1+.5*speed);
+  expect(interval.out-interval.in).toBeCloseTo(speed);
+  const rows=await readWindowedWavAudio(source.windowed,2.5,3.5,audio,1024*1024,guard);
+  expect(rows).toHaveLength(1);const row=rows[0]!;
+  expect(row.part).toEqual({mediaId:"tone",start:2.5,in:0,out:1});
+  expect(row.buffer.length).toBe(rate);
+  const data=row.buffer.getChannelData(0);let crossings=0;
+  for(let i=1;i<data.length;i++)if(data[i-1]!<=0&&data[i]!>0)crossings++;
+  expect(crossings).toBeGreaterThan(400);expect(crossings).toBeLessThan(480);
+  await expect(readWindowedWavAudio(source.windowed,2.5,3.5,audio,100,guard)).rejects.toThrow();
+ }
 });

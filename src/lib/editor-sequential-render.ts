@@ -63,7 +63,7 @@ export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly S
  const parts:SequentialPart[]=[],indices:number[]=[];
  for(let index=0;index<plan.parts.length;index++){
   const part=plan.parts[index]!,length=part.timelineEnd-part.timelineStart;
-  const intersects=audio.some(a=>(a.speed??1)===1&&a.start<part.timelineEnd&&a.start+a.out-a.in>part.timelineStart);
+  const intersects=audio.some(a=>a.start<part.timelineEnd&&a.start+(a.out-a.in)/(a.speed??1)>part.timelineStart);
   const count=intersects?Math.max(1,Math.ceil(length/4)):1;
   if(count===1){parts.push(part);indices.push(index);continue;}
   const slice=(source:SequentialPart,start:number,end:number):SequentialPart=>({...source,segment:{...source.segment,start,in:source.segment.in+(start-source.timelineStart)*source.segment.speed,out:source.segment.in+(end-source.timelineStart)*source.segment.speed},timelineStart:start,timelineEnd:end});

@@ -179,3 +179,10 @@ it("does not advertise independently selectable physical members outside the bou
  const logical={cameraId:"rear",physicalCameraIds:["tele"]},profiles=[logical,...Array.from({length:63},(_,i)=>({cameraId:"camera-"+i})),{cameraId:"tele"}];
  expect(declaredPhysicalCameraMembers(logical,profiles)).toEqual([{id:"tele",publicId:false}]);
 });
+
+it("revalidates capture against the same bounded selectable public camera catalog",()=>{
+ const p={...camera,cameraId:"tele"},profiles=[...Array.from({length:64},(_,i)=>({...p,cameraId:"camera-"+i})),p];
+ const requested={camera:"tele",resolution:"1920x1080",fps:30};
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,profiles,false)).toBe(false);
+ expect(nativeCaptureSelectionIsCurrent(requested,requested,[p,...profiles.slice(0,64)],false)).toBe(true);
+});

@@ -2058,6 +2058,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
     margin-inline: 0;
     max-height: 60vh;
     max-height: min(60vh, 520px);
+    max-height: min(calc(var(--app-visible-height, 100vh) * .6), 520px);
     overflow-y: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
@@ -2290,7 +2291,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-monitor-block {grid-column:1;grid-row:1;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-transport {grid-column:1;grid-row:2;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-zoom-controls {grid-column:1;grid-row:3;}
- :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:60vh;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:60vh;max-height:calc(var(--app-visible-height, 100vh) * .6);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }
@@ -2304,7 +2305,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-monitor-block {grid-column:1;grid-row:1;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-transport {grid-column:1;grid-row:2;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-zoom-controls {grid-column:1;grid-row:3;}
- :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:50vh;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:50vh;max-height:calc(var(--app-visible-height, 100vh) * .5);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }

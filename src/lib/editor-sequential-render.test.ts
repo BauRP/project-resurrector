@@ -318,3 +318,10 @@ it("bounds long WAV blocks in ordinary montage while retaining video layers and 
  expect(result.plan.parts.slice(0,3).every(x=>x.layer?.muteSource)).toBe(true);
  expect(plan.parts).toHaveLength(2);expect(result.plan.overlays).toBe(plan.overlays);
 });
+
+it("includes tempo-adjusted WAV intervals in internal video block planning",()=>{
+ const plan=planSequentialVideoRender([{...one,out:12}],[],0,{},{});
+ const r=splitSequentialForWav(plan,[{mediaId:"slow",start:0,in:0,out:8,speed:.5,reverse:true}]);
+ expect(r.plan.parts.map(p=>[p.timelineStart,p.timelineEnd])).toEqual([[0,4],[4,8],[8,12]]);
+ expect(r.indices).toEqual([0,0,0]);
+});

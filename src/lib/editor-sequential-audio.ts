@@ -175,14 +175,15 @@ export async function readPcmWavTrim(blob:Blob,wav:PcmWav,part:SequentialAudioPa
  }
  return {part:trim.part,buffer};
 }
-/** Long unscaled WAVs can be read in the same small windows as the video.
- * Reverse slices must descend through the original source, not just reverse
- * the samples inside forward-moving windows. No pitch processing per block. */
+/** Map each output interval back to the original WAV at its chosen tempo.
+ * Reverse slices descend through the original source, not just reverse
+ * samples inside forward-moving windows. */
 export function windowedWavPart(part:SequentialAudioPart,start:number,end:number):SequentialAudioPart|null{
- if((part.speed??1)!==1||![part.start,part.in,part.out,start,end].every(Number.isFinite)||part.start<0||part.in<0||part.out<=part.in||end<=start)return null;
- const a=Math.max(start,part.start),b=Math.min(end,part.start+part.out-part.in);
+ const speed=part.speed??1;
+ if(![part.start,part.in,part.out,start,end,speed].every(Number.isFinite)||speed<.25||speed>4||part.start<0||part.in<0||part.out<=part.in||end<=start)return null;
+ const a=Math.max(start,part.start),b=Math.min(end,part.start+(part.out-part.in)/speed);
  if(b-a<1e-9)return null;
- const offset=a-part.start,finish=b-part.start;
+ const offset=(a-part.start)*speed,finish=(b-part.start)*speed;
  return {...part,start:a,in:Math.max(part.in,part.reverse?part.out-finish:part.in+offset),out:Math.min(part.out,part.reverse?part.out-offset:part.in+finish)};
 }
 export interface WindowedWavSource{part:SequentialAudioPart;blob:Blob;wav:PcmWav}
@@ -194,7 +195,8 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
  const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
  const cache=new Map<string,{blob:Blob;wav:PcmWav}|null>();
  for(const part of parts){
-  if((part.speed??1)!==1||part.out-part.in<8){remaining.push(part);continue;}
+  const speed=part.speed??1;
+  if(!Number.isFinite(speed)||speed<.25||speed>4||part.out-part.in<8){remaining.push(part);continue;}
   if(!cache.has(part.mediaId)){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
    const mime=source.blob.type.split(";")[0]?.toLowerCase();
@@ -213,7 +215,25 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
  const rows:PreparedSequentialAudio[]=[];
  for(const source of sources){
   const part=windowedWavPart(source.part,start,end);if(!part)continue;
-  const row=await readPcmWavTrim(source.blob,source.wav,part,audio,available-preparedAudioBytes(rows),guarded);rows.push(row);
+  const speed=part.speed??1;
+  if(speed===1){rows.push(await readPcmWavTrim(source.blob,source.wav,part,audio,available-preparedAudioBytes(rows),guarded));continue;}
+  // Keep transient source + stretched output + already prepared output in
+  // the same budget. One-second tempo chunks also bound CPU work at 4x.
+  const finish=part.start+(part.out-part.in)/speed;
+  const count=Math.ceil((finish-part.start)-1e-9);
+  const yieldWork=()=>guarded(new Promise<void>(resolve=>setTimeout(resolve,0)),3500,"Изменение темпа прервано.");
+  for(let index=0;index<Math.max(1,count);index++){
+   const a=part.start+index,b=Math.min(finish,a+1);
+   const slice=windowedWavPart(source.part,a,b);if(!slice)continue;
+   const remaining=available-preparedAudioBytes(rows);
+   const row=await readPcmWavTrim(source.blob,source.wav,slice,audio,remaining,guarded);
+   const seconds=row.part.out-row.part.in,duration=seconds/speed;
+   const range=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
+   if(!range)throw Error("Звуковой интервал недоступен.");
+   const buffer=await stretchEditorAudio(audio,row.buffer,range.offset,seconds,speed,remaining-row.buffer.length*row.buffer.numberOfChannels*4,yieldWork);
+   // Direction and tempo are baked into PCM; schedule at normal speed.
+   rows.push({part:{mediaId:row.part.mediaId,start:row.part.start,in:0,out:Math.min(duration,buffer.duration)},buffer});
+  }
  }
  return rows;
 }
