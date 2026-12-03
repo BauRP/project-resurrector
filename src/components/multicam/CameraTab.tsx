@@ -216,6 +216,9 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     diagnosticCaptureGate.subscribe, diagnosticCaptureGate.getSnapshot, diagnosticCaptureGate.getSnapshot);
   useEffect(() => {
     if (!previewRequested) return;
+    // A refresh queued just before screen lock must not acquire a new lens.
+    // The visible-return event will request the preview again when safe.
+    if(document.hidden){setCameraState("unavailable");return;}
     // Each lens/fold/diagnostic refresh gets its OWN owner identity. An older
     // pending getUserMedia completion cannot release a newer camera stream.
     let alive = true; const token = Symbol("camera-preview-generation");
@@ -234,13 +237,16 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     // is allowed only *after* the Camera2 check succeeded.
     void acquireWebViewPreviewWithNativeGuard(
       token,{video,audio},isNative()?()=>nativeCapture.status():null,
-      {isCurrent:()=>alive},
+      {isCurrent:()=>alive&&!document.hidden},
     ).then(next=>{
-      if(alive){
+      if(alive&&!document.hidden){
         previewFailures.current = 0;
         setPreviewRetryPending(false);
         setNativeOwnsCamera(false);setStream(next);setCameraState("live");
-      }else cameraController.release(token);
+      }else{
+        cameraController.release(token);
+        if(alive)setCameraState("unavailable");
+      }
     }).catch(error=>{
       if(!alive)return;
       setNativeOwnsCamera(error instanceof NativeCameraBusyError);
@@ -254,7 +260,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
         if (delay !== null) {
           setPreviewRetryPending(true);
           retryTimer = setTimeout(() => {
-            if (alive && !lastRecordingState.current.recording &&
+            if (alive && !document.hidden && !lastRecordingState.current.recording &&
                 !isCameraSwitchBlocked(lastRecordingState.current.recording, lastRecordingState.current.phase)) {
               setHotplugRevision(revision => revision + 1);
             }
@@ -485,9 +491,13 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     const videoTrack = stream?.getVideoTracks()[0];
     if (!videoTrack) return;
     const onEnded = () => {
+      // An old track may dispatch ended after a successor lens was installed.
+      if(latestPhotoStream.current!==stream)return;
       setCameraState("unavailable");
+      if(foregroundReturn.current.markTrackLost())
+        setForegroundRecoveryRevision(revision=>revision+1);
       const active = recorderRef.current;
-      if (dualSession.current) { dualSession.current.stop("Приложение скрыто"); s.set({ recording: false, recordingPhase: "stopping" }); }
+      if (dualSession.current && lastRecordingState.current.phase!=="saving") { dualSession.current.stop("Видеопоток камеры прервался"); s.set({ recording: false, recordingPhase: "stopping" }); }
       if (active && active.state !== "inactive") {
         stopReasonRef.current = "Поток камеры прервался; запись завершается. Проверьте сохранённый файл.";
         s.set({ recording: false, recordingPhase: "stopping" });

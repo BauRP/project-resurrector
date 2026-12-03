@@ -188,7 +188,11 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted);
   result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
  }
- return result.sort((a,b)=>b.editor.checkedAt-a.editor.checkedAt).filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId)===i);
+ // Prioritize a chain with one stage already completed: resume its
+ // remaining decoder instead of starting both on another saved capture.
+ // Completed pairs stay available for coverage, but are last in the queue.
+ const priority=(x:AuditFullDecodeCandidate)=>x.mp4Done&&x.webmDone?2:x.mp4Done||x.webmDone?0:1;
+ return result.sort((a,b)=>priority(a)-priority(b)||b.editor.checkedAt-a.editor.checkedAt).filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId)===i);
 }
 export function auditFullDecodeCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):{fullMp4:number;fullWebm:number;fullChain:number}{
  const modes=[...plannedRecordingKeys(passport)].map(k=>{const [cameraId,w,h,fps]=JSON.parse(k) as [string,number,number,number];return {cameraId,size:w+"x"+h,fps,recorded:true,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false};});

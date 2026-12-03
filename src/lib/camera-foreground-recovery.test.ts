@@ -65,3 +65,35 @@ it("cancels unconfirmed background starts, stops active encoders and never overw
  expect(source).toContain("!confirmed || document.hidden || !recordingRequested.current");
  expect(source).toContain("const action=backgroundCaptureAction(lastRecordingState.current");
 });
+
+it("recovers one actual delayed input loss after a rotation but does not reopen a healthy stream",()=>{
+ let now=100;
+ const epoch=new ForegroundReturnEpoch(()=>now);
+ epoch.markReturned();
+ expect(epoch.consumeWhenReady(status({preview:"live",stream:live}))).toBe(false);
+ now+=300;
+ expect(epoch.markTrackLost()).toBe(true);
+ expect(epoch.consumeWhenReady(status({recording:true,phase:"recording"}))).toBe(false);
+ expect(epoch.consumeWhenReady(status({phase:"saving"}))).toBe(false);
+ expect(epoch.consumeWhenReady(status({phase:"saved",preview:"unavailable",stream:dead}))).toBe(true);
+ expect(epoch.markTrackLost()).toBe(false);
+ expect(epoch.consumeWhenReady(status())).toBe(false);
+ epoch.markReturned();
+ expect(epoch.consumeWhenReady(status({preview:"live",stream:live}))).toBe(false);
+ now+=2501;
+ expect(epoch.markTrackLost()).toBe(false);
+});
+it("does not retry a missing selected device or revive a preview that already recovered",()=>{
+ let now=0;
+ const epoch=new ForegroundReturnEpoch(()=>now);
+ expect(epoch.markTrackLost()).toBe(false);
+ epoch.markReturned();
+ expect(epoch.consumeWhenReady(status())).toBe(true);
+ expect(epoch.markTrackLost()).toBe(false);
+ epoch.markReturned();
+ expect(epoch.consumeWhenReady(status({preview:"live",stream:live}))).toBe(false);
+ now=10;
+ expect(epoch.markTrackLost()).toBe(true);
+ expect(epoch.consumeWhenReady(status({selectedDeviceMissing:true}))).toBe(false);
+ expect(epoch.hasPending()).toBe(false);
+});

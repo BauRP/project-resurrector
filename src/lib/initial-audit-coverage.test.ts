@@ -228,3 +228,16 @@ it("keeps exact normal recording evidence behind incomplete codec plans rather t
  // an evidence slot when the actionable plan contains another camera.
  expect(auditRecordingCoverage(current,{...h,entries:[row]})).toEqual({total:1,recorded:1,unconfirmed:0});
 });
+
+it("resumes the missing decoder on a retained half-completed chain before decoding another capture twice",()=>{
+ const original={...row,diagnosticClip:true};
+ const newer={...original,captureId:2,savedAt:200};
+ const history={...h,entries:[original,newer]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[ex]);
+ const candidates=fullDecodeCandidates(history,modes,[ed,{...ed,captureId:2,checkedAt:210}],[ex,{...ex,captureId:2,checkedAt:220,outputClipId:"native-diagnostic-export-2-220"}],[proof],[]);
+ expect(candidates.map(x=>x.editor.captureId)).toEqual([1,2]);
+ expect(candidates[0]).toMatchObject({mp4Done:true,webmDone:false});
+});

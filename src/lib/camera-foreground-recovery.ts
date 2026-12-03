@@ -29,13 +29,31 @@ export function mayRecoverForegroundPreview(status: ForegroundPreviewStatus): bo
  */
 export class ForegroundReturnEpoch {
   private pending = false;
-  markReturned(): void { this.pending = true; }
+  private lateLossUntil = -1;
+  // Some Android drivers invalidate a stream shortly AFTER orientation /
+  // foreground callbacks. Allow one bounded recovery of that actual loss.
+  // Never interpret a geometry event itself as loss of a healthy stream.
+  constructor(private readonly now:()=>number = ()=>performance.now()) {}
+  markReturned(): void {
+    this.pending = true;
+    this.lateLossUntil = this.now()+2500;
+  }
+  markTrackLost(): boolean {
+    if(this.now()>this.lateLossUntil)return false;
+    this.lateLossUntil=-1;
+    this.pending=true;
+    return true;
+  }
   hasPending(): boolean { return this.pending; }
   consumeWhenReady(status: ForegroundPreviewStatus): boolean {
     if (!this.pending || !status.visible || status.preview === "loading" ||
         isCameraSwitchBlocked(status.recording, status.phase)) return false;
     this.pending = false;
-    return mayRecoverForegroundPreview(status);
+    const recover=mayRecoverForegroundPreview(status);
+    // The original event already led to a reopen. An ended callback from
+    // the replaced stream must not schedule a second attempt.
+    if(recover)this.lateLossUntil=-1;
+    return recover;
   }
 }
 
