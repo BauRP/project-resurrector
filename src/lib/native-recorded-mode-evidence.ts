@@ -77,6 +77,27 @@ export function nativeRecordedModeEvidence(
   const invalidOmitted=!Number.isSafeInteger(omitted)||omitted<0;
   const skippedPoints=status.mp4FoldPointsSkipped??0;
   const invalidSkipped=!Number.isSafeInteger(skippedPoints)||skippedPoints<0||skippedPoints>8;
+  // For current native journals, every posture/geometry change needs an
+  // accounted checkpoint, except posture changes during intentional pause.
+  // Legacy records without both change counters keep their previous status.
+  const postureChanges=status.foldPostureChanges??0;
+  const geometryChanges=status.foldGeometryOnlyChanges??0;
+  const pausedChanges=status.foldChangesWhilePaused??0;
+  const observations=status.foldObservations;
+  const changeCounters=[postureChanges,geometryChanges,pausedChanges,
+    ...(observations===undefined?[]:[observations])];
+  const invalidChangeCounters=changeCounters.some(v=>!Number.isSafeInteger(v)||v<0);
+  const hasChangeCounters=status.foldPostureChanges!==undefined &&
+    status.foldGeometryOnlyChanges!==undefined;
+  const totalChanges=postureChanges+geometryChanges;
+  const expectedChecks=totalChanges-pausedChanges;
+  const accountedChecks=foldTotal+skippedPoints+omitted;
+  const inconsistentFoldAccounting=invalidChangeCounters ||
+    (status.foldPostureChanges!==undefined && pausedChanges>postureChanges) ||
+    (hasChangeCounters && (!Number.isSafeInteger(totalChanges) ||
+      !Number.isSafeInteger(accountedChecks) ||
+      (observations!==undefined && totalChanges>observations) ||
+      expectedChecks!==accountedChecks));
   const ptsChecks=status.mp4FoldPtsSpanChecks??0;
   const ptsLarge=status.mp4FoldPtsLargeGaps??0;
   const ptsMax=status.mp4MaxFoldPtsGapMs??0;
@@ -90,7 +111,8 @@ export function nativeRecordedModeEvidence(
   const missingFoldSpan = ptsChecks !== foldTotal;
   const missingCheckpointAudit = status.mp4CheckpointAuditCompleted === false;
   const suspiciousFoldPts = invalidFoldPts || invalidSkipped || skippedPoints>0 ||
-    ptsLarge>0 || missingFoldSpan || missingCheckpointAudit || invalidOmitted || omitted>0 || observerGap;
+    ptsLarge>0 || missingFoldSpan || missingCheckpointAudit || invalidOmitted || omitted>0 || observerGap ||
+    inconsistentFoldAccounting;
   const audioFoldChecks=status.mp4FoldAudioPtsSpanChecks??0;
   const audioFoldLarge=status.mp4FoldAudioPtsLargeGaps??0;
   const audioFoldMax=status.mp4MaxFoldAudioPtsGapMs??0;
@@ -175,8 +197,10 @@ export function nativeRecordedModeEvidence(
     avDriftUnknown ? "Начальный и конечный сдвиг аудиовидеодорожек не подтверждён или заметно изменился." :
     suspiciousFoldPts ? (observerGap
       ? "Наблюдение за складыванием прерывалось; непрерывность MP4 неизвестна."
+      : inconsistentFoldAccounting
+      ? "Не все наблюдавшиеся изменения складного экрана сопоставлены с контрольными точками MP4."
       : omitted>0
-      ? "Не все изменения положения проверены: журнал MP4 ограничен восемью точками."
+      ? "Не все изменения положения проверены: журнал MP4 ограничен восемью точками или отдельная временная метка недоступна."
       : skippedPoints>0
       ? "Часть отмеченных складываний MP4 была пропущена как непригодная для проверки."
       : missingCheckpointAudit

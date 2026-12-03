@@ -255,3 +255,23 @@ describe("native Camera2 per-mode recorded evidence",()=>{
   expect(r?.state).toBe("unknown");
  });
 });
+it("accounts for actual fold and geometry changes without certifying missing MP4 checkpoints",()=>{
+ const changes={...base,foldObservations:5,foldPostureChanges:2,foldGeometryOnlyChanges:1,
+  foldChangesWhilePaused:1,mp4FoldProbes:2,mp4FoldMatched:2,
+  mp4FoldPtsSpanChecks:2,mp4FoldAudioPtsSpanChecks:2,mp4CheckpointAuditCompleted:true};
+ expect(nativeRecordedModeEvidence(changes,12345)?.state).toBe("recorded");
+ for(const invalid of [
+  {...changes,foldGeometryOnlyChanges:2},
+  {...changes,foldPostureChanges:1},
+  {...changes,foldChangesWhilePaused:3},
+  {...changes,foldObservations:2},
+  {...changes,foldGeometryOnlyChanges:-1},
+  {...changes,foldPostureChanges:NaN},
+  {...changes,mp4FoldProbes:0,mp4FoldMatched:0,mp4FoldPtsSpanChecks:0,mp4FoldAudioPtsSpanChecks:0},
+ ])expect(nativeRecordedModeEvidence(invalid,12345)?.state).toBe("unknown");
+ const paused={...base,foldObservations:2,foldPostureChanges:1,
+  foldGeometryOnlyChanges:0,foldChangesWhilePaused:1};
+ expect(nativeRecordedModeEvidence(paused,12345)?.state).toBe("recorded");
+ const lost={...changes,foldGeometryOnlyChanges:2,foldCheckpointsOmitted:1};
+ expect(nativeRecordedModeEvidence(lost,12345)?.state).toBe("unknown");
+});

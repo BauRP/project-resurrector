@@ -433,14 +433,12 @@ public class NativeCaptureService extends Service {
                             ?Long.parseLong(points[points.length-1]):-1L;
                         if(activeMs>previousPoint && points.length<8)
                             recordingFoldPointsMs+=(recordingFoldPointsMs.isEmpty()?"":",")+activeMs;
-                        else if(activeMs>previousPoint && points.length>=8 &&
-                                recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)
+                        else if(recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)
+                            // A full journal, duplicate time or clock rollback
+                            // leaves a real change without an independent PTS.
                             recordingFoldCheckpointsOmitted++;
-                        else if(activeMs==previousPoint &&
-                                recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)
-                            // Distinct physical changes can occur faster than
-                            // the millisecond precision of our audit journal.
-                            recordingFoldCheckpointsOmitted++;
+                    }else if(recordingFoldCheckpointsOmitted<Integer.MAX_VALUE){
+                        recordingFoldCheckpointsOmitted++;
                     }
                 }else if(!geometrySignature.equals(recordingLastFoldGeometrySignature)){
                     recordingFoldGeometryOnlyChanges++;
@@ -465,11 +463,13 @@ public class NativeCaptureService extends Service {
                         long last=points.length>0?Long.parseLong(points[points.length-1]):-1L;
                         if(activeMs>last && points.length<8)
                             recordingFoldPointsMs+=(recordingFoldPointsMs.isEmpty()?"":",")+activeMs;
-                        else if(activeMs>=last && recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)
-                            // Same-millisecond hinge geometry movements are
-                            // real events, but not independently checkable
-                            // MP4 positions. Include them in omitted count.
+                        else if(recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)
+                            // Duplicate, backward or full journal positions
+                            // cannot be checked independently.
                             recordingFoldCheckpointsOmitted++;
+                    }else if(recordingFoldCheckpointsOmitted<Integer.MAX_VALUE){
+                        // No reliable active recording time for this change.
+                        recordingFoldCheckpointsOmitted++;
                     }
                 }
             }
@@ -3065,7 +3065,18 @@ public class NativeCaptureService extends Service {
                 (audit.tailAudioSamples<=0 || !audit.tailAudioNearEnd ||
                  !audit.avTailOffsetMeasured ||
                  Math.abs(audit.avTailOffsetMs)>1000L);
-            boolean checkpointIssue = !mp4CheckpointAuditCompleted ||
+            // Every observed change except a paused posture change must be
+            // represented by an attempted, skipped or explicitly omitted
+            // MP4 checkpoint. Use long arithmetic for the accumulated counts.
+            long expectedFoldChecks=(long)recordingPostureChanges+
+                recordingFoldGeometryOnlyChanges-recordingFoldChangesWhilePaused;
+            long accountedFoldChecks=(long)mp4FoldProbes+mp4FoldPointsSkipped+
+                recordingFoldCheckpointsOmitted;
+            boolean foldAccountingIssue=recordingPostureChanges<0 ||
+                recordingFoldGeometryOnlyChanges<0 || recordingFoldChangesWhilePaused<0 ||
+                recordingFoldChangesWhilePaused>recordingPostureChanges ||
+                expectedFoldChecks!=accountedFoldChecks;
+            boolean checkpointIssue = foldAccountingIssue || !mp4CheckpointAuditCompleted ||
                 (mp4MiddleProbes>0 && mp4MiddleMatched<mp4MiddleProbes) ||
                 (mp4FoldProbes>0 && mp4FoldMatched<mp4FoldProbes) ||
                 mp4FoldPtsSpanChecks<mp4FoldProbes ||
@@ -3131,8 +3142,10 @@ public class NativeCaptureService extends Service {
                 ? "MP4 сохранён, но аудиометки возле складывания отсутствуют или имеют большой интервал"
                 : recordingFoldObserverGap
                 ? "MP4 сохранён, но наблюдение за складным экраном прерывалось"
+                : foldAccountingIssue
+                ? "MP4 сохранён, но не все наблюдавшиеся изменения складного экрана сопоставлены с контрольными точками"
                 : recordingFoldCheckpointsOmitted>0
-                ? "MP4 сохранён, но проверка не охватила более восьми складываний"
+                ? "MP4 сохранён, но часть изменений складного экрана не удалось проверить отдельно"
                 : mp4FoldPointsSkipped>0
                 ? "MP4 сохранён, но часть отмеченных складываний слишком близко к краю видео для проверки"
                 : mp4FoldPtsSpanChecks<mp4FoldProbes
