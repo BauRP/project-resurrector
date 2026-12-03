@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {orderInitialAuditModes,nextInitialAuditRecordingMode,matchInitialAuditRecordings} from "./initial-audit-recording-evidence";
+import {orderInitialAuditModes,nextInitialAuditRecordingMode,matchInitialAuditRecordings,plannedNormalAuditModes} from "./initial-audit-recording-evidence";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const passport:CameraAuditCheckpoint={schema:2,state:"complete",completed:1,total:1,advancedState:"pending",cameras:{
  rear:{cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,codecCheckedAt:10,planCodecCheckedAt:10,planState:"complete",planVersion:2,
@@ -127,4 +127,13 @@ it("rejects contradictory timing and audio inspections of the same file without 
   expect(match([baseline,{...baseline,...conflict}])).toEqual([]);
  }
  expect(match([row,{...row,captureId:2,mp4SampledFps:15}])[0]?.state).toBe("recorded");
+});
+
+it("deduplicates normal declared AVC modes and includes portrait and small real recording sizes",()=>{
+ const c=passport.cameras["rear"]!;
+ const modes=[{...c.functionalPlan![0]!,width:96,height:96,fps:25},{...c.functionalPlan![0]!,width:2160,height:3840}];
+ const plan:CameraAuditCheckpoint={...passport,activeCameraIds:["rear"],cameras:{rear:{...c,functionalPlan:[...modes,...modes],codecChecks:modes.map(m=>({width:m.width,height:m.height,fpsRequested:m.fps,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}))}}};
+ expect(plannedNormalAuditModes(plan)).toEqual([{cameraId:"rear",width:96,height:96,fps:25},{cameraId:"rear",width:2160,height:3840,fps:30}]);
+ const profile={cameraId:"rear",sizes:["96x96","2160x3840"],fpsRanges:["24-30"],videoOutputSizes:modes.map(m=>({width:m.width,height:m.height,theoreticalMaxFps:30}))} as import("./native").NativeCameraProfile;
+ expect(nextInitialAuditRecordingMode(plan,{entries:[],maxEntries:24,omittedEarlier:0},[profile],"rear")).toEqual({cameraId:"rear",size:"96x96",fps:25});
 });

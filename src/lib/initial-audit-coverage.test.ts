@@ -208,3 +208,12 @@ it("counts actual planned and recorded modes consistently behind stale inventory
  const current={...passport,activeCameraIds:[...Array.from({length:70},(_,i)=>"missing-"+i),"rear"]};
  expect(auditRecordingCoverage(current,{...h,modeEntries:[row]})).toEqual({total:1,recorded:1,unconfirmed:0});
 });
+
+it("counts actual small and portrait AVC modes in the same declaration plan as the recording queue",()=>{
+ const small={...mode,width:96,height:96,fps:25},portrait={...mode,width:2160,height:3840};
+ const hevc={...mode,width:800,height:600},oversized={...mode,width:9000,height:720};
+ const modes=[small,portrait,hevc,oversized];
+ const current:CameraAuditCheckpoint={...passport,cameras:{rear:{...camera,functionalPlan:modes,codecChecks:modes.map(m=>({width:m.width,height:m.height,fpsRequested:m.fps,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"encoder",mime:m===hevc?"video/hevc":"video/avc",declaredOnly:true}]}))}}};
+ const saved={...row,width:96,height:96,fps:25,mp4VideoWidth:96,mp4VideoHeight:96,mp4SampledFps:25,mp4TailSampledFps:25};
+ expect(auditRecordingCoverage(current,{...h,entries:[saved]})).toEqual({total:2,recorded:1,unconfirmed:0});
+});

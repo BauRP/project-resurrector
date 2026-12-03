@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {readFileSync} from "node:fs";
-import {tabletLayoutForWindow as decide,tabletCameraRailWidth,tabletEditorMonitorWidth,tabletNavigationBounds} from "./tablet-layout";
+import {tabletLayoutForWindow as decide,tabletCameraRailWidth,tabletEditorMonitorWidth,tabletNavigationBounds,tabletSettingsBounds} from "./tablet-layout";
 
 it("computes measured 16:9 monitor limits in both orientations and suppresses stale compact geometry",()=>{
  expect(tabletEditorMonitorWidth("landscape",800,600)).toBe(540);
@@ -261,4 +261,15 @@ it("centers tablet navigation inside measured visible geometry and restores ordi
  expect(tabletNavigationBounds("landscape",120,960)).toEqual({left:180,width:840});
  expect(tabletNavigationBounds("none",0,800)).toBeNull();
  expect(tabletNavigationBounds("portrait",0,599)).toBeNull();
+});
+
+it("contains the full tablet Settings grid and advanced tools within the visible workspace",()=>{
+ expect(tabletSettingsBounds("portrait",100,700)).toEqual({left:100,width:700,columns:1});
+ expect(tabletSettingsBounds("landscape",120,1000)).toEqual({left:120,width:1000,columns:2});
+ expect(tabletSettingsBounds("landscape",0,1920)).toEqual({left:400,width:1120,columns:2});
+ expect(tabletSettingsBounds("none",0,800)).toBeNull();
+ const css=readFileSync("src/styles.css","utf8");
+ expect(css).toContain("width:var(--tablet-settings-width,100%)");
+ expect(css).toContain("margin-left:var(--tablet-settings-left,auto)");
+ expect(css).toContain("grid-template-columns:var(--tablet-settings-columns,minmax(0,1fr))");
 });

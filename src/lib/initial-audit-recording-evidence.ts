@@ -103,6 +103,35 @@ export function matchInitialAuditRecordings(
   return [...result.values()];
 }
 
+/** Shared declaration-only AVC plan for the queue and its progress
+ * denominator. Keep every size the normal Camera2 recorder can actually
+ * select (including small, portrait and UHD modes). No capture claim. */
+export function plannedNormalAuditModes(passport:CameraAuditCheckpoint|null|undefined):{cameraId:string;width:number;height:number;fps:number}[]{
+ if(!passport||passport.schema!==2||!Array.isArray(passport.activeCameraIds))return [];
+ const result:{cameraId:string;width:number;height:number;fps:number}[]=[],seen=new Set<string>();
+ const ids=[...new Set(passport.activeCameraIds)].filter(id=>{
+  const camera=passport.cameras?.[id];
+  return typeof id==="string"&&id.length>0&&id.length<=512&&camera?.cameraId===id&&camera.state==="metadata-collected"&&
+    camera.planState==="complete"&&camera.planVersion===2&&positiveInt(camera.codecCheckedAt)&&camera.planCodecCheckedAt===camera.codecCheckedAt&&
+    Array.isArray(camera.functionalPlan)&&Array.isArray(camera.codecChecks);
+ }).slice(0,64);
+ for(const id of ids){
+  const camera=passport.cameras[id]!;
+  for(const mode of camera.functionalPlan!.slice(0,8)){
+   if(!mode||mode.cameraId!==id||mode.status!=="not-run"||mode.verifiedRecording!==false||
+      mode.evidence!=="declared-compatible-only"||!positiveInt(mode.width)||!positiveInt(mode.height)||
+      mode.width<80||mode.height<80||mode.width>8192||mode.height>8192||![24,25,30,60].includes(mode.fps))continue;
+   if(!camera.codecChecks!.some(check=>check&&check.width===mode.width&&check.height===mode.height&&
+     check.fpsRequested===mode.fps&&check.status==="declared-compatible"&&Array.isArray(check.encoders)&&
+     check.encoders.some(encoder=>encoder&&encoder.mime==="video/avc"&&encoder.declaredOnly===true)))continue;
+   const modeKey=key(id,mode.width,mode.height,mode.fps);
+   if(seen.has(modeKey))continue;
+   seen.add(modeKey);result.push({cameraId:id,width:mode.width,height:mode.height,fps:mode.fps});
+  }
+ }
+ return result;
+}
+
 /** Bridge the saved plan to the existing real AVC recording controls.
  * Never change the active recording, never run a second camera, never
  * treat a planned HEVC/high-speed mode as an ordinary AVC candidate. */
@@ -117,40 +146,22 @@ export function initialAuditRecordingModes(
 ):InitialAuditMode[] {
   if(!passport||passport.schema!==2||!Array.isArray(passport.activeCameraIds))return [];
   const result:InitialAuditMode[]=[];
-  const seen=new Set<string>();
   const observations=matchInitialAuditRecordings(passport,history);
   const confirmed=new Set(observations
     .filter(row=>row.state==="recorded").map(row=>key(row.cameraId,row.width,row.height,row.fps)));
-  const uniqueProfiles=uniquePublicCameraProfiles(profiles);
-  const availableProfiles=new Map(uniqueProfiles.map(profile=>[profile.cameraId,profile]));
-  const publicIds=new Set(uniqueProfiles.map(p=>p.cameraId));
-  const ids=[...new Set([preferredCameraId,...passport.activeCameraIds])].filter(id=>publicIds.has(id)&&passport.activeCameraIds!.includes(id)).slice(0,64);
-  for(const id of ids){
-    const profile=availableProfiles.get(id);
-    const camera=passport.cameras?.[id];
-    if(!profile||!camera||camera.cameraId!==id||camera.state!=="metadata-collected"||
-      camera.planState!=="complete"||camera.planVersion!==2||
-      !positiveInt(camera.codecCheckedAt)||camera.planCodecCheckedAt!==camera.codecCheckedAt||
-      !Array.isArray(camera.functionalPlan)||!Array.isArray(camera.codecChecks))continue;
-    const selectableSizes=new Set(nativeResolutionCandidates(profile));
-    for(const mode of camera.functionalPlan.slice(0,8)){
-      if(!mode||mode.cameraId!==id||mode.status!=="not-run"||mode.verifiedRecording!==false||
-        mode.evidence!=="declared-compatible-only"||!positiveInt(mode.width)||!positiveInt(mode.height)||
-        ![24,25,30,60].includes(mode.fps))continue;
-      const size=mode.width+"x"+mode.height;
-      if(!selectableSizes.has(size)||!nativeFpsCandidates(profile,size).includes(mode.fps))continue;
-      // The normal recorder uses AVC even if the plan ranked a HEVC
-      // encoder first. Demand an explicit matching AVC declaration.
-      const avc=camera.codecChecks.some(check=>check&&check.width===mode.width&&
-        check.height===mode.height&&check.fpsRequested===mode.fps&&
-        check.status==="declared-compatible"&&Array.isArray(check.encoders)&&
-        check.encoders.some(encoder=>encoder&&encoder.mime==="video/avc"&&encoder.declaredOnly===true));
-      const modeKey=key(id,mode.width,mode.height,mode.fps);
-      if(avc&&!seen.has(modeKey)){
-        seen.add(modeKey);
-        result.push({cameraId:id,size,fps:mode.fps,recorded:confirmed.has(modeKey)});
-      }
-    }
+  const availableProfiles=new Map(uniquePublicCameraProfiles(profiles).map(profile=>[profile.cameraId,profile]));
+  const sizesByCamera=new Map<string,Set<string>>();
+  const planned=plannedNormalAuditModes(passport);
+  // Preserve preferred-lens ordering before fair interleaving.
+  planned.sort((a,b)=>Number(b.cameraId===preferredCameraId)-Number(a.cameraId===preferredCameraId));
+  for(const mode of planned){
+    const profile=availableProfiles.get(mode.cameraId);
+    if(!profile)continue;
+    let selectableSizes=sizesByCamera.get(mode.cameraId);
+    if(!selectableSizes){selectableSizes=new Set(nativeResolutionCandidates(profile));sizesByCamera.set(mode.cameraId,selectableSizes);}
+    const size=mode.width+"x"+mode.height;
+    if(!selectableSizes.has(size)||!nativeFpsCandidates(profile,size).includes(mode.fps))continue;
+    result.push({cameraId:mode.cameraId,size,fps:mode.fps,recorded:confirmed.has(key(mode.cameraId,mode.width,mode.height,mode.fps))});
   }
   return orderInitialAuditModes(result,observations);
 }

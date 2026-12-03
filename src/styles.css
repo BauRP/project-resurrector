@@ -2415,3 +2415,23 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   width: var(--camera-control-pane-width, 100%) !important;
   max-width: 100%;
 }
+
+/* Apply one measured tablet workspace to all Settings groups and their
+ * advanced tools. The phone layout and actual fold panes are unchanged. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace > main,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace > main {
+  width:var(--tablet-settings-width,100%);
+  max-width:1120px;
+  margin-left:var(--tablet-settings-left,auto);
+  margin-right:auto;
+  box-sizing:border-box;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-advanced-actions,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-advanced-actions {
+  grid-template-columns:var(--tablet-settings-columns,minmax(0,1fr));
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace > main > [role="alert"],
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace > main > [role="alert"] {
+  grid-column:1/-1;
+  overflow-wrap:anywhere;
+}

@@ -35,9 +35,12 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     dispose=startDisplayAdaptation();
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
     expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("repeat(2, minmax(0, 1fr))");
-    viewport.width=700;handlers.get("resize")!(new Event("resize"));flush();
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-width")).toBe("800px");
+    viewport.width=700;viewport.offsetLeft=100;handlers.get("resize")!(new Event("resize"));flush();
     expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("minmax(0, 1fr)");
-    viewport.width=800;
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-left")).toBe("100px");
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-width")).toBe("700px");
+    viewport.width=800;viewport.offsetLeft=0;
     viewport.height=650;
     handlers.get("resize")!(new Event("resize"));
     flush();
@@ -74,6 +77,8 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     dispose();dispose=undefined;
     expect(handlers.size).toBe(0);
     expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-left")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-width")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("");
   }finally{

@@ -94,3 +94,12 @@ export function tabletNavigationBounds(layout:TabletLayout,visibleLeft:number,vi
  const width=Math.min(840,visibleWidth);
  return {left:visibleLeft+(visibleWidth-width)/2,width};
 }
+
+/** Keep the complete Settings workspace inside the currently visible
+ * tablet rectangle, including the advanced tool controls. */
+export function tabletSettingsBounds(layout:TabletLayout,visibleLeft:number,visibleWidth:number):{left:number;width:number;columns:1|2}|null{
+ const columns=tabletSettingsColumns(layout,visibleWidth);
+ if(columns===null||!Number.isFinite(visibleLeft)||visibleLeft<0||visibleWidth<600)return null;
+ const width=Math.min(1120,visibleWidth);
+ return {left:visibleLeft+(visibleWidth-width)/2,width,columns};
+}
