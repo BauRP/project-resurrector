@@ -214,3 +214,10 @@ it("uses compact controls when a real zoomed-out viewport no longer maps one-to-
  expect(decide({...base,visibleScale:.7})).toBe("none");expect(decide({...base,visibleScale:1})).toBe("landscape");
  expect(decide({...base,visibleScale:0})).toBe("landscape");
 });
+
+it("falls back from portrait or square tablet when the visible pane is too narrow, then recovers",()=>{
+ for(const base of [{width:600,height:800},{width:800,height:800}]){
+  expect(decide({...base,visibleWidth:550})).toBe("none");
+  expect(decide({...base,visibleWidth:600})).toBe("portrait");
+ }
+});

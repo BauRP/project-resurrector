@@ -158,3 +158,9 @@ it("does not display invalid oversized physical identifiers as real discovered m
  const long="x".repeat(513),logical={cameraId:"rear",physicalCameraIds:[long,"wide","rear",""]};
  expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:long},{cameraId:"wide"}])).toEqual([{id:"wide",publicId:true}]);
 });
+
+it("keeps small genuinely declared camera output sizes selectable without inventing modes",()=>{
+ const low={sizes:["96x96","20x20"],fpsRanges:["15-30"],videoOutputSizes:[{width:96,height:96,theoreticalMaxFps:30},{width:20,height:20,theoreticalMaxFps:30}]};
+ expect(validNativeSelection(low,"96x96",25)).toEqual({size:"96x96",fps:25,choices:[24,25,30]});
+ expect(validNativeSelection({...low,sizes:["20x20"]},"20x20",30)).toEqual({size:"",fps:0,choices:[]});
+});

@@ -19,7 +19,7 @@ export function nativeFpsCandidates(camera:Profile|null|undefined,size:string):n
 }
 export function validNativeSelection(camera:Profile|null|undefined,size:string,fps:number){
  if(!camera||!Array.isArray(camera.sizes))return {size:"",fps:0,choices:[] as number[]};
- const sizes=[...new Set(camera.sizes.filter(s=>typeof s==="string"&&/^\d{3,4}x\d{3,4}$/.test(s)))];
+ const sizes=[...new Set(camera.sizes.filter(s=>typeof s==="string"&&/^\d{2,4}x\d{2,4}$/.test(s)&&s.split("x").every(v=>Number(v)>=80&&Number(v)<=8192)))];
  // A persisted mode can refer to a disconnected lens or an OEM may
  // advertise a size but not report any matching AE range. Choose the first
  // ACTUAL candidate rather than leaving the user stranded at FPS=0.

@@ -82,10 +82,18 @@ it("does not credit archived diagnostic recordings for a removed camera in a cur
 it("interleaves untried real recording modes across lenses before retrying failures",()=>{
  const a={cameraId:"rear",size:"1920x1080",fps:30,recorded:false},b={...a,size:"1280x720"},c={...a,cameraId:"front"},d={...c,size:"1280x720"};
  expect(orderInitialAuditModes([a,b,c,d],[])).toEqual([a,c,b,d]);
- const failed=match([{...row,state:"error"}]);expect(orderInitialAuditModes([a,b,c,d],failed)).toEqual([b,c,d,a]);
+ const failed=match([{...row,state:"error"}]);expect(orderInitialAuditModes([a,b,c,d],failed)).toEqual([c,b,d,a]);
 });
 
 it("rejects contradictory audio evidence for the same finalized diagnostic capture",()=>{
  expect(match([row,{...row,audioRequested:true}])).toEqual([]);
  expect(match([row,{...row}])).toHaveLength(1);
+});
+
+it("resumes across lenses instead of exhausting a preferred lens and finds current cameras behind stale history",()=>{
+ const a={cameraId:"rear",size:"1920x1080",fps:30,recorded:true},b={...a,size:"1280x720",recorded:false},c={...b,cameraId:"front"};
+ expect(orderInitialAuditModes([a,b,c],match([row]))).toEqual([c,b,a]);
+ const stale=Object.fromEntries(Array.from({length:70},(_,i)=>["old-"+i,{...passport.cameras.rear,cameraId:"old-"+i}]));
+ const current={...passport,activeCameraIds:["rear"],cameras:{...stale,...passport.cameras}};
+ expect(matchInitialAuditRecordings(current,{entries:[row],maxEntries:24,omittedEarlier:0})[0]?.state).toBe("recorded");
 });

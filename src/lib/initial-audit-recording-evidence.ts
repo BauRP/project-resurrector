@@ -50,7 +50,10 @@ export function matchInitialAuditRecordings(
 ):InitialAuditRecordingObservation[]{
   if(!passport||!Array.isArray(history?.entries))return [];
   const candidates=new Set<string>();
-  for(const [id,camera] of Object.entries(passport.cameras??{}).slice(0,64)){
+  // Current public cameras take precedence over obsolete retained rows.
+  const ids=Array.isArray(passport.activeCameraIds)?[...new Set(passport.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))].slice(0,64):Object.keys(passport.cameras??{}).slice(0,64);
+  for(const id of ids){
+    const camera=passport.cameras?.[id];
     if(!id||!camera||camera.cameraId!==id||(Array.isArray(passport.activeCameraIds)&&!passport.activeCameraIds.includes(id))||camera.planState!=="complete"||
        camera.planVersion!==2||camera.planCodecCheckedAt!==camera.codecCheckedAt||
        !positiveInt(camera.codecCheckedAt)||!Array.isArray(camera.functionalPlan))continue;
@@ -143,13 +146,18 @@ export function orderInitialAuditModes(modes:readonly InitialAuditMode[],observa
  const failed=new Set(observations.filter(o=>o.state==="interrupted-or-unconfirmed")
    .map(o=>JSON.stringify([o.cameraId,o.width+"x"+o.height,o.fps])));
  const rank=(m:InitialAuditMode)=>m.recorded?2:failed.has(JSON.stringify([m.cameraId,m.size,m.fps]))?1:0;
+ // Rebuilding the queue after each capture must not repeatedly start at
+ // the preferred lens. Give untried lenses priority over sampled ones.
+ const attempted=new Map<string,Set<string>>();
+ for(const row of observations){const keys=attempted.get(row.cameraId)??new Set<string>();keys.add(JSON.stringify([row.width,row.height,row.fps]));attempted.set(row.cameraId,keys);}
+ const attempts=(id:string)=>attempted.get(id)?.size??0;
  // Within each evidence rank, interleave lenses instead of exhausting
  // all modes on the preferred camera before another camera is tried.
  const result:InitialAuditMode[]=[];
  for(const r of [0,1,2]){
   const groups=new Map<string,InitialAuditMode[]>();
   for(const m of modes)if(rank(m)===r){const group=groups.get(m.cameraId)??[];group.push(m);groups.set(m.cameraId,group);}
-  const rows=[...groups.values()],max=Math.max(0,...rows.map(g=>g.length));
+  const rows=[...groups.values()].sort((a,b)=>attempts(a[0]!.cameraId)-attempts(b[0]!.cameraId)),max=Math.max(0,...rows.map(g=>g.length));
   for(let i=0;i<max;i++)for(const group of rows){const mode=group[i];if(mode)result.push(mode);}
  }
  return result;

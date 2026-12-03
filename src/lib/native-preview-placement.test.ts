@@ -138,3 +138,10 @@ it("does not recreate a native preview for a permutation of the same valid fold 
  expect(foldPreviewTopologySignature(value)).toBe(foldPreviewTopologySignature({...value,regionGeometry:"210,0,190,800;0,0,190,800"}));
  expect(foldPreviewTopologySignature(value)).not.toBe(foldPreviewTopologySignature({...value,regionGeometry:"220,0,180,800;0,0,190,800"}));
 });
+
+it("hides native preview on stale larger visible geometry until the new fold or tablet window arrives",()=>{
+ const rect={left:10,top:20,width:200,height:200},viewport={width:400,height:800};
+ const visible={offsetLeft:0,offsetTop:0,width:800,height:800,scale:1};
+ expect(nativePreviewSnapshot(rect,viewport,undefined,visible)).toBeNull();
+ expect(nativePreviewSnapshot(rect,viewport,undefined,{...visible,width:400})?.placement).toEqual(rect);
+});

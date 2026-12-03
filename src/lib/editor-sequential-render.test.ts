@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it,vi} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite} from "./editor-sequential-render";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite,acknowledgeSequentialRecorderState} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -283,4 +283,15 @@ it("supports sixteen contiguous video clips with exact positions while retaining
  const plan=planSequentialVideoRender(clips,[],0,{}, {});
  expect(plan.duration).toBe(16);expect(plan.parts.map(x=>x.timelineStart)).toEqual(clips.map(x=>x.start));
  expect(()=>planSequentialVideoRender([...clips,{...one,start:16}],[],0,{},{})).toThrow();
+});
+
+it("waits for recorder pause and resume acknowledgements before loading the next cut",async()=>{
+ class Recorder extends EventTarget{state:RecordingState="recording";pause(){this.state="paused";}resume(){this.state="recording";}}
+ const fake=new Recorder(),signal=new AbortController();let done=false;
+ const pending=acknowledgeSequentialRecorderState(fake as unknown as MediaRecorder,"pause",signal.signal).then(()=>{done=true;});
+ await Promise.resolve();expect(done).toBe(false);fake.dispatchEvent(new Event("pause"));await pending;expect(done).toBe(true);
+ const resumed=acknowledgeSequentialRecorderState(fake as unknown as MediaRecorder,"resume",signal.signal);
+ fake.dispatchEvent(new Event("resume"));await resumed;
+ const cancelled=acknowledgeSequentialRecorderState(fake as unknown as MediaRecorder,"pause",signal.signal);
+ signal.abort();await expect(cancelled).rejects.toThrow();
 });

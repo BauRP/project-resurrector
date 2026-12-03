@@ -95,10 +95,12 @@ export const MAX_HIGH_RES_EXPORT_BYTES=96*1024*1024;
  * chunks are independently bounded. Existing HD limits are unchanged. */
 export function highResolutionExportLimit(config:EditorExportConfig,duration:number,hasOverlap:boolean):number{
  if(config.resolution!=="2K"&&config.resolution!=="4K")return Infinity;
- const maxSeconds=config.resolution==="4K"?30:60;
- if(hasOverlap||!Number.isFinite(duration)||duration<=0||duration>maxSeconds||
+ // The continuous 2K compositor already uses two bounded Full HD input
+ // decoders. Permit their actual 2K output canvas with a shorter job cap.
+ const maxSeconds=config.resolution==="4K"?30:hasOverlap?45:60;
+ if((hasOverlap&&config.resolution==="4K")||!Number.isFinite(duration)||duration<=0||duration>maxSeconds||
     (config.bitrate+(config.audioBitrate??320)/1000)*1000000*duration/8>MAX_HIGH_RES_EXPORT_BYTES*.9)
-  throw Error("2K/4K: один активный видеослой, до "+maxSeconds+" с и ограниченный объём файла. Уменьшите длительность или битрейт.");
+  throw Error("2K: до 60 с на одном слое или 45 с на двух Full HD источниках; 4K: один слой до 30 с. Уменьшите длительность или битрейт.");
  return MAX_HIGH_RES_EXPORT_BYTES;
 }
 export const LOOK_FILTER:Record<string,string>={

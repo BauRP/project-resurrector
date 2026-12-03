@@ -95,6 +95,9 @@ export function nativePreviewSnapshot(
  visible?:Parameters<typeof nativePreviewInsideVisibleViewport>[1],
 ):{placement:PreviewRect;viewport:PreviewViewport}|null {
  const placement=nativePreviewPlacement(rect,viewport,regionGeometry);
+ // Reject a stale VisualViewport measured before a fold/rotation even
+ // when the target rectangle alone happens to fit the obsolete report.
+ if(visible&&(visible.offsetLeft< -1||visible.offsetTop< -1||visible.offsetLeft+visible.width>viewport.width+1||visible.offsetTop+visible.height>viewport.height+1))return null;
  return placement && nativePreviewInsideVisibleViewport(placement,visible) ? {placement,viewport:{width:viewport.width,height:viewport.height}} : null;
 }
 

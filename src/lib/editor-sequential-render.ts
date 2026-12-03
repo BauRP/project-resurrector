@@ -253,6 +253,20 @@ export function paintSequentialComposite(ctx:CanvasRenderingContext2D,video:HTML
  * clips prevents background loading/seek from becoming recorded black gaps.
  * This does NOT establish sample-accurate audio/video splice on any device.
  */
+/** Acknowledged pause/resume keeps clip loading and decoder startup out
+ * of the encoded timeline. Always remove the temporary event listener. */
+export async function acknowledgeSequentialRecorderState(recorder:MediaRecorder,event:"pause"|"resume",signal:AbortSignal):Promise<void>{
+ const before=event==="pause"?"recording":"paused",after=event==="pause"?"paused":"recording";
+ if(signal.aborted||recorder.state!==before)throw Error("Недопустимое состояние кодировщика.");
+ let listener:(()=>void)|undefined;
+ try{
+  await awaitEditorExportStep(new Promise<void>((resolve,reject)=>{
+   listener=()=>resolve();recorder.addEventListener(event,listener,{once:true});
+   try{recorder[event]();}catch(error){reject(error);}
+  }),3500,signal,"Кодировщик не подтвердил "+event+".");
+  if(recorder.state as string!==after)throw Error("Кодировщик не сменил состояние.");
+ }finally{if(listener)recorder.removeEventListener(event,listener);}
+}
 export async function renderSequentialVideoWebm(
   plan:SequentialRenderPlan, sources:SequentialSources, config:EditorExportConfig,
   signal:AbortSignal, report:(percent:number)=>void, audioLoader?:SequentialAudioLoader,
@@ -442,13 +456,14 @@ export async function renderSequentialVideoWebm(
     void (async()=>{
       try {
         video.pause();layerVideo?.pause();
-        if(recorder?.state==="recording")recorder.pause();
+        if(!recorder)throw Error("Кодировщик недоступен.");
+        await acknowledgeSequentialRecorderState(recorder,"pause",pendingWork.signal);
         partIndex++;
         lastPaintMs=Number.NEGATIVE_INFINITY;
         await loadPart(partIndex);
         if(stopped)return;
         await playCurrent("Следующий клип не запускается");
-        if(recorder?.state==="paused")recorder.resume();
+        await acknowledgeSequentialRecorderState(recorder,"resume",pendingWork.signal);
         scheduleCurrentAudio();
         switching=false;
         frame=requestAnimationFrame(draw);

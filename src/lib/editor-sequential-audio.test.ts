@@ -208,7 +208,11 @@ it("reads bounded 8, 24 and 32 bit integer WAV trims without changing source sam
   const blob=new Blob([bytes],{type:"audio/wav"}),part={mediaId:"pcm",start:2,in:0,out:2/96000,reverse:true};
   const result=await readPcmWavTrim(blob,wav,part,audio,100,async task=>task);
   expect([...result.buffer.getChannelData(0)]).toEqual([.5,-.5]);expect(result.part.start).toBe(2);
-  v.setUint16(20,3,true);expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toBeNull();
+  // IEEE float32 is now supported; float8/24 and compressed A-law are not.
+  v.setUint16(20,3,true);
+  if(bits===32)expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toMatchObject({floating:true,bits:32});
+  else expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toBeNull();
+  v.setUint16(20,6,true);expect(parsePcmWavHeader(bytes.slice(0,44),bytes.byteLength)).toBeNull();
  }
 });
 it("reuses identical pitch-preserved PCM while keeping separate timeline positions",async()=>{

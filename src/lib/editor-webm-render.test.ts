@@ -87,3 +87,12 @@ it("allows high-rate Full HD only for the bounded windowed renderer",()=>{
   expect(()=>webmEncodingOptions({...cfg,resolution:"2K"})).toThrow();
  expect(()=>webmEncodingOptions({...cfg,resolution:"4K"},true)).toThrow();
 });
+
+it("permits bounded continuous two-layer 2K composition while retaining 4K and byte limits",()=>{
+ const cfg={videoCodec:"H.264",audioCodec:"AAC",resolution:"2K",fps:"30",aspect:"16:9",bitrate:8};
+ expect(webmOutputSize(cfg)).toMatchObject({width:2560,height:1440});
+ expect(highResolutionExportLimit(cfg,45,true)).toBe(MAX_HIGH_RES_EXPORT_BYTES);
+ expect(()=>highResolutionExportLimit(cfg,45.01,true)).toThrow();
+ expect(()=>highResolutionExportLimit({...cfg,bitrate:18},45,true)).toThrow();
+ expect(()=>highResolutionExportLimit({...cfg,resolution:"4K"},5,true)).toThrow();
+});
