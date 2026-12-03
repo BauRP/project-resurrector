@@ -4,7 +4,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles, nativeResolutionCandidates, nativeFpsCandidates } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -23,9 +23,9 @@ import { nativeCapture as bridge, nativeRecorderOwnsCamera, type NativeCaptureSt
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { isNative, MultiCamNative, type NativeCameraProfile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
-import {NativeLensSelect} from "./NativeLensSelect";
+import {NativeCaptureSettings} from "./NativeCaptureSettings";
 import {createCameraDiscoveryQueue} from "@/lib/camera-discovery-epoch";
-import {rememberNativeLensMode,restoreNativeLensMode,readNativeAudioPreference,rememberNativeAudioPreference} from "@/lib/native-camera-preferences";
+import {rememberNativeLensMode,readNativeAudioPreference,rememberNativeAudioPreference} from "@/lib/native-camera-preferences";
 
 export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewIntervalMs?: number } = {}){
  const [cameras,setCameras]=useState<NativeCameraProfile[]>([]);
@@ -453,9 +453,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  },[previewIntervalMs]);
  const current=uniquePublicCameraProfiles(cameras).find(x=>x.cameraId===camera);
  const physicalMembers=declaredPhysicalCameraMembers(current,cameras);
- const sizes=nativeResolutionCandidates(current);
  const mode=validNativeSelection(current,resolution,fps);
- const availableFps=sizes.includes(resolution)?nativeFpsCandidates(current,resolution):[];
  useEffect(()=>{
    if(!isNative()||!camera||!resolution||!fps){setEncoderSupport("unknown");return;}
    const [width,height]=resolution.split("x").map(Number);
@@ -986,7 +984,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    </div>
    <div className="native-recording-actions flex flex-wrap gap-2">
     <Button variant="outline" disabled={busy||planBusy||active||!current} onClick={()=>void openPreview()}>Открыть видоискатель</Button>
-    <Button disabled={busy||planBusy||!current||!mode.size||!mode.choices.includes(fps)||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
+    <Button disabled={busy||planBusy||discovering||!current||mode.size!==resolution||!mode.size||!mode.choices.includes(fps)||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
     <Button disabled={busy||status?.diagnosticClip===true||!["recording","paused"].includes(status?.state??"")} variant="outline" onClick={()=>void changePause()}>{status?.state==="paused"?"Продолжить":"Пауза"}</Button>
     <Button disabled={busy||!active} variant="outline" onClick={()=>void stop()}>{status?.state==="previewing"?"Закрыть камеру":"Остановить"}</Button>
    </div>
@@ -1020,18 +1018,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal max-w-full" disabled={busy||planBusy||active||discovering} onClick={()=>void refreshCameras()}>{discovering?"Обновляем список камер…":cameras.length?"Обновить список объективов":"Разрешить камеру и показать объективы"}</Button>
    {discovering&&<p role="status" className="break-words">Проверяем актуальный список объективов Android. Запуск новой записи временно недоступен.</p>}
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
-    <NativeLensSelect profiles={cameras} value={camera} disabled={active||busy||planBusy||discovering}
-      onSelect={profile=>{const selected=restoreNativeLensMode(profile,resolution,fps);setCamera(profile.cameraId);setResolution(selected.size);setFps(selected.fps);}} />
-    <label>Разрешение<select className="w-full min-w-0 min-h-11 bg-background p-2" value={resolution} disabled={active||busy||planBusy||discovering||!sizes.length}
-      onChange={e=>{const next=e.target.value;if(!sizes.includes(next))return;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);rememberNativeLensMode(current,selected.size,selected.fps);}}>
-       {!sizes.includes(resolution)&&<option value={resolution} disabled>{resolution||"Выберите разрешение"} · недоступно</option>}
-       {sizes.map(x=><option key={x} value={x}>{x}</option>)}
-     </select></label>
-    <label>FPS<select className="w-full min-w-0 min-h-11 bg-background p-2" value={availableFps.includes(fps)?fps:0} disabled={active||busy||planBusy||discovering||!availableFps.length}
-     onChange={e=>{const next=Number(e.target.value);if(!availableFps.includes(next))return;setFps(next);rememberNativeLensMode(current,resolution,next);}}>
-      {!availableFps.includes(fps)&&<option value={0}>Выберите поддерживаемый FPS</option>}
-      {availableFps.map(x=><option key={x} value={x}>{x}</option>)}
-     </select></label>
+    <NativeCaptureSettings profiles={cameras} value={{camera,resolution,fps}} disabled={active||busy||planBusy||discovering}
+      onChange={next=>{setCamera(next.camera);setResolution(next.resolution);setFps(next.fps);}} />
     <label className="flex items-center gap-2"><input type="checkbox" checked={audio} disabled={active||busy||planBusy}
      onChange={e=>{setAudio(e.target.checked);rememberNativeAudioPreference(e.target.checked);}}/>Записать звук</label>
    </div>

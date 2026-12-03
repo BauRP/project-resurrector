@@ -104,7 +104,7 @@ export function retainNativeCameraSelection(previous:string,profiles:readonly Pi
  return previous || uniquePublicCameraProfiles(profiles)[0]?.cameraId || "";
 }
 /** Physical members are metadata, not automatically openable Camera2 IDs. */
-export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"cameraId"|"physicalCameraIds">|undefined,
+export function declaredPhysicalCameraMembers(profile:CameraCatalogEntry|undefined,
  profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):{id:string;publicId:boolean}[]{
  if(!Array.isArray(profile?.physicalCameraIds))return [];
  const publicIds=new Set(uniquePublicCameraProfiles(profiles).map(p=>p.cameraId));

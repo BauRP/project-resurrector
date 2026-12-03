@@ -193,3 +193,10 @@ it("revalidates capture against the same bounded selectable public camera catalo
  expect(nativeCaptureSelectionIsCurrent(requested,requested,profiles,false)).toBe(false);
  expect(nativeCaptureSelectionIsCurrent(requested,requested,[p,...profiles.slice(0,64)],false)).toBe(true);
 });
+
+it("accepts readonly physical declarations and filters malformed members before the bound",()=>{
+ const members:readonly string[]=[...Array.from({length:70},()=>""),"wide","tele","wide"];
+ const logical={cameraId:"rear",physicalCameraIds:members};
+ expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:"wide"}])).toEqual([{id:"wide",publicId:true},{id:"tele",publicId:false}]);
+ expect(cameraCatalogSummary([logical,{cameraId:"wide"}])).toMatchObject({logicalGroupsWithMembers:1,declaredPhysicalIdCount:2,separatelyListedPhysicalIdCount:1,physicalOnlyIdCount:1});
+});
