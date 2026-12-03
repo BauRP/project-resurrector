@@ -258,3 +258,6 @@ CI #2000 SUCCESS; F-06=1 by actual display adapter preserving open settings/vide
 
 ### 2026-12-03 — F-16/F-24 подтверждены
 [CI #2017](https://github.com/BauRP/project-resurrector/actions/runs/47145520084) SUCCESS на `ab1d18c5cf87b6e0011a01922f81f1ab4861a7ee`. F-16=1: `fold-camera-adapter.test.ts` измеренный реально доступный cover, compact controls, без выдуманной OEM поддержки. F-24=1: `capture-kind-selector.test.tsx`, `accessible-dialog.test.ts`, `settings-help-portal-on-demand.test.tsx` исполняемые native click/keyboard/фокус, скрытие/disable, доступные имена. F=35,5/36=98,61%, C/F=78,5/79=99,37%; F-27 остаётся 0,5. Физический TalkBack/OEM отдельно.
+
+### 2026-12-03 — F-27 закрыт программно
+[CI #2019](https://github.com/BauRP/project-resurrector/actions/runs/47156052449) SUCCESS на `456a9fded82bca63e633f2cda3aeb03a9e795c7d`: `scripts/verify-responsive-controls.mjs` проверяет реальную собранную SPA в headless Chrome: 180px cover, геометрия dock/nav без горизонтального overflow, планшетные Settings/Editor touch targets. Вместе с production fold adapter и modal placement evidence F-27=1. C=43/43, F=36/36, C/F=79/79=100% **программного индекса**. Не сертификация физических моделей, не завершение отдельной полной практической диагностики.

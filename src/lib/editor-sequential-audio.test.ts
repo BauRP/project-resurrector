@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,streamingAudioCutComplete,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -330,5 +330,16 @@ it("does not accept premature streaming EOF merely because video reached the cut
   expect(streamingAudioInSync(part,end-.20,14,true)).toBe(false);
   expect(streamingAudioInSync(part,end-.05,14-.05*speed,true)).toBe(true);
   expect(streamingAudioInSync(part,Infinity,14,true)).toBe(false);
+ }
+});
+
+it("requires the real soundtrack to finish at its last cut even before the ended event",()=>{
+ for(const speed of [.25,.5,1,2,4]){
+  const part={mediaId:"track",start:2,in:10,out:14,speed};
+  const finish=2+4/speed,mid=2+2/speed;
+  expect(streamingAudioCutComplete(part,mid,12-.2*speed,false)).toBe(true);
+  expect(streamingAudioCutComplete(part,finish,14-.2*speed,false)).toBe(false);
+  expect(streamingAudioCutComplete(part,finish,14-.05*speed,false)).toBe(true);
+  expect(streamingAudioCutComplete(part,finish,14,true)).toBe(true);
  }
 });

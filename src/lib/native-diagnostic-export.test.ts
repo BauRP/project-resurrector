@@ -55,3 +55,20 @@ it("samples the existing WebM without rendering or saving it again",async()=>{
  const controller=new AbortController();controller.abort();
  await expect(refreshDiagnosticExportSampling(original,controller.signal,{read:d.read,decode})).rejects.toThrow("отменён");
 });
+
+it("rejects truncated or excessive encoded duration before crediting the diagnostic export",async()=>{
+ for(const duration of [.25,1.5,2.5,NaN]){
+  const d=deps();
+  d.decode.mockResolvedValueOnce({width:1280,height:720,durationSeconds:duration,verifiedFirstFrame:true,source:"html-video-loadeddata"});
+  const progress=vi.fn();
+  await expect(runDiagnosticExport(row,new AbortController().signal,progress,d)).rejects.toThrow("Длительность");
+  expect(readDiagnosticExportObservations()).toEqual([]);
+  expect(progress).not.toHaveBeenCalledWith(100);
+ }
+ const d=deps();
+ const original=await runDiagnosticExport(row,new AbortController().signal,()=>{},d);
+ await expect(refreshDiagnosticExportSampling(original,new AbortController().signal,{
+  read:d.read,decode:async()=>({width:1280,height:720,durationSeconds:1,verifiedFirstFrame:true,verifiedSeekFrames:2,source:"html-video-loadeddata"})
+ })).rejects.toThrow("не подтверждены");
+ expect(readDiagnosticExportObservations()).toEqual([original]);
+});

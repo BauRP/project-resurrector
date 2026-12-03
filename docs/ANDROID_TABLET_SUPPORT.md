@@ -138,3 +138,6 @@ CI #1999 SUCCESS. T=16/18=88,89% без дельты. Реальная camera-sc
 
 ### 2026-12-03 — пакет 122
 CI #2000 SUCCESS. T-08=1 по прямому production display adapter с раздельными измеренными preview/HUD и settings/control rail, сохранением video node и настроек. T=16,5/18=91,67% (+2,78 п.п.). Пропорциональный расчёт cover для touch focus теперь выделен в production helper и проверяется в трёх формах окна, T-07 кандидат после CI; визуальная OEM проверка отдельно. T-01/T-17 остаются частичными.
+
+### 2026-12-03 — T-17 закрыт программно
+[CI #2019](https://github.com/BauRP/project-resurrector/actions/runs/47156052449) SUCCESS на `456a9fded82bca63e633f2cda3aeb03a9e795c7d`. Built SPA browser smoke `scripts/verify-responsive-controls.mjs` подтверждает реальную геометрию целей касания и границ Settings при увеличенном шрифте и Editor tabs; ранее подтверждены native fontScale/viewport adapter, camera/diagnostic CSS contracts. T-17 0,5→1, T=18/18=100% (+2,78 п.п. от 17,5/18). Физические OEM touch/Android испытания отдельно, не программный backlog.

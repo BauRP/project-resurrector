@@ -16,10 +16,23 @@ export function validDiagnosticEditorSource(s:NativeCaptureStatus,source:NativeD
  typeof source.path==="string"&&/^\/[^\r\n]+\/native-video\/[^/\r\n]+\.mp4$/.test(source.path)&&
  !source.path.split("/").some(p=>p===".."||p===".");
 }
-function persistObservation(row:DiagnosticEditorObservation):void{
+function persistObservation(row:DiagnosticEditorObservation):DiagnosticEditorObservation{
  if(!validObservation(row))throw Error("Некорректные результаты редактора");
- const rows=readDiagnosticEditorObservations().filter(r=>r.captureId!==row.captureId);
- localStorage.setItem(EDITOR_OBSERVATION_KEY,JSON.stringify([...rows,row].slice(-64)));
+ const rows=readDiagnosticEditorObservations();
+ const prior=rows.find(r=>r.captureId===row.captureId);
+ if(prior&&(prior.cameraId!==row.cameraId||prior.width!==row.width||prior.height!==row.height||
+   prior.fps!==row.fps||prior.bytes!==row.bytes||prior.decodedWidth!==row.decodedWidth||
+   prior.decodedHeight!==row.decodedHeight))throw Error("Сохранённая диагностика относится к другому исходному клипу");
+ // Re-import of the same confirmed original must preserve its original
+ // chronology. A later first-frame check cannot erase earlier seek proof.
+ const merged:DiagnosticEditorObservation=prior?{...row,
+   checkedAt:Math.min(prior.checkedAt,row.checkedAt),
+   durationSeconds:row.durationSeconds??prior.durationSeconds,
+   ...((prior.verifiedSeekFrames!==undefined||row.verifiedSeekFrames!==undefined)?
+     {verifiedSeekFrames:Math.max(prior.verifiedSeekFrames??0,row.verifiedSeekFrames??0)}:{})
+ }:row;
+ localStorage.setItem(EDITOR_OBSERVATION_KEY,JSON.stringify([...rows.filter(r=>r.captureId!==row.captureId),merged].slice(-64)));
+ return merged;
 }
 const ensureActive=(signal:AbortSignal)=>{if(signal.aborted)throw Error("Проверка редактора отменена");};
 export async function importDiagnosticEditorClip(
@@ -62,7 +75,8 @@ export async function importDiagnosticEditorClip(
  ensureActive(signal);
  const stored=await dependencies.read(id);
  ensureActive(signal);
- if(stored.id!==id||stored.blob.size!==blob.size||stored.blob.type!==blob.type||
+ if(stored.id!==id||stored.mode!=="diagnostic"||stored.profile!=="Camera2"||
+    stored.cameraDeviceId!==status.cameraId||stored.blob.size!==blob.size||stored.blob.type!==blob.type||
     !await sampledClipBytesMatch(blob,stored.blob))throw Error("Медиатека не подтвердила исходные байты");
  ensureActive(signal);
  const decoded=await dependencies.decode(stored.blob,signal);
@@ -72,8 +86,7 @@ export async function importDiagnosticEditorClip(
  const row:DiagnosticEditorObservation={captureId,cameraId:status.cameraId!,width:status.width!,height:status.height!,fps:status.fps!,bytes:source.bytes,
  decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),
  ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
- persistObservation(row);
- return row;
+ return persistObservation(row);
 }
 
 
@@ -104,6 +117,5 @@ export async function refreshArchivedDiagnosticEditor(
    verifiedSeekFrames:2};
  // checkedAt identifies the original import; sampling the same persisted
  // file must not invalidate an export linked to that earlier import.
- persistObservation(row);
- return row;
+ return persistObservation(row);
 }

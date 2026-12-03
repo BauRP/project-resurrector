@@ -14,7 +14,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -495,7 +495,7 @@ export async function renderSequentialVideoWebm(
     const current=plan.parts[partIndex]!;
     if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
     for(const {element,part} of activeSoundtracks(current)){
-      if(element.error||!streamingAudioInSync(part,current.timelineEnd,element.currentTime,element.ended)){stop("Звуковая дорожка не завершилась синхронно.");return;}
+      if(element.error||!streamingAudioCutComplete(part,current.timelineEnd,element.currentTime,element.ended)){stop("Звуковая дорожка не завершилась синхронно.");return;}
       element.pause();
     }
     if(partIndex===plan.parts.length-1){

@@ -64,3 +64,17 @@ describe("archived diagnostic editor continuation",()=>{
   expect(readDiagnosticEditorObservations()).toEqual([]);
  });
 });
+
+it("retains the original linked import timestamp and stronger seek evidence on re-import",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ let stored:RecordedClip|undefined;
+ const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const}));
+ const deps={source:async()=>source,load:async()=>blob,save:async(clip:RecordedClip)=>{stored??=clip;},read:async()=>stored!,decode};
+ const first=await importDiagnosticEditorClip(status,new AbortController().signal,deps);
+ decode.mockResolvedValueOnce({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true,verifiedSeekFrames:0,source:"html-video-loadeddata"});
+ const next=await importDiagnosticEditorClip(status,new AbortController().signal,deps);
+ expect(next).toEqual(first);
+ expect(readDiagnosticEditorObservations()).toEqual([first]);
+ await expect(importDiagnosticEditorClip(status,new AbortController().signal,{...deps,read:async()=>({...stored!,mode:"normal"})})).rejects.toThrow("байты");
+ expect(readDiagnosticEditorObservations()).toEqual([first]);
+});

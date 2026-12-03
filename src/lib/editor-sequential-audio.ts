@@ -77,6 +77,14 @@ export function streamingAudioInSync(part:SequentialAudioPart,timelineTime:numbe
  return !ended||(Math.abs(part.out-expected)/speed<=.12&&
    Math.abs(part.out-sourceTime)/speed<=.12);
 }
+/** At the final cut require actual source completion even if HTML audio
+ * has not fired ended yet. Intermediate video cuts retain normal drift
+ * tolerance; they must not be mistaken for the soundtrack's last cut. */
+export function streamingAudioCutComplete(part:SequentialAudioPart,timelineTime:number,sourceTime:number,ended:boolean):boolean{
+ if(!streamingAudioInSync(part,timelineTime,sourceTime,ended))return false;
+ const speed=part.speed??1,finish=part.start+audioTimelineDuration(part);
+ return timelineTime<finish-1e-6||Math.abs(part.out-sourceTime)/speed<=.12;
+}
 export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);
 }

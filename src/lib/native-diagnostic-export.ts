@@ -44,6 +44,12 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const decoded=await deps.decode(saved.blob,signal);
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.width!==1280||decoded.height!==720)throw Error("Размер или первый кадр WebM не подтверждён");
+ // A decoded first frame is not evidence that the requested trim was
+ // rendered to its end. Reject unknown, prematurely truncated or excessive
+ // duration rather than mark the practical export chain complete.
+ if(decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
+   decoded.durationSeconds<=0||Math.abs(decoded.durationSeconds-plan.duration)>.25)
+   throw Error("Длительность экспортированного WebM не соответствует выбранной обрезке");
  const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),outputClipId:id,
  ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
  if(!validExportObservation(evidence))throw Error("Некорректный результат экспорта");
@@ -68,7 +74,9 @@ export async function refreshDiagnosticExportSampling(row:DiagnosticExportObserv
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||decoded.width!==row.outputWidth||
  decoded.height!==row.outputHeight||decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
- decoded.durationSeconds<=0||decoded.durationSeconds>4)throw Error("Три позиции WebM не подтверждены");
+ decoded.durationSeconds<=0||decoded.durationSeconds>4||
+ (row.durationSeconds!==null&&Math.abs(decoded.durationSeconds-row.durationSeconds)>.25))
+   throw Error("Три позиции WebM не подтверждены");
  const updated=recordDiagnosticExportSampling(row);
  if(!updated)throw Error("Результат экспорта изменился");
  return updated;
