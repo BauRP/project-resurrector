@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { validFoldRegionGeometry } from "./fold-recording-evidence";
-import { calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
+import { verticalFoldCameraLayout, calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
 
 const topology = (features: DisplayTopology["foldingFeatures"]): DisplayTopology => ({
   widthPx: 1200, heightPx: 900, widthDp: 600, heightDp: 450,
@@ -583,4 +583,17 @@ it("uses the visible intersection, not the full shell, when no fold workspace is
  const code=readFileSync("src/lib/display-topology.ts","utf8");
  expect(code).toContain("(workspace?.left??contentBounds.left)-shellLeft");
  expect(code).toContain("(workspace?.width??contentBounds.width)");
+});
+
+it("keeps recording controls inside measured tri-fold panes as the third pane becomes too narrow",()=>{
+ const camera={left:0,top:60,width:900,height:500};
+ const panes=[{left:0,top:0,width:300,height:600},{left:310,top:0,width:300,height:600},{left:620,top:0,width:280,height:600}];
+ expect(verticalFoldCameraLayout(panes,camera)).toMatchObject({kind:"tri",preview:{left:0,top:60,width:300,height:500},controls:{left:620,top:60,width:280,height:500}});
+ expect(verticalFoldCameraLayout(panes,{...camera,width:700})).toMatchObject({kind:"side",controls:{left:310,width:300}});
+ expect(verticalFoldCameraLayout(panes,{...camera,left:310,width:300})).toMatchObject({kind:"single",preview:{left:310,width:300},controls:{left:310,width:300}});
+ expect(verticalFoldCameraLayout(panes,{...camera,left:1000})).toBeNull();
+});
+it("moves the preview to an actual remaining pair if the first fold pane is too narrow",()=>{
+ const panes=[{left:0,top:0,width:120,height:600},{left:130,top:0,width:300,height:600},{left:440,top:0,width:300,height:600}];
+ expect(verticalFoldCameraLayout(panes,{left:0,top:50,width:740,height:500})).toMatchObject({kind:"side",preview:{left:130,width:300},controls:{left:440,width:300}});
 });

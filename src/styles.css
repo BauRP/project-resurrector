@@ -2318,3 +2318,43 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }
 [data-fold-workspace="pane"] .encoder-declaration-grid select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis;}
+
+/* Actual vertical fold pane widths: the two-pane fallback of a tri-fold
+   must not extend HUD or recording hit targets across the unused hinge. */
+[data-camera-split="side"] .camera-live-view,
+[data-camera-split="tri"] .camera-live-view,
+[data-camera-split="single"] .camera-live-view {
+  left: var(--camera-left-pane-start, 0px) !important;
+  right: auto !important;
+  width: var(--camera-left-pane-width) !important;
+  max-width: 100%;
+}
+[data-camera-split="side"] .camera-hud,
+[data-camera-split="tri"] .camera-hud,
+[data-camera-split="single"] .camera-hud,
+[data-camera-split="side"] .camera-settings-sheet,
+[data-camera-split="tri"] .camera-settings-sheet,
+[data-camera-split="single"] .camera-settings-sheet {
+  left: var(--camera-right-pane-left) !important;
+  right: auto !important;
+  width: var(--camera-right-pane-width) !important;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+[data-camera-split="side"] .camera-record-dock,
+[data-camera-split="tri"] .camera-record-dock,
+[data-camera-split="single"] .camera-record-dock {
+  left: var(--camera-control-pane-left) !important;
+  right: auto !important;
+  width: var(--camera-control-pane-width) !important;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+[data-camera-split="side"][data-fold-surface="camera"] .app-shell > .bottom-nav,
+[data-camera-split="tri"][data-fold-surface="camera"] .app-shell > .bottom-nav,
+[data-camera-split="single"][data-fold-surface="camera"] .app-shell > .bottom-nav {
+  left: var(--camera-side-nav-left, var(--camera-control-pane-left)) !important;
+  width: var(--camera-control-pane-width) !important;
+  max-width: 100%;
+}

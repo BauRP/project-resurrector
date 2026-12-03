@@ -1027,3 +1027,6 @@ CI #1983 failed six display tests because tabletEditorMonitorWidth was absent; 1
 
 ### 2026-12-03: package 106 — atomic per-lens capture settings
 CI #1984 unit 1458/1458 PASS, strict TypeScript failed readonly physical metadata, subsequent stages skipped. Correct the function contract to CameraCatalogEntry. NativeCaptureSettings used directly by NativeRecordingPanel; controlled snapshot changes, per-lens persisted compatible modes, stale/disconnected mode and discovery gating, exact start guard. Direct two-lens React DOM interaction and readonly catalog regression. No native hardware claim. C-02/C-03 preliminary pending full CI, other indices unchanged; main/Astra unchanged.
+
+### 2026-12-03: package 107 — measured vertical fold camera panes
+CI #1985 unit 1460/1460 PASS, strict TS failed stale sizes identifier; APK/AAB skipped. Remove duplicated stale render check, retain fresh exact selection guard before start. Vertical fold adapter uses clipped camera intersections and chooses tri, adjacent side pair or single measured pane; explicit width/start prevent spanning an unused third hinge, shell-relative navigation, cleanup on ordinary/untrusted/dispose. Two direct geometry regressions. Local NOT RUN, CI pending. No OEM or full UI validation claim, formal scores unchanged, C-02/C-03 preliminary. Main/Astra unchanged.

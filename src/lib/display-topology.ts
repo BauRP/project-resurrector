@@ -241,6 +241,29 @@ export function clipFoldPaneToCamera(
   return right>left&&bottom>top?{left,top,width:right-left,height:bottom-top}:null;
 }
 
+/** For vertical folds use actual intersections with the camera container.
+ * In a three-pane window a narrow third pane must not extend a two-pane
+ * control dock across the second hinge. No synthetic panels or camera reopen. */
+export function verticalFoldCameraLayout(regions:readonly Region[],camera:Region):{kind:"side"|"tri"|"single";preview:Region;hud:Region;controls:Region}|null{
+ if(regions.length<2||regions.length>3)return null;
+ const panes=regions.map(p=>clipFoldPaneToCamera(p,camera)).filter((p):p is Region=>p!==null).sort((a,b)=>a.left-b.left);
+ if(!panes.length)return null;
+ const aligned=panes.every(p=>Math.abs(p.top-panes[0]!.top)<4&&Math.abs(p.height-panes[0]!.height)<4);
+ if(!aligned)return null;
+ const usable=(p:Region,width:number)=>p.width>=width&&p.height>=260;
+ const first=panes[0],second=panes[1],third=panes[2];
+ if(first&&second&&third&&usable(first,260)&&usable(second,230)&&usable(third,230))
+  return {kind:"tri",preview:first,hud:second,controls:third};
+ for(let i=0;i<panes.length-1;i++){
+  const preview=panes[i]!,controls=panes[i+1]!;
+  if(usable(preview,260)&&usable(controls,230))return {kind:"side",preview,hud:controls,controls};
+ }
+ // One visible pane or no sufficiently wide pair: all camera children stay
+ // in one real region without altering the camera-screen measurement itself.
+ const single=[...panes].sort((a,b)=>b.width*b.height-a.width*a.height||a.left-b.left)[0]!;
+ return {kind:"single",preview:single,hud:single,controls:single};
+}
+
 /** Restrict editor/settings to the *intersection* of reported WindowManager
  * panes and the currently visible content viewport, on BOTH axes.
  * Otherwise a lower tabletop pane can be selected by area while its UI still
@@ -481,7 +504,7 @@ export function startDisplayAdaptation(): () => void {
     if (root.dataset["foldSurface"] !== ("none")) root.dataset["foldSurface"]="none";
     workspaceTarget=null;workspaceYOffset=0;previousWorkspace=null;
     const vars=["--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top",
-      "--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left",
+      "--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left",
       "--camera-right-pane-width","--camera-control-pane-left",
       "--camera-control-pane-width","--camera-upper-height","--camera-lower-top"];
     for(const pane of ["preview","hud","settings","controls"])
@@ -543,7 +566,7 @@ export function startDisplayAdaptation(): () => void {
       const ordinaryVars = [
         "--fold-work-left","--fold-work-width","--fold-work-height",
         "--fold-work-top","--fold-work-y-offset",
-        "--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width",
+        "--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width",
         "--camera-control-pane-left","--camera-control-pane-width",
         "--camera-upper-height","--camera-lower-top",
       ];
@@ -601,21 +624,6 @@ export function startDisplayAdaptation(): () => void {
       ?Math.max(0,workspace.top-unshiftedTop):0;
     writeCss("--fold-work-y-offset",workspaceYOffset+"px");
     const panes = [...geometry.regions].sort((a,b) => a.left - b.left || a.top - b.top);
-    // CSS pane-aware camera placement is only used when BOTH useful panes exist.
-    // Mixed-orientation multi-hinge layouts need their own pane model; a
-    // side-by-side camera cannot be inferred from the last processed hinge.
-    const sideBySide = (panes.length === 2 || panes.length === 3) && panes.every((pane, index) =>
-      index === 0 || (Math.abs(pane.top - panes[0]!.top) < 4 &&
-        Math.abs(pane.height - panes[0]!.height) < 4));
-    const eligible = sideBySide && panes[0]!.width >= 260 && panes[1]!.width >= 230 &&
-      panes[0]!.height >= 260 && geometry.split === "vertical";
-    const thirdPane = panes[2];
-    const eligibleThree = eligible && !!thirdPane && thirdPane.width >= 230 &&
-      thirdPane.height >= 260 && panes[1]!.height >= 260;
-    // In a verified three-region window: primary viewfinder | HUD/tools |
-    // record controls. Never synthesize a third region from device branding.
-    const leftPane = panes[0], rightPane = panes[1];
-    const controlPane = eligibleThree ? thirdPane : rightPane;
     const cameraRect = document.querySelector(".camera-screen")?.getBoundingClientRect();
     const cameraLeft = cameraRect?.left ?? 0;
     const cameraTop = cameraRect?.top ?? 0;
@@ -623,6 +631,7 @@ export function startDisplayAdaptation(): () => void {
       left:cameraLeft,top:cameraTop,
       width:cameraRect?.width??width(),height:cameraRect?.height??height(),
     };
+    const vertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):null;
     // Require all four ACTUAL pane intersections to remain usable after
     // excluding the persistent header and other non-camera window regions.
     const clippedQuadRegions=geometry.hinges.length>=2
@@ -631,14 +640,20 @@ export function startDisplayAdaptation(): () => void {
     const quad=clippedQuadRegions.length===4 &&
       clippedQuadRegions.every((r):r is Region=>r!==null)
       ?fourPaneCameraLayout(clippedQuadRegions as Region[]):null;
-    if (root.dataset["cameraSplit"] !== (quad ? "quad" :
-      eligibleThree ? "tri" : eligible ? "side" : "none")) root.dataset["cameraSplit"] = quad ? "quad" :
-      eligibleThree ? "tri" : eligible ? "side" : "none";
-    writeCss("--camera-left-pane-width", Math.max(0, (leftPane?.left ?? 0) + (leftPane?.width ?? width()) - cameraLeft) + "px");
-    writeCss("--camera-right-pane-left", Math.max(0, (rightPane?.left ?? width()) - cameraLeft) + "px");
-    writeCss("--camera-right-pane-width", Math.max(0, rightPane?.width ?? 0) + "px");
-    writeCss("--camera-control-pane-left", Math.max(0, (controlPane?.left ?? width()) - cameraLeft) + "px");
-    writeCss("--camera-control-pane-width", Math.max(0, controlPane?.width ?? 0) + "px");
+    const cameraSplit=quad?"quad":vertical?.kind??"none";
+    if(root.dataset["cameraSplit"]!==cameraSplit)root.dataset["cameraSplit"]=cameraSplit;
+    const verticalVars:Record<string,number>=vertical?{
+      "--camera-left-pane-start":vertical.preview.left-cameraLeft,
+      "--camera-left-pane-width":vertical.preview.width,
+      "--camera-right-pane-left":vertical.hud.left-cameraLeft,
+      "--camera-right-pane-width":vertical.hud.width,
+      "--camera-control-pane-left":vertical.controls.left-cameraLeft,
+      "--camera-control-pane-width":vertical.controls.width,
+      "--camera-side-nav-left":vertical.controls.left-shellLeft,
+    }:{};
+    for(const name of ["--camera-left-pane-start","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-side-nav-left"]){
+      if(vertical&&!quad)writeCss(name,Math.max(0,verticalVars[name]??0)+"px");else clearCss(name);
+    }
     // Layout coordinates must be relative to the actual camera container,
     // not the full Android display or the page's top-left origin.
     const quadVars: Record<string, number> = quad ? {
@@ -824,7 +839,7 @@ export function startDisplayAdaptation(): () => void {
     if (activeAdaptation === token) {
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
-      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
+      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
     }
   };
 }

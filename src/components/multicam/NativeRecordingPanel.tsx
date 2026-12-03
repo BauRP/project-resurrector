@@ -738,8 +738,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    }
    ensureCurrentCaptureSelection(requested,true);
    const [width = 0,height = 0]=requested.resolution.split("x").map(Number);
-   if(!sizes.includes(resolution))throw Error("Это разрешение не объявлено выбранной камерой.");
-   if(mode.size!==resolution||!mode.choices.includes(fps))throw Error("Разрешение и FPS не совместимы по опубликованным ограничениям Camera2. Выберите доступную комбинацию.");
+   // The live snapshot was revalidated above against the latest profiles,
+   // including exact size and FPS. Do not consult a stale render closure.
    if(encoderSupport==="unsupported")throw Error("H.264-кодировщик не объявляет поддержку выбранного разрешения/FPS.");
    setStatus(await bridge.start({cameraId:requested.camera,width,height,fps:requested.fps,audio:recordAudio}));
   }catch(e){setError(String(e));}
