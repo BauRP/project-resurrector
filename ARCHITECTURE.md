@@ -1092,3 +1092,6 @@ CI #1999 SUCCESS. Existing observer measures actual camera rectangle in tablet w
 
 ### 2026-12-03: package 122 — timeline anchor across reflow and uniform camera crop
 CI #2000 SUCCESS; F-06/T-08 confirmed measured adapter coverage. EditorPro distinguishes automatic endpoint clamping during geometry/zoom changes before resize measurement from deliberate scrolling, retains intended content-time through invalid transient geometry, and records explicit clip reveal. Camera focus maps through a uniform proportional cover crop and rejects invalid arithmetic, without changing the existing CSS fit or intentional anamorphic modes. Two targeted tests; local NOT RUN, new CI PENDING. F-07/T-07 candidates only; no device claim.
+
+### 2026-12-03: package 123 — strict tuple typing for proportional preview regression
+CI #2001 on package 122: all 1494 tests and 252 test files passed; required strict TypeScript failed with eight diagnostics in camera-controller.test.ts because dimension pairs inferred as arrays under noUncheckedIndexedAccess. Retain exact three dimension cases and all assertions, use readonly tuple literals (`as const`) so width and height are defined. No runtime contract, TypeScript configuration or workflow change. Local NOT RUN, single corrective CI PENDING; F-07/T-07 remain candidates until confirmed. Main/Astra unchanged.

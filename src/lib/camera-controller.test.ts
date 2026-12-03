@@ -228,7 +228,7 @@ describe("camera ownership and serialized settings", () => {
 });
 
 it("uses a uniform intrinsic video scale and centered crop across tablet portrait, landscape and narrow fold",()=>{
- for(const [w,h] of [[700,1000],[888,680],[295,640]]){
+ for(const [w,h] of [[700,1000],[888,680],[295,640]] as const){
   const rect={left:40,top:60,width:w,height:h};
   const cover=proportionalPreviewCover(rect,1920,1080)!;
   expect(cover.width/cover.height).toBeCloseTo(16/9,8);
