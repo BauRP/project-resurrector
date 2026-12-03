@@ -2636,3 +2636,79 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 [data-fold-workspace="pane"] .settings-fold-workspace .settings-item select {
   max-width:100%;min-width:0;
 }
+
+/* Package 128: only a positively reported circular Android display uses
+ * an inscribed safe rectangle. Do not infer shape from a square fold/tablet.
+ * Keep all tabs and capture controls reachable in the smaller scroll area. */
+:root[data-round-display="true"] .app-shell {
+  position:absolute;
+  left:var(--round-safe-left);top:var(--round-safe-top);
+  width:var(--round-safe-width);height:var(--round-safe-height);
+  max-width:var(--round-safe-width);max-height:var(--round-safe-height);
+  --nav-h:3rem;
+}
+:root[data-round-display="true"] .app-scroll {
+  overflow-y:auto;overflow-x:hidden;scrollbar-gutter:auto;
+}
+:root[data-round-display="true"] .app-header {
+  grid-template-columns:minmax(0,1fr);gap:.25rem;padding:.25rem;
+}
+:root[data-round-display="true"] .app-header > :last-child {
+  flex-wrap:wrap;justify-content:center;min-width:0;
+}
+:root[data-round-display="true"] .app-header button {
+  min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-round-display="true"] .bottom-nav {
+  bottom:0;left:0;width:100%;padding:0;height:var(--nav-h);
+}
+:root[data-round-display="true"] .bottom-nav button {
+  height:100%;min-height:44px;min-width:0;gap:0;flex-direction:column;
+}
+:root[data-round-display="true"] .bottom-nav button span {
+  white-space:normal;overflow-wrap:anywhere;line-height:1.05;
+}
+:root[data-round-display="true"] .camera-screen {
+  flex:1 0 auto;min-height:260px;width:100%;
+}
+:root[data-round-display="true"] .camera-record-dock {
+  padding-inline:.25rem;bottom:.25rem;
+}
+:root[data-round-display="true"] .camera-record-dock > div {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);
+  gap:.25rem;align-items:end;
+}
+:root[data-round-display="true"] .camera-record-dock > div > div {
+  flex-direction:column;align-items:center;justify-content:center;min-width:0;margin-bottom:0;
+}
+:root[data-round-display="true"] .camera-record-dock button {
+  min-width:44px;min-height:44px;
+}
+:root[data-round-display="true"] .camera-record-dock .segmented-mini {
+  flex-wrap:wrap;justify-content:center;max-width:100%;
+}
+:root[data-round-display="true"] .camera-record-dock .record-shutter {
+  width:3rem;height:3rem;flex-shrink:0;
+}
+:root[data-round-display="true"] .camera-settings-sheet button,
+:root[data-round-display="true"] .settings-fold-workspace button,
+:root[data-round-display="true"] .editor-fold-workspace button {
+  min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-round-display="true"] .camera-settings-sheet .camera-setting-row,
+:root[data-round-display="true"] .settings-fold-workspace .settings-item,
+:root[data-round-display="true"] .editor-transition-layout,
+:root[data-round-display="true"] .editor-transport {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-round-display="true"] .settings-fold-workspace .settings-item > span,
+:root[data-round-display="true"] .editor-transition-choices,
+:root[data-round-display="true"] .editor-transition-categories {
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
+:root[data-round-display="true"] .editor-transition-choices {
+  flex:1 1 100%;grid-template-columns:minmax(0,1fr);
+}
+:root[data-round-display="true"] .editor-timeline-tools {
+  grid-template-columns:repeat(auto-fit,minmax(44px,1fr));min-width:0;
+}

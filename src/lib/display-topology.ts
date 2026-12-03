@@ -9,6 +9,8 @@ export interface DisplayTopology {
   widthPx: number; heightPx: number; widthDp: number; heightDp: number;
   density: number; revision: number; posture: "reported" | "unknown";
   source: string; foldingFeatures: FoldFeature[];
+  /** Explicit Android Configuration.isScreenRound, never inferred from size. */
+  screenRound?: boolean;
   systemInsetsPx?: { left: number; top: number; right: number; bottom: number };
   /** Measured WebView rectangle in DecorView-relative WINDOW px. Hinges
    * use the same coordinate system. Not dp or CSS pixels. */
@@ -29,6 +31,28 @@ type Region = { left: number; top: number; width: number; height: number };
 /** Ignore transient zero, negative and non-finite WebView dimensions.
  * In particular never feed "NaNpx" into the CSS layout after a fold.
  */
+/** Conservative rectangle inside the circle of the measured round window.
+ * Convert native bounds through the actual WebView origin; do not assume
+ * that a keyboard, inset or cropped external display has the same origin.
+ * A one-pixel margin avoids a fractional CSS corner touching the circle. */
+export function roundDisplaySafeBounds(topology:DisplayTopology|null,cssWidth:number,cssHeight:number):Region|null {
+  if(topology?.screenRound!==true||!Array.isArray(topology.foldingFeatures)||
+    topology.foldingFeatures.some(f=>f?.separating===true)||
+    topology.source==="android-windowmanager-feature-overflow")return null;
+  const w=topology.widthPx,h=topology.heightPx,b=topology.webViewBoundsPx;
+  if(!b||![w,h,cssWidth,cssHeight,b.left,b.top,b.right,b.bottom].every(Number.isFinite)||
+    w<=0||h<=0||cssWidth<=0||cssHeight<=0||
+    b.left<0||b.top<0||b.right>w||b.bottom>h||b.right<=b.left||b.bottom<=b.top)return null;
+  // Use the smaller diameter, so a non-square window is conservative.
+  const half=Math.min(w,h)/(2*Math.SQRT2);
+  const sx=cssWidth/(b.right-b.left),sy=cssHeight/(b.bottom-b.top);
+  const left=Math.ceil(Math.max(0,(w/2-half-b.left)*sx))+1;
+  const top=Math.ceil(Math.max(0,(h/2-half-b.top)*sy))+1;
+  const right=Math.floor(Math.min(cssWidth,(w/2+half-b.left)*sx))-1;
+  const bottom=Math.floor(Math.min(cssHeight,(h/2+half-b.top)*sy))-1;
+  if(![left,top,right,bottom].every(Number.isFinite)||right<=left||bottom<=top)return null;
+  return {left,top,width:right-left,height:bottom-top};
+}
 export function safeViewportDimension(value: number): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
@@ -443,6 +467,8 @@ export function startDisplayAdaptation(): () => void {
   const clearCss = (name: string) => {
     if (root.style.getPropertyValue(name) !== "") root.style.removeProperty(name);
   };
+  const roundVars=["--round-safe-left","--round-safe-top","--round-safe-width","--round-safe-height"];
+  const clearRoundLayout=()=>{delete root.dataset["roundDisplay"];for(const name of roundVars)clearCss(name);};
   const width = () => window.innerWidth;
   const height = () => window.innerHeight;
   let lastGoodWidth: number | null = null;
@@ -489,6 +515,7 @@ export function startDisplayAdaptation(): () => void {
       root.dataset["activeMulticamTab"] ?? "",
       lastNative?.revision ?? "pending",
       lastNative?.posture ?? "unknown",
+      lastNative?.screenRound,lastNative?.webViewBoundsPx,lastNative?.widthPx,lastNative?.heightPx,
       hinges,
       viewport?.offsetTop,viewport?.offsetLeft,
       viewport?.width,viewport?.height,viewport?.scale,
@@ -501,7 +528,12 @@ export function startDisplayAdaptation(): () => void {
     lastGoodWidth = currentWidth; lastGoodHeight = currentHeight;
     if (root.dataset["windowClass"] !== (windowClass(currentWidth))) root.dataset["windowClass"] = windowClass(currentWidth);
     const full={left:0,top:0,width:currentWidth,height:currentHeight};
-    const visibleBounds=foldVisibleContentBounds(full,full,0,viewport);
+    const roundBounds=roundDisplaySafeBounds(lastNative,currentWidth,currentHeight);
+    const visibleBounds=foldVisibleContentBounds(full,roundBounds??full,0,viewport);
+    if(roundBounds){
+      root.dataset["roundDisplay"]="true";
+      for(const axis of ["left","top","width","height"] as const)writeCss("--round-safe-"+axis,roundBounds[axis]+"px");
+    }else clearRoundLayout();
     const usableHeight=visibleBounds.height;
     const windowHeight=usableHeight<480?"short":"regular";
     if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
@@ -521,6 +553,7 @@ export function startDisplayAdaptation(): () => void {
     // Use its actual local rectangle, not the full display's right edge.
     const cameraMeasured=camera&&[camera.left,camera.top,camera.width,camera.height].every(Number.isFinite)&&camera.width>0&&camera.height>0;
     const cameraVisible=cameraMeasured&&camera?shellRelativeDialogBounds(camera,visibleBounds):null;
+    if(roundBounds)tabletMode="none";
     if(tabletMode==="landscape"&&cameraVisible&&(cameraVisible.width<600||cameraVisible.height<220))
       tabletMode="none";
     if (root.dataset["tabletLayout"] !== tabletMode)
@@ -577,6 +610,7 @@ export function startDisplayAdaptation(): () => void {
     // Fail closed: an invalid new window measurement must not leave the old
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
+    clearRoundLayout();
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
     clearCss("--tablet-measured-rail-width");for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);clearCss("--tablet-settings-columns");
     clearCss("--tablet-settings-left");clearCss("--tablet-settings-width");
@@ -962,6 +996,7 @@ export function startDisplayAdaptation(): () => void {
     void listener?.remove();
     if (Capacitor.isNativePlatform()) void NativeDisplay.stopObserving({ ownerId }).catch(() => {});
     if (activeAdaptation === token) {
+      clearRoundLayout();
       for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);
       for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       activeAdaptation = null;

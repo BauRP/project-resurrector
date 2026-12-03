@@ -8,7 +8,7 @@ vi.mock("@capacitor/core",()=>({
  Capacitor:{isNativePlatform:()=>true},
  registerPlugin:()=>native,
 }));
-import { startDisplayAdaptation } from "./display-topology";
+import { startDisplayAdaptation,roundDisplaySafeBounds } from "./display-topology";
 
 const topology=(width:number,height:number,revision:number,features:DisplayTopology["foldingFeatures"]):DisplayTopology=>({
  widthPx:width,heightPx:height,widthDp:width,heightDp:height,density:1,revision,posture:"reported",source:"test",foldingFeatures:features
@@ -226,3 +226,48 @@ describe("production fold adapter through native callbacks",()=>{
    if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
   }
  });
+
+it("uses measured circular bounds only for an explicitly round Android display and clears them on handoff",async()=>{
+ const root=document.documentElement;
+ document.body.innerHTML='<div class="app-shell"><div class="app-scroll"><div class="camera-screen"></div></div><nav class="bottom-nav"></nav></div>';
+ const camera=document.querySelector(".camera-screen");
+ let emit:((value:DisplayTopology)=>void)|undefined;
+ native.addListener.mockImplementation((_name:string,callback:(value:DisplayTopology)=>void)=>{emit=callback;return Promise.resolve({remove:vi.fn().mockResolvedValue(undefined)});});
+ native.stopObserving.mockResolvedValue(undefined);
+ const square={...topology(400,400,1,[]),webViewBoundsPx:{left:0,top:0,right:400,bottom:400}};
+ const round={...square,screenRound:true,revision:2};
+ native.startObserving.mockResolvedValue(square);
+ const oldW=Object.getOwnPropertyDescriptor(window,"innerWidth"),oldH=Object.getOwnPropertyDescriptor(window,"innerHeight"),oldV=Object.getOwnPropertyDescriptor(window,"visualViewport");
+ let dispose:(()=>void)|undefined;
+ try{
+  Object.defineProperty(window,"innerWidth",{value:400,configurable:true});
+  Object.defineProperty(window,"innerHeight",{value:400,configurable:true});
+  Object.defineProperty(window,"visualViewport",{value:undefined,configurable:true});
+  dispose=startDisplayAdaptation();
+  await vi.waitFor(()=>expect(root.dataset["foldWorkspace"]).toBe("normal"));
+  expect(root.dataset["roundDisplay"]).toBeUndefined();
+  emit!(round);
+  const safe=roundDisplaySafeBounds(round,400,400)!;
+  expect(safe).toEqual({left:60,top:60,width:280,height:280});
+  for(const x of [safe.left,safe.left+safe.width])for(const y of [safe.top,safe.top+safe.height])expect(Math.hypot(x-200,y-200)).toBeLessThan(200);
+  expect(root.dataset["roundDisplay"]).toBe("true");
+  expect(root.style.getPropertyValue("--round-safe-width")).toBe("280px");
+  expect(root.dataset["tabletLayout"]).toBe("none");
+  expect(document.querySelector(".camera-screen")).toBe(camera);
+  const inset={...round,webViewBoundsPx:{left:20,top:40,right:380,bottom:360}};
+  expect(roundDisplaySafeBounds(inset,360,320)).toEqual({left:40,top:20,width:280,height:280});
+  expect(roundDisplaySafeBounds({...round,webViewBoundsPx:{left:0,top:0,right:500,bottom:400}},400,400)).toBeNull();
+  emit!({...square,revision:3,screenRound:false});
+  expect(root.dataset["roundDisplay"]).toBeUndefined();
+  expect(root.style.getPropertyValue("--round-safe-width")).toBe("");
+  emit!({...round,revision:4});
+  dispose();dispose=undefined;
+  expect(root.dataset["roundDisplay"]).toBeUndefined();
+  expect(root.style.getPropertyValue("--round-safe-width")).toBe("");
+ }finally{
+  dispose?.();
+  if(oldW)Object.defineProperty(window,"innerWidth",oldW);
+  if(oldH)Object.defineProperty(window,"innerHeight",oldH);
+  if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
+ }
+});

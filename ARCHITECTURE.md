@@ -36,6 +36,9 @@ Editor project snapshot now retains validated uncommitted crop (unique surviving
 ### Пакет 127 — native direct preview proportional cover
 NativeCaptureService reports the real chosen SurfaceTexture buffer to NativeCapturePlugin. UI thread validates current texture/owner and uses DirectPreviewGeometry for centered cover transform and inverse touch mapping; resize recomputes geometry without modifying capture size or recording. JPEG and WebView preview retain their existing proportional paths. The DOM placeholder does not meter in place of an absent native surface. Host JVM test executes the production geometry; physical orientation and OEM presentation are separate. CI PENDING, local NOT RUN.
 
+### Пакет 128 — круглая безопасная область
+DisplayTopologyPlugin reports actual Configuration.isScreenRound; no model or square-window inference. roundDisplaySafeBounds uses measured DecorView-relative WebView bounds, conservatively inscribed square and pixel rounding; explicit separating folds retain priority. Existing adapter publishes and clears round-only shell geometry, compact scroll and controls via CSS, no extra observer or recorder restart. Runtime adapter test exercises native callback round→flat→round and cleanup. T-07 verified programmatically by CI #2006; physical OEM shape/orientation acceptance separate. New CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

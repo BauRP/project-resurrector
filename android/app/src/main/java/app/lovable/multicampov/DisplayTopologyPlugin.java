@@ -246,6 +246,9 @@ public class DisplayTopologyPlugin extends Plugin {
         result.put("widthDp", width / density);
         result.put("heightDp", height / density);
         result.put("density", density);
+        // A square viewport is not evidence of a circular physical display.
+        // Use the current Activity configuration, never device-name guesses.
+        result.put("screenRound", host.getResources().getConfiguration().isScreenRound());
         // FoldingFeature bounds are in Android WINDOW pixels. A Capacitor
         // WebView need not start at (0,0) or fill the DecorView (system bars,
         // multi-window, custom hosting). Report its measured bounds in the
