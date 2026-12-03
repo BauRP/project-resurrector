@@ -8,6 +8,7 @@ const KEY="multicam-editor-project-v1";
 const LEGACY_KEY="multicam-pov-project-layout";
 const MAX_BYTES=220000;
 type AnyRecord=Record<string,unknown>;
+export interface EditorCropDraft { itemId:string; x:number; y:number; w:number; h:number }
 export interface RecoverableEditorProject {
   items: AnyRecord[];
   overlays: AnyRecord[];
@@ -23,6 +24,8 @@ export interface RecoverableEditorProject {
   pinTimeline?: boolean;
   timelineZoom?: number;
   editorPanel?: "transitions" | "color" | "audio";
+  transitionCategory?: "basic" | "motion" | "fx" | "shape" | "3d";
+  cropDraft?: EditorCropDraft;
 }
 const plain=(v:unknown):v is AnyRecord=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const identifier=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=128;
@@ -74,6 +77,17 @@ const booleans=(v:unknown):Record<string,boolean>=>{
   if(!plain(v))return {};
   return Object.fromEntries(Object.entries(v).filter(([key,val])=>/^[av][1-9]\d{0,2}$/.test(key)&&typeof val==="boolean").slice(0,128)) as Record<string,boolean>;
 };
+/** Drafts are not committed clip crops. Never restore an ambiguous/deleted
+ * clip or invalid geometry; allow small floating point rounding at edges. */
+function safeCropDraft(value:unknown,items:AnyRecord[]):EditorCropDraft|undefined {
+  if(!plain(value))return undefined;
+  const {itemId,x,y,w,h}=value;
+  if(!identifier(itemId)||items.filter(i=>i["id"]===itemId).length!==1||
+     !items.some(i=>i["id"]===itemId&&i["kind"]==="video")||
+     !finite(x,0,90)||!finite(y,0,90)||!finite(w,10,100)||!finite(h,10,100)||
+     x+w>100.000001||y+h>100.000001)return undefined;
+  return {itemId,x,y,w:Math.min(w,100-x),h:Math.min(h,100-y)};
+}
 export function sanitizeEditorProject(value:unknown):RecoverableEditorProject {
   const v=plain(value)?value:{};
   const items=(Array.isArray(v["items"])?v["items"]:[]).filter(validItem).slice(0,400).map(cleanItem);
@@ -90,6 +104,8 @@ export function sanitizeEditorProject(value:unknown):RecoverableEditorProject {
   const unique=(id:unknown,rows:AnyRecord[])=>identifier(id)&&rows.filter(r=>r["id"]===id).length===1?id:undefined;
   const transition=unique(v["selectedTransitionId"],transitions);
   const overlay=unique(v["selectedOverlayId"],overlays);
+  const cropDraft=safeCropDraft(v["cropDraft"],items);
+  const category=v["transitionCategory"];
   return {
     items,
     ...(transition!==undefined&&selection===undefined?{selectedTransitionId:transition}:{}),
@@ -97,6 +113,8 @@ export function sanitizeEditorProject(value:unknown):RecoverableEditorProject {
     ...(selection !== undefined ? {selectedItemId:selection} : {}),
     ...(finite(v["timelineZoom"],8,600)?{timelineZoom:v["timelineZoom"]}:{}),
     ...(v["editorPanel"]==="transitions"||v["editorPanel"]==="color"||v["editorPanel"]==="audio"?{editorPanel:v["editorPanel"]}:{}),
+    ...(cropDraft?{cropDraft}:{}),
+    ...(category==="basic"||category==="motion"||category==="fx"||category==="shape"||category==="3d"?{transitionCategory:category}:{}),
     ...(typeof v["pinMonitor"]==="boolean"?{pinMonitor:v["pinMonitor"]}:{}),
     ...(typeof v["pinTimeline"]==="boolean"?{pinTimeline:v["pinTimeline"]}:{}),
     overlays,transitions,
@@ -119,7 +137,7 @@ export function flushQueuedEditorProject(): boolean {
   if (pendingProject === snapshot) pendingProject = null;
   return true;
 }
-export function queueEditorProjectSave<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;selectedTransitionId?:string|null;selectedOverlayId?:string|null;pinMonitor?:boolean;pinTimeline?:boolean;timelineZoom?:number|null;editorPanel?:string|null}>(project:T): void {
+export function queueEditorProjectSave<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;selectedTransitionId?:string|null;selectedOverlayId?:string|null;pinMonitor?:boolean;pinTimeline?:boolean;timelineZoom?:number|null;editorPanel?:string|null;transitionCategory?:string|null;cropDraft?:EditorCropDraft|null}>(project:T): void {
   pendingProject = sanitizeEditorProject(project);
   cancelPendingFlush?.();
   // A zero-delay timer runs BEFORE the new tab's first frame on some
@@ -142,9 +160,13 @@ export function loadEditorProject():RecoverableEditorProject {
     return sanitizeEditorProject(JSON.parse(legacy));
   }catch{return sanitizeEditorProject(null);}
 }
-export function saveEditorProject<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;selectedTransitionId?:string|null;selectedOverlayId?:string|null;pinMonitor?:boolean;pinTimeline?:boolean;timelineZoom?:number|null;editorPanel?:string|null}>(project:T):boolean {
+export function saveEditorProject<T extends {items:readonly object[];overlays:readonly object[];transitions:readonly object[];hidden:Record<string,boolean>;muted:Record<string,boolean>;vTracks?:number;aTracks?:number;selectedItemId?:string|null;selectedTransitionId?:string|null;selectedOverlayId?:string|null;pinMonitor?:boolean;pinTimeline?:boolean;timelineZoom?:number|null;editorPanel?:string|null;transitionCategory?:string|null;cropDraft?:EditorCropDraft|null}>(project:T):boolean {
   try {
-    const raw=JSON.stringify(sanitizeEditorProject(project));
+    const snapshot=sanitizeEditorProject(project);
+    // A failed direct save must not leave an older queued project as the
+    // next remount source. Retain the latest sanitized state in memory.
+    pendingProject=snapshot;
+    const raw=JSON.stringify(snapshot);
     if(raw.length>MAX_BYTES)return false;
     localStorage.setItem(KEY,raw);
     // A newer direct save supersedes any deferred snapshot from an older

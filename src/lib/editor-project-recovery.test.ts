@@ -181,3 +181,35 @@ it("restores monitor and timeline pin preferences without storing actual display
  expect(code).toContain("pinMonitor:pinMon,pinTimeline:pinTl");
  expect(code).toContain("initialEditorProject.pinMonitor??false");
 });
+
+it("preserves an unapplied crop and transition category on remount without changing the committed crop",()=>{
+ const video={...item,crop:{x:0,y:0,w:100,h:100}};
+ const draft={itemId:"one",x:15,y:20,w:70,h:60};
+ const project={items:[video],overlays:[],transitions:[],hidden:{},muted:{},cropDraft:draft,transitionCategory:"motion"};
+ expect(sanitizeEditorProject(project)).toMatchObject({cropDraft:draft,transitionCategory:"motion",items:[video]});
+ for(const invalid of [{...draft,w:90},{...draft,x:NaN},{...draft,itemId:"missing"},{...draft,h:0}]){
+  expect(sanitizeEditorProject({...project,cropDraft:invalid}).cropDraft).toBeUndefined();
+ }
+ expect(sanitizeEditorProject({...project,items:[video,video]}).cropDraft).toBeUndefined();
+ expect(sanitizeEditorProject({...project,items:[{...video,kind:"audio"}]}).cropDraft).toBeUndefined();
+ expect(sanitizeEditorProject({...project,cropDraft:null,transitionCategory:"unknown"}).cropDraft).toBeUndefined();
+});
+
+it("retains the newest unsaved project in memory after storage fails and retries without replacing original media",()=>{
+ const map=new Map<string,string>();
+ let fail=false;
+ vi.stubGlobal("localStorage",{getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>{if(fail)throw Error("quota");map.set(k,v);}});
+ try{
+  const project={items:[item],overlays:[],transitions:[],hidden:{},muted:{}};
+  expect(saveEditorProject(project)).toBe(true);
+  fail=true;
+  const newer={...project,items:[{...item,id:"new"}],cropDraft:{itemId:"new",x:10,y:10,w:80,h:80}};
+  expect(saveEditorProject(newer)).toBe(false);
+  expect(loadEditorProject().items[0]?.["id"]).toBe("new");
+  expect(loadEditorProject().cropDraft).toEqual(newer.cropDraft);
+  expect(JSON.parse(map.get("multicam-editor-project-v1")??"{}").items[0].id).toBe("one");
+  fail=false;
+  expect(flushQueuedEditorProject()).toBe(true);
+  expect(JSON.parse(map.get("multicam-editor-project-v1")??"{}").items[0].id).toBe("new");
+ }finally{fail=false;flushQueuedEditorProject();vi.unstubAllGlobals();}
+});

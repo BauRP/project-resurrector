@@ -327,6 +327,12 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [pinTl,setPinTl]=useState(()=>initialEditorProject.pinTimeline??false);
   const [thumbs, setThumbs] = useState<Record<string, string[]>>({});
   const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(()=>initialEditorProject.editorPanel??null);
+  const [trCat, setTrCat] = useState<string>(()=>initialEditorProject.transitionCategory??"basic");
+  const [cropFor, setCropFor] = useState<string | null>(()=>initialEditorProject.cropDraft?.itemId??null);
+  const [cropDraft, setCropDraft] = useState<CropBox | null>(()=>{
+    const draft=initialEditorProject.cropDraft;
+    return draft?{x:draft.x,y:draft.y,w:draft.w,h:draft.h}:null;
+  });
   const toolsId = useId();
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const [reverseStatus,setReverseStatus]=useState<{id:string;message:string}|null>(null);
@@ -664,16 +670,15 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [transitions, setTransitions] = useState<Transition[]>(() => initialEditorProject.transitions as unknown as Transition[]); const [selTr, setSelTr] = useState<string | null>(()=>initialEditorProject.selectedTransitionId??null);
   // Preserve the editor timeline across fold-driven Activity/WebView
   // recreation. Only local metadata; original media stays in IndexedDB.
-  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel});
-  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel};
+  const latestProject = useRef({items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel,transitionCategory:trCat,cropDraft:cropFor&&cropDraft?{itemId:cropFor,...cropDraft}:null});
+  latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel,transitionCategory:trCat,cropDraft:cropFor&&cropDraft?{itemId:cropFor,...cropDraft}:null};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
   const flushEditorProject = useCallback(() => {
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = null;
     if (!projectDirty.current) return;
-    projectDirty.current = false;
-    saveEditorProject(latestProject.current);
+    projectDirty.current = !saveEditorProject(latestProject.current);
   }, []);
   useEffect(() => {
     // On each timeline edit, update the deadline; do not serialize the whole
@@ -682,7 +687,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
-  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,pinMon,pinTl,preferredZoom,panel,flushEditorProject]);
+  }, [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,pinMon,pinTl,preferredZoom,panel,trCat,cropFor,cropDraft,flushEditorProject]);
   useEffect(() => {
     const onHidden = () => { if (document.hidden) flushEditorProject(); };
     window.addEventListener("pagehide", flushEditorProject);
@@ -712,10 +717,10 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       ...(color ? {color: Object.fromEntries(Object.entries(color)) as Record<string,number>} : {}),
     };
   }), [items]);
-  const [trCat, setTrCat] = useState("basic"); const [ghost, setGhost] = useState<{ type: string; x: number; y: number } | null>(null); const [dropErr, setDropErr] = useState("");
+  const [ghost, setGhost] = useState<{ type: string; x: number; y: number } | null>(null); const [dropErr, setDropErr] = useState("");
   const [headerH, setHeaderH] = useState(0); const [monH, setMonH] = useState(0);
   const monRef = useRef<HTMLDivElement>(null); const laneRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [cropFor, setCropFor] = useState<string | null>(null); const [cropDraft, setCropDraft] = useState<CropBox | null>(null); const [addOpen, setAddOpen] = useState(false); const [importErr, setImportErr] = useState("");
+  const [addOpen, setAddOpen] = useState(false); const [importErr, setImportErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null); const pendingRef = useRef<{ id: string; track: number } | null>(null);
   const attachRef = useRef<{ kind: TrackKind; track: number } | null>(null);
   const [attaching, setAttaching] = useState(false);
@@ -1081,16 +1086,21 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   },[items,overlays,transitions,mediaById,hidden,muted]);
   const aspect = useMulticamStore((x) => x.aspect);
   const ratio = ASPECTS.find((a) => a[0] === aspect)?.[2] ?? 16 / 9;
-  const cropItem = items.find((i) => i.id === cropFor) ?? null;
+  const cropItem = items.find((i) => i.id === cropFor && i.kind === "video") ?? null;
+  useEffect(()=>{if(cropFor&&!cropItem){setCropFor(null);setCropDraft(null);}},[cropFor,cropItem]);
   const startCrop = () => { if (selItem?.kind !== "video") return; setPlaying(false); setEditing(null); setCropFor(selItem.id); setCropDraft({ ...(selItem.crop ?? FULL_CROP) }); if (!(t >= selItem.start && t < selItem.start + len(selItem))) setT(selItem.start); };
   const applyCrop = () => { if (cropFor && cropDraft) { const full = cropDraft.x <= 0.01 && cropDraft.y <= 0.01 && cropDraft.w >= 99.99 && cropDraft.h >= 99.99; setItems((cur) => cur.map((i) => i.id === cropFor ? { ...i, crop: full ? undefined : { ...cropDraft } } : i)); } setCropFor(null); setCropDraft(null); };
   const cancelCrop = () => { setCropFor(null); setCropDraft(null); };
     const cropDrag = (mode: string) => (e: React.PointerEvent) => {
     e.stopPropagation(); e.preventDefault();
-    const box = previewRef.current?.getBoundingClientRect(); if (!box || !cropDraft) return;
+    const box = previewRef.current?.getBoundingClientRect(); if (!box || !cropDraft || ![box.left,box.top,box.width,box.height].every(Number.isFinite) || box.width<=0 || box.height<=0) return;
     const start = { ...cropDraft }; const sx = e.clientX; const sy = e.clientY; const MIN = 10;
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     const move = (ev: PointerEvent) => {
+      // A fold/rotation during the gesture invalidates its old pixel basis.
+      // Keep the last valid normalized draft; a new gesture uses new bounds.
+      const current=previewRef.current?.getBoundingClientRect();
+      if(!current||![current.left,current.top,current.width,current.height,ev.clientX,ev.clientY].every(Number.isFinite)||Math.abs(current.left-box.left)>.5||Math.abs(current.top-box.top)>.5||Math.abs(current.width-box.width)>.5||Math.abs(current.height-box.height)>.5){dragRegistry.current?.dispose();return;}
       const dx = ((ev.clientX - sx) / box.width) * 100; const dy = ((ev.clientY - sy) / box.height) * 100;
       let { x, y, w, h } = start;
       if (mode === "move") { x = clamp(x + dx, 0, 100 - w); y = clamp(y + dy, 0, 100 - h); const SN = 2.5; const sv = Math.abs(x + w / 2 - 50) < SN, sh = Math.abs(y + h / 2 - 50) < SN; if (sv) x = 50 - w / 2; if (sh) y = 50 - h / 2; if (x < SN) x = 0; if (y < SN) y = 0; if (100 - x - w < SN) x = 100 - w; if (100 - y - h < SN) y = 100 - h; setSnap({ v: sv, h: sh }); }

@@ -21,3 +21,8 @@ describe("Native Camera2 touch mapping in fold panels",()=>{
   expect(previewTapPoint(0,0,{left:0,top:0,width:200,height:200},400,200)).toBeNull();
  });
 });
+
+it("rejects overflow and underflow rather than emitting non-finite metering coordinates",()=>{
+ expect(previewTapPoint(0,0,{left:0,top:0,width:1e308,height:1e308},1e-308,1e-308)).toBeNull();
+ expect(previewTapPoint(0,0,{left:0,top:0,width:1e-308,height:1e-308},1e308,1e308)).toBeNull();
+});

@@ -303,6 +303,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    }catch(error){setError(String(error));}
  };
  const tapPreview=async(e:MouseEvent<HTMLImageElement>)=>{
+  // A JPEG tap maps through object-contain margins; do not also dispatch
+  // the parent direct-surface action during a preview handoff.
+  e.stopPropagation();
   if(!status?.tapAfSupported&&!status?.tapAeSupported)return;
   const image=e.currentTarget;
   const point=previewTapPoint(e.clientX,e.clientY,image.getBoundingClientRect(),
