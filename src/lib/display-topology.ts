@@ -11,6 +11,8 @@ export interface DisplayTopology {
   source: string; foldingFeatures: FoldFeature[];
   /** Explicit Android Configuration.isScreenRound, never inferred from size. */
   screenRound?: boolean;
+  /** Native accessibility preference; layout signal only, not a second text zoom. */
+  fontScale?: number;
   systemInsetsPx?: { left: number; top: number; right: number; bottom: number };
   /** Measured WebView rectangle in DecorView-relative WINDOW px. Hinges
    * use the same coordinate system. Not dp or CSS pixels. */
@@ -469,6 +471,7 @@ export function startDisplayAdaptation(): () => void {
   };
   const roundVars=["--round-safe-left","--round-safe-top","--round-safe-width","--round-safe-height"];
   const clearRoundLayout=()=>{delete root.dataset["roundDisplay"];for(const name of roundVars)clearCss(name);};
+  const clearLargeText=()=>{delete root.dataset["largeText"];};
   const width = () => window.innerWidth;
   const height = () => window.innerHeight;
   let lastGoodWidth: number | null = null;
@@ -515,7 +518,7 @@ export function startDisplayAdaptation(): () => void {
       root.dataset["activeMulticamTab"] ?? "",
       lastNative?.revision ?? "pending",
       lastNative?.posture ?? "unknown",
-      lastNative?.screenRound,lastNative?.webViewBoundsPx,lastNative?.widthPx,lastNative?.heightPx,
+      lastNative?.screenRound,lastNative?.fontScale,lastNative?.webViewBoundsPx,lastNative?.widthPx,lastNative?.heightPx,
       hinges,
       viewport?.offsetTop,viewport?.offsetLeft,
       viewport?.width,viewport?.height,viewport?.scale,
@@ -528,6 +531,12 @@ export function startDisplayAdaptation(): () => void {
     lastGoodWidth = currentWidth; lastGoodHeight = currentHeight;
     if (root.dataset["windowClass"] !== (windowClass(currentWidth))) root.dataset["windowClass"] = windowClass(currentWidth);
     const full={left:0,top:0,width:currentWidth,height:currentHeight};
+    const fontScale=lastNative?.fontScale;
+    // WebView already renders system text scaling. Reflow controls instead
+    // of multiplying font size again or disabling the accessibility setting.
+    if(typeof fontScale==="number"&&Number.isFinite(fontScale)&&fontScale>=1.25&&fontScale<=10){
+      if(root.dataset["largeText"]!=="true")root.dataset["largeText"]="true";
+    }else clearLargeText();
     const roundBounds=roundDisplaySafeBounds(lastNative,currentWidth,currentHeight);
     const visibleBounds=foldVisibleContentBounds(full,roundBounds??full,0,viewport);
     if(roundBounds){
@@ -610,7 +619,7 @@ export function startDisplayAdaptation(): () => void {
     // Fail closed: an invalid new window measurement must not leave the old
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
-    clearRoundLayout();
+    clearRoundLayout();clearLargeText();
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
     clearCss("--tablet-measured-rail-width");for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);clearCss("--tablet-settings-columns");
     clearCss("--tablet-settings-left");clearCss("--tablet-settings-width");
@@ -996,7 +1005,7 @@ export function startDisplayAdaptation(): () => void {
     void listener?.remove();
     if (Capacitor.isNativePlatform()) void NativeDisplay.stopObserving({ ownerId }).catch(() => {});
     if (activeAdaptation === token) {
-      clearRoundLayout();
+      clearRoundLayout();clearLargeText();
       for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);
       for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       activeAdaptation = null;

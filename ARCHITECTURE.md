@@ -39,6 +39,9 @@ NativeCaptureService reports the real chosen SurfaceTexture buffer to NativeCapt
 ### Пакет 128 — круглая безопасная область
 DisplayTopologyPlugin reports actual Configuration.isScreenRound; no model or square-window inference. roundDisplaySafeBounds uses measured DecorView-relative WebView bounds, conservatively inscribed square and pixel rounding; explicit separating folds retain priority. Existing adapter publishes and clears round-only shell geometry, compact scroll and controls via CSS, no extra observer or recorder restart. Runtime adapter test exercises native callback round→flat→round and cleanup. T-07 verified programmatically by CI #2006; physical OEM shape/orientation acceptance separate. New CI PENDING.
 
+### Пакет 129 — адаптация к системному крупному шрифту
+DisplayTopologyPlugin reports native fontScale and includes it and screenRound in the window fingerprint; the existing adapter marks largeText for valid scale >=1.25 without applying extra text zoom. Conditional reflow and accessible targets in header/nav/camera HUD/dock/settings/editor tools; named color/camera sliders, color labels wrap. Invalid/normal reports and disposal clear the marker, old revisions ignored. Runtime adapter scenario retains camera node and input through scale changes. CI #2007 confirms prior round geometry; package 129 PENDING. No physical-device claim.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

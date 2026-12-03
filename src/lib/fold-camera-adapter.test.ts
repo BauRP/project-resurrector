@@ -271,3 +271,45 @@ it("uses measured circular bounds only for an explicitly round Android display a
   if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
  }
 });
+
+it("reflows for actual Android font scale without replacing the camera or keeping stale accessibility layout",async()=>{
+ const root=document.documentElement;
+ document.body.innerHTML='<div class="app-shell"><div class="app-scroll"><div class="camera-screen"><input value="preserved"></div></div></div>';
+ const camera=document.querySelector(".camera-screen"),input=document.querySelector("input");
+ let emit:((value:DisplayTopology)=>void)|undefined;
+ native.addListener.mockImplementation((_name:string,callback:(value:DisplayTopology)=>void)=>{emit=callback;return Promise.resolve({remove:vi.fn().mockResolvedValue(undefined)});});
+ native.stopObserving.mockResolvedValue(undefined);
+ const initial={...topology(800,1000,1,[]),fontScale:1};
+ native.startObserving.mockResolvedValue(initial);
+ const oldW=Object.getOwnPropertyDescriptor(window,"innerWidth"),oldH=Object.getOwnPropertyDescriptor(window,"innerHeight"),oldV=Object.getOwnPropertyDescriptor(window,"visualViewport");
+ let dispose:(()=>void)|undefined;
+ try{
+  Object.defineProperty(window,"innerWidth",{value:800,configurable:true});
+  Object.defineProperty(window,"innerHeight",{value:1000,configurable:true});
+  Object.defineProperty(window,"visualViewport",{value:undefined,configurable:true});
+  dispose=startDisplayAdaptation();
+  await vi.waitFor(()=>expect(root.dataset["foldWorkspace"]).toBe("normal"));
+  expect(root.dataset["largeText"]).toBeUndefined();
+  emit!({...initial,fontScale:2,revision:2});
+  expect(root.dataset["largeText"]).toBe("true");
+  expect(root.dataset["tabletLayout"]).toBe("portrait");
+  expect(document.querySelector(".camera-screen")).toBe(camera);
+  expect(input?.value).toBe("preserved");
+  emit!({...initial,fontScale:1,revision:1});
+  expect(root.dataset["largeText"]).toBe("true");
+  emit!({...initial,fontScale:NaN,revision:3});
+  expect(root.dataset["largeText"]).toBeUndefined();
+  emit!({...initial,fontScale:1.5,revision:4});
+  expect(root.dataset["largeText"]).toBe("true");
+  emit!({...initial,fontScale:1,revision:5});
+  expect(root.dataset["largeText"]).toBeUndefined();
+  emit!({...initial,fontScale:2,revision:6});
+  dispose();dispose=undefined;
+  expect(root.dataset["largeText"]).toBeUndefined();
+ }finally{
+  dispose?.();
+  if(oldW)Object.defineProperty(window,"innerWidth",oldW);
+  if(oldH)Object.defineProperty(window,"innerHeight",oldH);
+  if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
+ }
+});

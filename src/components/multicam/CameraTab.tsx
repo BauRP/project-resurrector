@@ -1254,7 +1254,7 @@ export function Accordion({ title, help, defaultOpen = false, children }: { titl
 }
 
 function MicroSlider({ label, help, value, v, min, max, step = 1, on, onAuto }: { label: React.ReactNode; help?: string; value: React.ReactNode; v: number; min: number; max: number; step?: number; on: (v: number) => void; onAuto?: () => void }) {
-  return <div><div className="camera-setting-row mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
+  return <div><div className="camera-setting-row mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider aria-label={typeof label==="string"?label:undefined} value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
 }
 function ToolButton({ active, onTap, onLong, children }: { active: boolean; onTap: () => void; onLong: () => void; children: React.ReactNode }) {
   const handlers = useLongPress(onLong, onTap);

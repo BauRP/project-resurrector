@@ -2712,3 +2712,99 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-round-display="true"] .editor-timeline-tools {
   grid-template-columns:repeat(auto-fit,minmax(44px,1fr));min-width:0;
 }
+
+/* Package 129: respect the actual Android accessibility font scale without
+ * applying a second text zoom. No new observer, no capture/session change.
+ * Existing measured fold positions retain priority; timeline scrolling stays. */
+:root[data-large-text="true"] .app-header {
+  grid-template-columns:minmax(0,1fr);gap:.25rem;
+}
+:root[data-large-text="true"] .app-header > :last-child {
+  flex-wrap:wrap;justify-content:flex-start;min-width:0;
+}
+:root[data-large-text="true"] .app-header .connect-pill,
+:root[data-large-text="true"] .app-header button {
+  min-height:44px;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-large-text="true"]:not([data-round-display="true"]) .app-shell {
+  --nav-h:calc(5rem + env(safe-area-inset-bottom));
+}
+:root[data-large-text="true"] .bottom-nav {
+  overflow-y:auto;
+}
+:root[data-large-text="true"] .bottom-nav button {
+  min-height:44px;height:100%;min-width:0;padding:.125rem;gap:.125rem;
+}
+:root[data-large-text="true"] .bottom-nav button span {
+  font-size:.75rem;white-space:normal;overflow-wrap:anywhere;line-height:1.15;
+}
+:root[data-large-text="true"] .camera-hud {
+  flex-wrap:wrap;max-width:100%;max-height:45%;overflow-y:auto;
+}
+:root[data-large-text="true"] .camera-hud-controls {
+  flex-wrap:wrap;flex-basis:100%;min-width:0;overflow-x:hidden;overflow-y:auto;
+}
+:root[data-large-text="true"] .camera-hud .hud-chip {
+  min-height:44px;height:auto;min-width:0;max-width:100%;white-space:normal;
+  font-size:.75rem;overflow-wrap:anywhere;
+}
+:root[data-large-text="true"] .camera-record-dock {
+  padding-inline:.25rem;max-height:60%;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;
+}
+:root[data-large-text="true"] .camera-record-dock > div {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);
+  gap:.25rem;min-width:0;
+}
+:root[data-large-text="true"] .camera-record-dock > div > div {
+  flex-wrap:wrap;min-width:0;justify-content:center;margin-bottom:0;
+}
+:root[data-large-text="true"] .camera-record-dock button,
+:root[data-large-text="true"] .camera-record-dock a {
+  min-width:44px;min-height:44px;
+}
+:root[data-large-text="true"] .camera-record-dock .segmented-mini {
+  flex-wrap:wrap;max-width:100%;justify-content:center;
+}
+:root[data-large-text="true"] .camera-settings-sheet,
+:root[data-large-text="true"] .settings-fold-workspace,
+:root[data-large-text="true"] .editor-side-tools {
+  overflow-wrap:anywhere;min-width:0;
+}
+:root[data-large-text="true"] .camera-settings-sheet .camera-setting-row,
+:root[data-large-text="true"] .settings-fold-workspace .settings-item,
+:root[data-large-text="true"] .settings-fold-workspace .theme-seg,
+:root[data-large-text="true"] .editor-transport,
+:root[data-large-text="true"] .editor-zoom-controls,
+:root[data-large-text="true"] .editor-transition-layout {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-large-text="true"] .camera-settings-sheet button,
+:root[data-large-text="true"] .settings-fold-workspace button,
+:root[data-large-text="true"] .editor-side-tools button,
+:root[data-large-text="true"] .editor-transport button,
+:root[data-large-text="true"] .editor-timeline-tools button,
+:root[data-large-text="true"] .editor-zoom-controls button {
+  min-height:44px;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-large-text="true"] .camera-settings-sheet select,
+:root[data-large-text="true"] .settings-fold-workspace select,
+:root[data-large-text="true"] .editor-side-tools select {
+  min-height:44px;min-width:0;max-width:100%;
+}
+:root[data-large-text="true"] .settings-fold-workspace .settings-item > span,
+:root[data-large-text="true"] .editor-color-label {
+  min-width:0;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-large-text="true"] .editor-color-grid,
+:root[data-large-text="true"] .editor-transition-choices {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  min-width:0;
+}
+:root[data-large-text="true"] .editor-timeline-tools,
+:root[data-large-text="true"] .editor-side-tools [role="tablist"] {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,5rem),1fr));
+}
+:root[data-large-text="true"] .editor-side-tools .editor-tab {
+  font-size:.75rem;
+}

@@ -249,6 +249,7 @@ public class DisplayTopologyPlugin extends Plugin {
         // A square viewport is not evidence of a circular physical display.
         // Use the current Activity configuration, never device-name guesses.
         result.put("screenRound", host.getResources().getConfiguration().isScreenRound());
+        result.put("fontScale", host.getResources().getConfiguration().fontScale);
         // FoldingFeature bounds are in Android WINDOW pixels. A Capacitor
         // WebView need not start at (0,0) or fill the DecorView (system bars,
         // multi-window, custom hosting). Report its measured bounds in the
@@ -319,7 +320,9 @@ public class DisplayTopologyPlugin extends Plugin {
         View root = host.getWindow().getDecorView();
         StringBuilder key = new StringBuilder();
         key.append(root.getWidth()).append(',').append(root.getHeight())
-            .append(',').append(host.getResources().getDisplayMetrics().densityDpi);
+            .append(',').append(host.getResources().getDisplayMetrics().densityDpi)
+            .append(',').append(host.getResources().getConfiguration().fontScale)
+            .append(',').append(host.getResources().getConfiguration().isScreenRound());
         View web = getBridge() == null ? null : getBridge().getWebView();
         if (web != null) {
             int[] rootOrigin = new int[2];
