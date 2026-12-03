@@ -1921,6 +1921,7 @@ public class NativeCaptureService extends Service {
                         activeDirectPreviewSurface = surface;
                         target = surface;
                         usingDirect = true;
+                        NativeCapturePlugin.onDirectPreviewBufferSize(texture,selected.getWidth(),selected.getHeight());
                     } else surface.release();
                 }
             } catch(Exception ignored) {

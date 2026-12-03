@@ -33,6 +33,9 @@ CI #2003 failed only the prior source-string assertion requiring adjacent role/i
 ### Пакет 126 — сохранность незавершённого монтажа и metering
 Editor project snapshot now retains validated uncommitted crop (unique surviving video item, bounded normalized coordinates) and transition category. No changes to original media or committed crop until Apply. A resized/moved preview cancels the obsolete pointer basis and retains the last valid draft. Failed storage writes retain the newest sanitized in-memory snapshot and dirty state for retry. JPEG object-contain metering rejects non-finite derived geometry and stops bubbling to the direct-preview parent; one tap produces at most one request. Native TextureView aspect contract remains separate. CI #2004 confirmed base, 126 PENDING, local NOT RUN.
 
+### Пакет 127 — native direct preview proportional cover
+NativeCaptureService reports the real chosen SurfaceTexture buffer to NativeCapturePlugin. UI thread validates current texture/owner and uses DirectPreviewGeometry for centered cover transform and inverse touch mapping; resize recomputes geometry without modifying capture size or recording. JPEG and WebView preview retain their existing proportional paths. The DOM placeholder does not meter in place of an absent native surface. Host JVM test executes the production geometry; physical orientation and OEM presentation are separate. CI PENDING, local NOT RUN.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

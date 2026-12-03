@@ -3,6 +3,7 @@ package app.lovable.multicampov;
 import android.Manifest;
 import android.content.Intent;
 import android.graphics.SurfaceTexture;
+import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.view.View;
 import android.os.Handler;
@@ -155,6 +156,36 @@ public class NativeCapturePlugin extends Plugin {
  }
  private TextureView directView;
  private String directOwner;
+ private SurfaceTexture directBufferTexture;
+ private int directBufferWidth,directBufferHeight;
+ // Main-thread only; never take Camera2's STATE_LOCK for geometry.
+ private DirectPreviewGeometry directGeometry;
+ private void clearDirectBuffer(){
+   directBufferTexture=null;directBufferWidth=0;directBufferHeight=0;directGeometry=null;
+ }
+ private void applyDirectPreviewTransform(){
+   TextureView view=directView;
+   if(view==null||directBufferTexture==null||view.getSurfaceTexture()!=directBufferTexture){directGeometry=null;return;}
+   DirectPreviewGeometry next=DirectPreviewGeometry.cover(view.getWidth(),view.getHeight(),directBufferWidth,directBufferHeight);
+   if(next==null){directGeometry=null;return;}
+   Matrix matrix=new Matrix();
+   matrix.setScale(next.scaleX,next.scaleY,view.getWidth()/2f,view.getHeight()/2f);
+   view.setTransform(matrix);
+   directGeometry=next;
+ }
+ /** Camera2 reports its actual chosen buffer, not the requested recording size. */
+ static void onDirectPreviewBufferSize(SurfaceTexture texture,int width,int height){
+   NativeCapturePlugin plugin=visiblePreview.get();
+   if(plugin==null||texture==null||width<=0||height<=0)return;
+   final android.app.Activity host=plugin.getActivity();
+   if(host==null||host.isDestroyed())return;
+   host.runOnUiThread(()->{
+     TextureView view=plugin.directView;
+     if(plugin.getActivity()!=host||host.isDestroyed()||visiblePreview.get()!=plugin||view==null||view.getSurfaceTexture()!=texture)return;
+     plugin.directBufferTexture=texture;plugin.directBufferWidth=width;plugin.directBufferHeight=height;
+     plugin.applyDirectPreviewTransform();
+   });
+ }
  // Weak owner prevents a destroyed Activity from retaining a camera overlay.
  private static volatile WeakReference<NativeCapturePlugin> visiblePreview =
      new WeakReference<>(null);
@@ -236,6 +267,7 @@ public class NativeCapturePlugin extends Plugin {
    clearPreviewBoundsWatch();
    String old=directOwner;
    directOwner=null;
+   clearDirectBuffer();
    if(visiblePreview.get()==this)visiblePreview.clear();
    if(old!=null)NativeCaptureService.setDirectPreviewTexture(old,null);
    if(directView!=null){
@@ -349,6 +381,11 @@ public class NativeCapturePlugin extends Plugin {
        // callbacks from its former view must not clear the new surface.
        final TextureView createdView=directView;
        directView.setOpaque(true);
+       // Recompute the transform after native layout, even if the surface
+       // dimensions callback precedes the final measured view bounds.
+       directView.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+         if(view==directView && (right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop))applyDirectPreviewTransform();
+       });
        // TextureView lives ABOVE the WebView; JS clicks below it never arrive.
        // Route touches from the real Android surface to the same Camera2
        // controller used by JPEG preview, never opening another camera.
@@ -357,25 +394,29 @@ public class NativeCapturePlugin extends Plugin {
          if(view!=createdView || directView!=createdView ||
             !owner.equals(directOwner))return true;
          if(event.getActionMasked()!=MotionEvent.ACTION_UP)return true;
-         if(view.getWidth()<=0||view.getHeight()<=0)return true;
-         final float nx=event.getX()/view.getWidth();
-         final float ny=event.getY()/view.getHeight();
-         if(Float.isFinite(nx)&&Float.isFinite(ny)&&nx>=0f&&nx<=1f&&ny>=0f&&ny<=1f)
-           NativeCaptureService.tapToMeter(nx,ny,accepted->{});
+         if(directGeometry==null||view.getWidth()<=0||view.getHeight()<=0)return true;
+         final float[] point=directGeometry.mapTap(event.getX(),event.getY(),view.getWidth(),view.getHeight());
+         if(point!=null)NativeCaptureService.tapToMeter(point[0],point[1],accepted->{});
          return true;
        });
        directView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
          @Override public void onSurfaceTextureAvailable(SurfaceTexture texture,int width,int height){
-           if(owner.equals(directOwner) && directView==createdView)
+           if(owner.equals(directOwner) && directView==createdView){
+             clearDirectBuffer();
              NativeCaptureService.setDirectPreviewTexture(owner,texture);
+           }
          }
          @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture,int width,int height){
-           if(width>0&&height>0&&owner.equals(directOwner)&&directView==createdView)
+           if(width>0&&height>0&&owner.equals(directOwner)&&directView==createdView){
+             applyDirectPreviewTransform();
              NativeCaptureService.onDirectPreviewTextureResized(owner,texture);
+           }
          }
          @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture){
-           if(owner.equals(directOwner) && directView==createdView)
+           if(owner.equals(directOwner) && directView==createdView){
+             clearDirectBuffer();
              NativeCaptureService.setDirectPreviewTexture(owner,null);
+           }
            // The OS may destroy a surface without a WindowManager posture
            // callback (display handoff, GPU loss, Activity resize). Only
            // invalidate this owner's actual TextureView and let the JS
@@ -396,6 +437,9 @@ public class NativeCapturePlugin extends Plugin {
        });
        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(pw,ph);
        lp.leftMargin=px;lp.topMargin=py;
+       // Publish owner before attaching; SurfaceTexture availability may
+       // immediately schedule a buffer-size report from the camera worker.
+       visiblePreview=new WeakReference<>(this);
        root.addView(directView,lp);
      }else{
        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)directView.getLayoutParams();

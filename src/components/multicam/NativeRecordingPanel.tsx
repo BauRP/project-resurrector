@@ -281,16 +281,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      lastVisible=false;lastPosition=null;lastViewport=null;lastShownFoldEpoch=-1;
      void bridge.setDirectPreview({ownerId,visible:false}).catch(()=>undefined);};
  },[directEnabled]);
- const tapDirect=async(e:MouseEvent<HTMLDivElement>)=>{
-   if(!directEnabled||!status?.directPreviewActive||
-      (!status.tapAfSupported&&!status.tapAeSupported))return;
-   const rect=e.currentTarget.getBoundingClientRect();
-   const x=(e.clientX-rect.left)/rect.width;
-   const y=(e.clientY-rect.top)/rect.height;
-   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1||y<0||y>1)return;
-   try{setStatus(await bridge.tapToMeter({x,y}));setError("");}
-   catch(error){setError(String(error));}
- };
+ // Native TextureView owns direct-preview touches; the WebView placeholder
+ // must not meter using a guessed uncropped rectangle during a handoff.
  // A real camera metering action reachable with TalkBack, keyboard and on
  // narrow foldable panes where a precise tap in the preview is inaccessible.
  // Submitting the request is not proof that the physical lens has focused.
@@ -971,7 +963,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      ?"выбранная комбинация явно не поддерживается"
      :"поддержка не подтверждена; окончательная проверка при старте записи"}.</p>
    <div className="native-recording-primary">
-   <div ref={directTarget} onClick={e=>void tapDirect(e)} className="relative mx-auto flex aspect-video w-full max-w-[740px] items-center justify-center overflow-hidden rounded-xl bg-black" role="img" aria-label="Предпросмотр нативной камеры">
+   <div ref={directTarget} className="relative mx-auto flex aspect-video w-full max-w-[740px] items-center justify-center overflow-hidden rounded-xl bg-black" role="img" aria-label="Предпросмотр нативной камеры">
     {directSurfaceVisible
       ? <p className="px-3 text-center text-white/80">Прямой Android-предпросмотр работает поверх этой области. Если кадр не появился, проверьте состояние Camera2.</p>
       : preview
