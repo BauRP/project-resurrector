@@ -48,8 +48,10 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("300px");
     viewport.offsetLeft=999;viewport.offsetTop=-50;
     handlers.get("scroll")!(new Event("scroll"));flush();
-    expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("300px");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("800px");
     expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-width")).toBe("0px");
+    expect(document.documentElement.style.getPropertyValue("--app-visible-height")).toBe("310px");
     // In a small landscape window, a floating keyboard obscures the rail.
     Object.defineProperty(window,"innerHeight",{value:600,configurable:true});
     viewport.height=550;viewport.width=550;viewport.offsetLeft=0;viewport.offsetTop=0;

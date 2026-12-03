@@ -64,7 +64,7 @@ export function matchInitialAuditRecordings(
   if(!passport||!Array.isArray(history?.entries))return [];
   const candidates=new Set<string>();
   // Current public cameras take precedence over obsolete retained rows.
-  const ids=Array.isArray(passport.activeCameraIds)?[...new Set(passport.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))].slice(0,64):Object.keys(passport.cameras??{}).slice(0,64);
+  const ids=(Array.isArray(passport.activeCameraIds)?[...new Set(passport.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))]:Object.keys(passport.cameras??{})).filter(id=>{const c=passport.cameras?.[id];return c?.cameraId===id&&c.planState==="complete"&&c.planVersion===2&&positiveInt(c.codecCheckedAt)&&c.planCodecCheckedAt===c.codecCheckedAt&&Array.isArray(c.functionalPlan);}).slice(0,64);
   for(const id of ids){
     const camera=passport.cameras?.[id];
     if(!id||!camera||camera.cameraId!==id||(Array.isArray(passport.activeCameraIds)&&!passport.activeCameraIds.includes(id))||camera.planState!=="complete"||

@@ -110,3 +110,8 @@ it("rejects contradictory inspections of the same finalized file instead of trus
  for(const invalid of [{mp4VideoWidth:1280},{mp4FirstFrameDecodable:false},{mp4TailNearEnd:false},{mp4VideoTimestampDuplicates:2}])expect(match([row,{...row,...invalid}])).toEqual([]);
  expect(match([row,{...row,captureId:2,mp4TailNearEnd:false}])[0]?.state).toBe("recorded");
 });
+
+it("keeps verified active camera evidence when obsolete incomplete IDs occupy the first inventory slots",()=>{
+ const activeCameraIds=[...Array.from({length:70},(_,i)=>"missing-"+i),"rear"];
+ expect(matchInitialAuditRecordings({...passport,activeCameraIds},{entries:[row],maxEntries:24,omittedEarlier:0})[0]?.state).toBe("recorded");
+});

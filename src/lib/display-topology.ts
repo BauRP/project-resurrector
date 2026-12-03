@@ -419,8 +419,9 @@ export function startDisplayAdaptation(): () => void {
     lastMeasurement = signature;
     lastGoodWidth = currentWidth; lastGoodHeight = currentHeight;
     if (root.dataset["windowClass"] !== (windowClass(currentWidth))) root.dataset["windowClass"] = windowClass(currentWidth);
-    const visibleHeight=viewport?.height;
-    const usableHeight=typeof visibleHeight==="number"&&Number.isFinite(visibleHeight)&&visibleHeight>0?Math.min(currentHeight,visibleHeight):currentHeight;
+    const full={left:0,top:0,width:currentWidth,height:currentHeight};
+    const visibleBounds=foldVisibleContentBounds(full,full,0,viewport);
+    const usableHeight=visibleBounds.height;
     const windowHeight=usableHeight<480?"short":"regular";
     if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
     // One existing RAF measurement drives both tablets and foldables.
@@ -438,16 +439,13 @@ export function startDisplayAdaptation(): () => void {
     if (root.dataset["tabletLayout"] !== tabletMode)
       root.dataset["tabletLayout"] = tabletMode;
     writeCss("--app-viewport-height", currentHeight + "px");
-    const visibleWidth=viewport?.width;
-    const usableWidth=typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0?Math.min(currentWidth,visibleWidth):currentWidth;
+    const usableWidth=visibleBounds.width;
     writeCss("--app-visible-height",usableHeight+"px");
     writeCss("--app-visible-width",usableWidth+"px");
     const rail=tabletCameraRailWidth(tabletMode,usableWidth);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
-    // VisualViewport pans while pinch-zoomed even if the layout viewport is unchanged.
-    // Clamp offsets to actual remaining layout space; never move camera geometry.
-    const visibleLeft=usableWidth<currentWidth&&Number.isFinite(viewport?.offsetLeft)?Math.max(0,Math.min(currentWidth-usableWidth,viewport!.offsetLeft)):0;
-    const visibleTop=usableHeight<currentHeight&&Number.isFinite(viewport?.offsetTop)?Math.max(0,Math.min(currentHeight-usableHeight,viewport!.offsetTop)):0;
+    // Publish the actual intersection, not a shifted full-size rectangle.
+    const visibleLeft=visibleBounds.left,visibleTop=visibleBounds.top;
     writeCss("--app-visible-left",visibleLeft+"px");
     writeCss("--app-visible-top",visibleTop+"px");
     if(dialogShell&&[dialogShell.left,dialogShell.top,dialogShell.width,dialogShell.height].every(Number.isFinite)&&dialogShell.width>0&&dialogShell.height>0){

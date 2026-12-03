@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it,vi} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite,acknowledgeSequentialRecorderState,splitSequentialForAudio} from "./editor-sequential-render";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite,acknowledgeSequentialRecorderState,splitSequentialForAudio,splitSequentialForWav} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -307,4 +307,14 @@ it("splits arbitrary forward audio boundaries without changing video source mapp
  expect(next.indices.map(i=>cut.indices[i])).toEqual([0,0,0,0,0]);
  expect(splitSequentialForAudio(plan,{mediaId:"music",start:.1,in:0,out:3})).toBeNull();
  expect(splitSequentialForAudio(plan,{mediaId:"music",start:.5,in:0,out:3,reverse:true})).toBeNull();
+});
+
+it("bounds long WAV blocks in ordinary montage while retaining video layers and original indices",()=>{
+ const a={...one,out:12},b={...one,mediaId:"b",start:12,out:3},upper={...one,mediaId:"upper",track:2,out:12};
+ const plan=planSequentialVideoRender([a,b,upper],[],0,{v2:true},{});
+ const result=splitSequentialForWav(plan,[{mediaId:"long-wav",start:0,in:40,out:52,reverse:true}]);
+ expect(result.indices).toEqual([0,0,0,1]);expect(result.plan.duration).toBe(15);
+ expect(result.plan.parts.map(x=>[x.timelineStart,x.timelineEnd,x.segment.in,x.segment.out,x.layer?.segment.in,x.layer?.segment.out])).toEqual([[0,4,0,4,0,4],[4,8,4,8,4,8],[8,12,8,12,8,12],[12,15,0,3,undefined,undefined]]);
+ expect(result.plan.parts.slice(0,3).every(x=>x.layer?.muteSource)).toBe(true);
+ expect(plan.parts).toHaveLength(2);expect(result.plan.overlays).toBe(plan.overlays);
 });

@@ -13,7 +13,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -55,6 +55,25 @@ export function splitSequentialForAudio(plan:SequentialRenderPlan,audio:Sequenti
   }
  }
  if(parts.length>37||!parts.some(part=>streamingAudioCoversInterval(audio,part.timelineStart,part.timelineEnd)))return null;
+ return {plan:{...plan,parts},indices};
+}
+/** Keep long PCM WAV reads bounded in the continuous renderer as well as
+ * the frame-window renderer. Internal boundaries never modify the project. */
+export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly SequentialAudioPart[]):{plan:SequentialRenderPlan;indices:number[]}{
+ const parts:SequentialPart[]=[],indices:number[]=[];
+ for(let index=0;index<plan.parts.length;index++){
+  const part=plan.parts[index]!,length=part.timelineEnd-part.timelineStart;
+  const intersects=audio.some(a=>(a.speed??1)===1&&a.start<part.timelineEnd&&a.start+a.out-a.in>part.timelineStart);
+  const count=intersects?Math.max(1,Math.ceil(length/4)):1;
+  if(count===1){parts.push(part);indices.push(index);continue;}
+  const slice=(source:SequentialPart,start:number,end:number):SequentialPart=>({...source,segment:{...source.segment,start,in:source.segment.in+(start-source.timelineStart)*source.segment.speed,out:source.segment.in+(end-source.timelineStart)*source.segment.speed},timelineStart:start,timelineEnd:end});
+  for(let i=0;i<count;i++){
+   const start=part.timelineStart+length*i/count,end=i===count-1?part.timelineEnd:part.timelineStart+length*(i+1)/count;
+   const base=slice(part,start,end);if(part.layer)base.layer=slice(part.layer,start,end);
+   parts.push(base);indices.push(index);
+  }
+ }
+ if(parts.length>80)throw Error("Слишком много внутренних звуковых блоков.");
  return {plan:{...plan,parts},indices};
 }
 /** Older callers still pass Blob[] or a Blob-producing loader. Newer
@@ -317,7 +336,8 @@ export async function renderSequentialVideoWebm(
   let currentUrl:string|null=null;
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
   let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
-  let preparedAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
+  let preparedAudio:PreparedSequentialAudio[]=[],blockAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
+  let wavSources:WindowedWavSource[]=[];
   const soundtracks:{element:HTMLAudioElement;part:SequentialAudioPart;url:string;node:MediaElementAudioSourceNode|null}[]=[];
   let audioClock=0,videoClock=0;
   let frame=0, watchdog:ReturnType<typeof setTimeout>|null=null;
@@ -454,12 +474,18 @@ export async function renderSequentialVideoWebm(
     await Promise.all(active.map(track=>seekSoundtrack(track,current.timelineStart)));
     await bounded(Promise.all([video.play(),...(current.layer&&layerVideo?[layerVideo.play()]:[]),...active.map(track=>track.element.play())]),4500,message);
   };
+  const prepareCurrentWav=async()=>{
+    blockAudio=[];
+    if(!wavSources.length||!audio)return;
+    const part=plan.parts[partIndex]!;
+    blockAudio=await readWindowedWavAudio(wavSources,part.timelineStart,part.timelineEnd,audio,MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(preparedAudio),bounded);
+  };
   const scheduleCurrentAudio=()=>{
-    if(!audio||!audioDest||!preparedAudio.length)return;
+    if(!audio||!audioDest||(!preparedAudio.length&&!blockAudio.length))return;
     const part=plan.parts[partIndex]!;
     videoClock=part.timelineStart+Math.max(0,(video.currentTime-part.segment.in)/part.segment.speed);
     audioClock=audio.currentTime;
-    scheduled=scheduleSequentialAudio(preparedAudio,audio,audioDest,videoClock,part.timelineEnd);
+    scheduled=scheduleSequentialAudio([...preparedAudio,...blockAudio],audio,audioDest,videoClock,part.timelineEnd);
   };
   const finishCurrentPart=()=>{
     if(stopped||completed||switching)return;
@@ -484,6 +510,7 @@ export async function renderSequentialVideoWebm(
         partIndex++;
         lastPaintMs=Number.NEGATIVE_INFINITY;
         await loadPart(partIndex);
+        await prepareCurrentWav();
         if(stopped)return;
         await playCurrent("Следующий клип не запускается");
         await acknowledgeSequentialRecorderState(recorder,"resume",pendingWork.signal);
@@ -501,7 +528,7 @@ export async function renderSequentialVideoWebm(
       const layerPosition=(layerVideo.currentTime-part.layer.segment.in)/part.layer.segment.speed;
       if(Math.abs(position-layerPosition)>.25||layerVideo.error){stop("Видеослои потеряли синхронизацию.");return;}
     }
-    if(preparedAudio.length&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
+    if((preparedAudio.length||blockAudio.length)&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;
     }
     for(const track of activeSoundtracks(part)){
@@ -574,11 +601,16 @@ export async function renderSequentialVideoWebm(
         track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
       }
       const streamed=new Set(soundtracks.map(track=>track.part));
+      const pcmParts=allAudio.filter(part=>!streamed.has(part));
+      const cachedLoad:SequentialAudioLoader=async id=>{let original=loaded.get(id);if(!original){original=await loadAudio(id);loaded.set(id,original);}return original;};
+      const wav=await prepareWindowedWavSources(pcmParts,cachedLoad,bounded);
+      wavSources=wav.windowed;
+      if(wavSources.length){const split=splitSequentialForWav(plan,wavSources.map(row=>row.part));sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;}
       // Preserve the caller's original clip index contract after internal cuts.
       sources=async index=>loadSequentialSourceInfo(originalSources,sourceIndices[index]!,originalCount,pendingWork.signal);
-      const pcmParts=allAudio.filter(part=>!streamed.has(part));
-      preparedAudio=await prepareSequentialAudio(pcmParts,id=>{const original=loaded.get(id);return original?Promise.resolve(original):loadAudio(id);},audio,bounded);
+      preparedAudio=await prepareSequentialAudio(wav.remaining,cachedLoad,audio,bounded);
       loaded.clear();
+      await prepareCurrentWav();
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
     if(audio.state!=="running")throw Error("Аудиосистема недоступна.");
@@ -623,7 +655,7 @@ export async function renderSequentialVideoWebm(
     releaseExportColor(ctx);
     stopped=true;
     pendingWork.abort();
-    stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];
+    stopSequentialAudio(scheduled);scheduled=[];preparedAudio=[];blockAudio=[];wavSources=[];
     if(watchdog!==null)clearTimeout(watchdog);
     cancelAnimationFrame(frame);
     signal.removeEventListener("abort",abort);

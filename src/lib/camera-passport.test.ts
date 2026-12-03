@@ -134,3 +134,12 @@ describe("per-camera WebView evidence context isolation", () => {
     expect(loadModeEvidence().find(x => x.cameraId === "rear")?.state).toBe("unknown");
   });
 });
+
+it("preserves genuine per-lens file evidence when a later result claims success without a matching decoded file",()=>{
+ recordModeEvidence({...evidence,checkedAt:100});
+ const {file:_,...missing}=evidence;
+ recordModeEvidence({...missing,checkedAt:200});
+ recordModeEvidence({...evidence,checkedAt:300,file:{...evidence.file!,width:1280}});
+ expect(loadModeEvidence()[0]?.checkedAt).toBe(100);expect(loadModeEvidence()[0]?.state).toBe("verified");
+ recordModeEvidence({...evidence,checkedAt:400});expect(loadModeEvidence()[0]?.checkedAt).toBe(400);
+});

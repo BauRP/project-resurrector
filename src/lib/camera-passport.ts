@@ -123,6 +123,8 @@ export function recordModeEvidence(evidence: ModeEvidence): void {
     // diagnostics; the passport retains its strongest successful evidence.
     if (current?.context === context && evidence.state === "unknown" &&
         ["applied","recorded","verified"].includes(current.state)) return;
+    // An incomplete later success claim cannot overwrite decoded evidence.
+    if(current?.context===context&&["recorded","verified"].includes(current.state)&&hasDecodedModeFileEvidence(current)&&["recorded","verified"].includes(evidence.state)&&!hasDecodedModeFileEvidence(evidence))return;
     const prior = stored.filter(row => identity(row) !== key);
     const next: ModeEvidence = { ...evidence, context };
     localStorage.setItem(KEY, JSON.stringify([...prior.slice(-199), next]));
