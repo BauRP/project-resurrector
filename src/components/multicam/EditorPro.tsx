@@ -1368,7 +1368,12 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <Button size="sm" variant="outline" className="w-full" onClick={() => { setOverlays((o) => o.filter((x) => x.id !== editOverlay.id)); setEditing(null); }}><Trash2 />Удалить</Button>
     </motion.div>}</AnimatePresence>
     <div className="editor-side-tools -mx-1 rounded-lg bg-card p-1.5">
-      <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Инструменты редактора">{([["transitions", "Переходы"], ["color", "Цвет"], ["audio", "Звук"]] as const).map(([id, label]) => <button key={id} role="tab" id={`${toolsId}-${id}`} aria-controls={panel===id?`${toolsId}-panel`:undefined} aria-selected={panel === id} onClick={() => setPanel((p) => p === id ? null : id)} className={`editor-tab ${panel === id ? "active" : ""}`}>{label}</button>)}</div>
+      <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Инструменты редактора">{([["transitions", "Переходы"], ["color", "Цвет"], ["audio", "Звук"]] as const).map(([id, label]) => <button key={id} role="tab" id={`${toolsId}-${id}`} aria-controls={panel===id?`${toolsId}-panel`:undefined} aria-selected={panel === id} tabIndex={(panel??"transitions")===id?0:-1} onKeyDown={event=>{
+        const ids=["transitions","color","audio"] as const;
+        const index=ids.indexOf(id);
+        const next=event.key==="Home"?ids[0]:event.key==="End"?ids[2]:event.key==="ArrowRight"?ids[(index+1)%ids.length]:event.key==="ArrowLeft"?ids[(index+ids.length-1)%ids.length]:undefined;
+        if(next){event.preventDefault();event.stopPropagation();setPanel(next);document.getElementById(`${toolsId}-${next}`)?.focus();}
+      }} onClick={() => setPanel((p) => p === id ? null : id)} className={`editor-tab ${panel === id ? "active" : ""}`}>{label}</button>)}</div>
       {/* Avoid overlapping decoder-heavy Audio and Transition panels inside Android
        WebView: retain the exact controls, but do not animate/remount the whole
        panel on every switch. Desktop web keeps the original transitions. */}

@@ -78,7 +78,7 @@ export function HelpDot({ id }: { id: string }) {
   const entry = HELP[id];
   if (!entry) return null;
   return <>
-    <button type="button" aria-label={`Справка: ${entry[0]}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setPortalReady(true); setOpen(true); }} className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"><HelpCircle className="size-3.5" /></button>
+    <button type="button" aria-label={`Справка: ${entry[0]}`} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setPortalReady(true); setOpen(true); }} className="multicam-help-trigger inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"><HelpCircle className="size-3.5" /></button>
     {typeof document !== "undefined" && portalReady && <Suspense fallback={null}>
       <HelpOverlay open={open} entry={entry} onClose={() => setOpen(false)} />
     </Suspense>}

@@ -51,3 +51,13 @@ it("restores the same accessible crop draft after editor recreation and commits 
  expect(loadEditorProject().items[0]?.["crop"]).toEqual({x:10,y:15,w:60,h:70});
  second.unmount();flushQueuedEditorProject();
 },20000);
+
+it("moves editor tool focus and selection with arrows, Home and End",()=>{
+ const view=render(<MulticamStoreProvider><EditorPro audio={<button type="button">Звук</button>} /></MulticamStoreProvider>);
+ const tr=screen.getByRole("tab",{name:"Переходы"}),audio=screen.getByRole("tab",{name:"Звук"}),color=screen.getByRole("tab",{name:"Цвет"});
+ tr.focus();fireEvent.keyDown(tr,{key:"End"});
+ expect(audio).toHaveAttribute("aria-selected","true");expect(document.activeElement).toBe(audio);
+ fireEvent.keyDown(audio,{key:"ArrowLeft"});expect(color).toHaveAttribute("aria-selected","true");expect(document.activeElement).toBe(color);
+ fireEvent.keyDown(color,{key:"Home"});expect(tr).toHaveAttribute("aria-selected","true");expect(document.activeElement).toBe(tr);
+ view.unmount();
+});

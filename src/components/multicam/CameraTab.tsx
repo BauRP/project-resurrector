@@ -1246,9 +1246,11 @@ export function TeleprompterControls() {
 export function Accordion({ title, help, defaultOpen = false, children }: { title: React.ReactNode; help?: string; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   return <div className="border-b border-border/50 last:border-b-0">
-    <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between px-1.5 py-2.5 text-xs font-semibold">
-      <span className="flex items-center gap-1.5">{title}{help && <HelpDot id={help} />}</span><motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ type: "spring", stiffness: 400, damping: 30 }}><ChevronDown className="size-4 text-muted-foreground" /></motion.span>
-    </button>
+    <div className="flex items-center gap-1">
+      <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center justify-between px-1.5 py-2.5 text-xs font-semibold">
+        <span className="min-w-0 text-start">{title}</span><motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ type: "spring", stiffness: 400, damping: 30 }}><ChevronDown className="size-4 text-muted-foreground" /></motion.span>
+      </button>{help && <HelpDot id={help} />}
+    </div>
     <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .22, ease: [0.32, 0.72, 0, 1] }} className="overflow-hidden"><div className="px-1.5 pb-3">{children}</div></motion.div>}</AnimatePresence>
   </div>;
 }

@@ -2824,3 +2824,24 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace[data-cropping="true"] > .editor-timeline-block {grid-row:5;}
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace[data-cropping="true"] > .editor-clip-navigation {grid-row:6;}
 :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace[data-cropping="true"] > .editor-timeline-tools {grid-row:7;}
+
+/* Adaptive help keeps both the explanatory text and close action in the
+ * existing safe pane. The modal background remains inert while open. */
+.multicam-help-card {min-width:0;max-height:100%;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;}
+.multicam-help-card button {min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+[data-fold-workspace="pane"] .multicam-help-overlay,
+[data-fold-workspace="pane"] .multicam-protip-overlay {
+  left:var(--fold-work-left,0px);top:var(--fold-work-top,0px);right:auto;bottom:auto;
+  width:var(--fold-work-width,100%);height:var(--fold-work-height,100vh);
+  padding:.5rem;align-items:center;box-sizing:border-box;
+}
+:root[data-round-display="true"] .multicam-help-overlay {
+  left:var(--round-safe-left);top:var(--round-safe-top);right:auto;bottom:auto;
+  width:var(--round-safe-width);height:var(--round-safe-height);padding:.25rem;
+}
+:root[data-round-display="true"] .multicam-protip-overlay {padding:.25rem;align-items:center;}
+:root[data-tablet-layout="portrait"] .multicam-help-trigger,
+:root[data-tablet-layout="landscape"] .multicam-help-trigger,
+[data-fold-workspace="pane"] .multicam-help-trigger,
+:root[data-large-text="true"] .multicam-help-trigger,
+:root[data-round-display="true"] .multicam-help-trigger {min-width:44px;min-height:44px;}
