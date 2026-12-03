@@ -34,6 +34,16 @@ export interface DiagnosticExportObservation {
  downloadsVerifiedAt?:number;
  verifiedSeekFrames?:number;
 }
+/** The same short render contract is used for new exports, archived
+ * coverage and the continuation queue. Unknown duration cannot complete
+ * a media chain, even if a first frame was decoded. */
+export function diagnosticExpectedExportDuration(duration:number|null):number|null{
+ return duration!==null&&Number.isFinite(duration)&&duration>=.5&&duration<=10?Math.min(2,duration-.1):null;
+}
+export function diagnosticExportDurationMatches(editorDuration:number|null,outputDuration:number|null):boolean{
+ const expected=diagnosticExpectedExportDuration(editorDuration);
+ return expected!==null&&outputDuration!==null&&Number.isFinite(outputDuration)&&outputDuration>0&&Math.abs(outputDuration-expected)<=.25;
+}
 export const EXPORT_OBSERVATION_KEY="multicam-diagnostic-export-v1";
 export const MAX_DIAGNOSTIC_EXPORT_BYTES=16*1024*1024;
 export function validExportObservation(v:unknown):v is DiagnosticExportObservation{

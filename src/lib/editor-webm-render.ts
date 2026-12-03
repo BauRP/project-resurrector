@@ -260,7 +260,7 @@ export async function renderSimpleVideoWebm(
     };
     video.onended=()=>{
       if(ended||halted)return;
-      if(reachedExportTrimEnd(video.currentTime,plan.segment.out)){
+      if(reachedExportTrimEnd(video.currentTime,plan.segment.out,plan.segment.speed)){
         // Do not report a false codec failure if ended beats the next RAF.
         ended=true;
         try{recorder!.stop();}

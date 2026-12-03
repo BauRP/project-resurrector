@@ -20,14 +20,16 @@ export function diagnosticClipDisposition(status:NativeCaptureStatus,previousId:
  return status.state==="saved"?"finished":
  ["error","interrupted","saved_interrupted","idle","stopped"].includes(status.state)?"failed":"wait";
 }
-export function durableDiagnosticClip(history:NativeAuditHistory,id:number,mode:InitialAuditMode):boolean{
+export function durableDiagnosticClip(history:NativeAuditHistory,id:number,mode:InitialAuditMode,expectedBytes?:number):boolean{
  if(!Array.isArray(history.entries))return false;
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  if(conflictingAuditCaptureIds(rows).has(id))return false;
- const row=rows.find(r=>r&&r["captureId"]===id&&r["diagnosticClip"]===true&&r["state"]==="saved"&&
+ // A partially populated old archive row must not hide a complete
+ // journal row for the same capture. Explicit conflicts were rejected above.
+ return rows.some(r=>r&&r["captureId"]===id&&r["diagnosticClip"]===true&&r["state"]==="saved"&&
  r["cameraId"]===mode.cameraId&&r["width"]+"x"+r["height"]===mode.size&&r["fps"]===mode.fps&&
- r["evidenceVersion"]===2&&r["audioRequested"]===false);
- return !!row&&confirmedInitialAuditRecordingRow(row);
+ r["evidenceVersion"]===2&&r["audioRequested"]===false&&
+ (expectedBytes===undefined||r["savedBytes"]===expectedBytes)&&confirmedInitialAuditRecordingRow(r));
 }
 /** Foreground-only bounded wait. Never start the next clip on an old ack,
  * another session, a failed result, or before Android service destruction. */
@@ -46,14 +48,16 @@ export async function waitForDiagnosticClip(input:{
   const disposition=diagnosticClipDisposition(current,input.previousId,input.mode,expectedId);
   if(disposition==="foreign")return "unknown";
   const id=current.captureId;
-  if(id!==undefined&&id>input.previousId)expectedId=id;
-  input.onStatus(current);
+  if(id!==undefined&&Number.isSafeInteger(id)&&id>input.previousId)expectedId=id;
+  // Do not publish an old service acknowledgement over the new capture.
+  if(expectedId===undefined||id===expectedId)input.onStatus(current);
   if(disposition==="failed")return "failed";
   if(disposition==="finished"&&expectedId!==undefined){
     const journal=await input.history();
     if(!input.continue())return "cancelled";
     if(input.now()>=deadline)return "unknown";
-    return durableDiagnosticClip(journal,expectedId,input.mode)?"recorded":"failed";
+    return Number.isSafeInteger(current.savedBytes)&&current.savedBytes>0&&
+      durableDiagnosticClip(journal,expectedId,input.mode,current.savedBytes)?"recorded":"failed";
   }
   await input.sleep();
   if(!input.continue()||input.now()>=deadline)return input.continue()?"unknown":"cancelled";

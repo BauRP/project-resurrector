@@ -26,9 +26,17 @@ describe("Android WebView Infinity-duration WebM and natural end event",()=>{
    expect(reachedExportTrimEnd(Infinity,15)).toBe(false);
    const a=readFileSync("src/lib/editor-webm-render.ts","utf8");
    const b=readFileSync("src/lib/editor-sequential-render.ts","utf8");
-   expect(a).toContain("reachedExportTrimEnd(video.currentTime,plan.segment.out)");
-   expect(b).toContain("reachedExportTrimEnd(video.currentTime,current.segment.out)");
+   expect(a).toContain("reachedExportTrimEnd(video.currentTime,plan.segment.out,plan.segment.speed)");
+   expect(b).toContain("reachedExportTrimEnd(video.currentTime,current.segment.out,current.segment.speed)");
    expect(b).toContain("finishCurrentPart();");
    expect(b).toContain("if(switching||completed||stopped)return");
  });
+});
+
+it("does not lose nearly half a second of output at a quarter-speed source EOF",()=>{
+ expect(reachedExportTrimEnd(9.9,10,.25)).toBe(false);
+ expect(reachedExportTrimEnd(9.98,10,.25)).toBe(true);
+ expect(reachedExportTrimEnd(9.9,10,1)).toBe(true);
+ expect(reachedExportTrimEnd(9.8,10,4)).toBe(false);
+ expect(reachedExportTrimEnd(10,10,NaN)).toBe(false);
 });

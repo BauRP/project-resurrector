@@ -637,7 +637,7 @@ export async function renderSequentialVideoWebm(
     video.onended=()=>{
       if(switching||completed||stopped)return;
       const current=plan.parts[partIndex];
-      if(current&&reachedExportTrimEnd(video.currentTime,current.segment.out)){
+      if(current&&reachedExportTrimEnd(video.currentTime,current.segment.out,current.segment.speed)){
         // Old WebView may send ended BEFORE the next RAF gets scheduled.
         finishCurrentPart();
       }else stop("Клип завершился раньше выбранной точки склейки");

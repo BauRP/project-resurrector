@@ -48,3 +48,14 @@ describe("resume a saved diagnostic chain without recording again",()=>{
   await expect(runDiagnosticPipeline(status,new AbortController().signal,()=>{},bad)).rejects.toThrow("недостоверен");
  });
 });
+
+it("does not complete an archived chain with a truncated export or contradictory capture identity",async()=>{
+ for(const durationSeconds of [null,.25,1,3]){
+  expect(completedDiagnosticPipeline(status,[row],[{...result,durationSeconds}])).toBe(false);
+ }
+ expect(completedDiagnosticPipeline(status,[row,{...row,bytes:4096}],[result])).toBe(false);
+ expect(completedDiagnosticPipeline(status,[row],[result,{...result,cameraId:"front"}])).toBe(false);
+ const d=deps(),stage=vi.fn();d.render.mockResolvedValueOnce({...result,durationSeconds:1});
+ await expect(runDiagnosticPipeline(status,new AbortController().signal,stage,d)).rejects.toThrow("недостоверен");
+ expect(stage).not.toHaveBeenCalledWith("export",100);
+});

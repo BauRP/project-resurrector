@@ -46,3 +46,14 @@ it("does not certify a journal reply received beyond the diagnostic deadline",as
  let clock=0;const outcome=await waitForDiagnosticClip({previousId:10,mode,initial:make(),status:async()=>make(),history:async()=>{clock=46000;return {entries:[],maxEntries:24,omittedEarlier:0};},sleep:async()=>{},now:()=>clock,continue:()=>true,onStatus:()=>{}});
  expect(outcome).toBe("unknown");
 });
+
+it("resumes complete durable evidence behind a partial archive row and binds final status bytes",async()=>{
+ const saved={evidenceVersion:2,captureId:11,diagnosticClip:true,savedAt:100,state:"saved",cameraId:"rear",width:1280,height:720,fps:30,savedBytes:4096,audioRequested:false,mp4TracksInspected:true,mp4HasVideoTrack:true,mp4FirstFrameDecodable:true,mp4VideoWidth:1280,mp4VideoHeight:720,mp4VideoSamples:30,mp4TailNearEnd:true,mp4VideoTimestampRollbacks:0,mp4VideoTimestampDuplicates:0,mp4SampledFps:30,mp4TailSampledFps:30};
+ const history={entries:[saved],modeEntries:[{...saved,mp4TailSampledFps:undefined}],maxEntries:24,omittedEarlier:0};
+ expect(durableDiagnosticClip(history,11,mode,4096)).toBe(true);
+ expect(durableDiagnosticClip(history,11,mode,8192)).toBe(false);
+ const final=make({savedBytes:4096});
+ const base={previousId:10,mode,initial:final,status:async()=>final,history:async()=>history,sleep:async()=>{},now:()=>0,continue:()=>true,onStatus:()=>{}};
+ expect(await waitForDiagnosticClip(base)).toBe("recorded");
+ expect(await waitForDiagnosticClip({...base,initial:make({savedBytes:8192})})).toBe("failed");
+});

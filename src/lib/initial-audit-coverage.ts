@@ -2,7 +2,7 @@ import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnost
 import {validDiagnosticFrameDecodeProof,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import {validObservation,validExportObservation,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {validObservation,validExportObservation,diagnosticExportDurationMatches,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
@@ -43,12 +43,17 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
     x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"];
   const savedAt=row["savedAt"];
   if(typeof savedAt!=="number")continue;
-  const matchingEditors=validEditors.filter(x=>same(x)&&x.bytes===row["savedBytes"]&&x.checkedAt>=savedAt);
+  const sourceRows=validEditors.filter(x=>x.captureId===row["captureId"]);
+  const outputRows=validExports.filter(x=>x.captureId===row["captureId"]);
+  if(sourceRows.some(x=>!same(x)||x.bytes!==row["savedBytes"]))continue;
+  const matchingEditors=sourceRows.filter(x=>x.checkedAt>=savedAt);
   if(!matchingEditors.length)continue;
   editorModes.add(k);
   if(matchingEditors.some(editor=>editor.verifiedSeekFrames===2))sampledEditorModes.add(k);
   for(const editor of matchingEditors){
-   const linked=validExports.filter(x=>same(x)&&x.checkedAt>=editor.checkedAt);
+   if(outputRows.some(x=>!same(x)))continue;
+   const linked=outputRows.filter(x=>x.checkedAt>=editor.checkedAt&&
+     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds));
    if(linked.length)exportModes.add(k);
    if(linked.some(x=>typeof x.downloadsVerifiedAt==="number"))downloadModes.add(k);
    if(editor.verifiedSeekFrames===2&&linked.some(x=>x.verifiedSeekFrames===2))sampledChainModes.add(k);
@@ -143,7 +148,8 @@ export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,mod
  for(const editor of candidates){
   const matching=valid.filter(x=>x.captureId===editor.captureId);
   if(matching.some(x=>x.cameraId!==editor.cameraId||x.width!==editor.width||x.height!==editor.height||x.fps!==editor.fps))continue;
-  const output=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt)
+  const output=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
+    diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds))
    .sort((a,b)=>b.checkedAt-a.checkedAt)[0];
   if(!output||matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
   if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
@@ -181,7 +187,8 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   if(!original)continue;
   const related=exports.slice(-64).filter(validExportObservation).filter(x=>x.captureId===editor.captureId);
   if(related.some(x=>!same(x)))continue;
-  const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt).sort((a,b)=>b.checkedAt-a.checkedAt);
+  const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
+    diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)).sort((a,b)=>b.checkedAt-a.checkedAt);
   const output=outputs[0];
   if(!output||outputs.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
   const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);

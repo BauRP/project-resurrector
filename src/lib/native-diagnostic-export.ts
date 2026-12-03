@@ -1,4 +1,4 @@
-import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, recordDiagnosticExportSampling, sameDiagnosticExportFile, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
+import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 import {readPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
 import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback";
@@ -10,10 +10,10 @@ export function matchesImportedDiagnosticClip(clip:RecordedClip,row:DiagnosticEd
   clip.cameraDeviceId===row.cameraId&&clip.blob.type==="video/mp4"&&clip.blob.size===row.bytes;
 }
 export function diagnosticExportPlan(row:DiagnosticEditorObservation):SimpleRenderPlan{
- const duration=row.durationSeconds;
- if(duration===null||!Number.isFinite(duration)||duration<.5||duration>10)throw Error("Длительность короткой пробы не подтверждена");
+ const duration=diagnosticExpectedExportDuration(row.durationSeconds);
+ if(duration===null)throw Error("Длительность короткой пробы не подтверждена");
  // Use the actual NLE renderer, not the original-file copy branch.
- return planSimpleVideoRender([{kind:"video",mediaId:"native-diagnostic-"+row.captureId,start:0,in:0,out:Math.min(2,duration-.1),speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"}],[],0,false,false);
+ return planSimpleVideoRender([{kind:"video",mediaId:"native-diagnostic-"+row.captureId,start:0,in:0,out:duration,speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"}],[],0,false,false);
 }
 const CONFIG:EditorExportConfig={resolution:"720p",fps:"30",aspect:"16:9",videoCodec:"VP8",audioCodec:"Opus",bitrate:3};
 const active=(signal:AbortSignal)=>{if(signal.aborted)throw Error("Экспорт отменён");};
@@ -47,8 +47,7 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  // A decoded first frame is not evidence that the requested trim was
  // rendered to its end. Reject unknown, prematurely truncated or excessive
  // duration rather than mark the practical export chain complete.
- if(decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
-   decoded.durationSeconds<=0||Math.abs(decoded.durationSeconds-plan.duration)>.25)
+ if(!diagnosticExportDurationMatches(row.durationSeconds,decoded.durationSeconds))
    throw Error("Длительность экспортированного WebM не соответствует выбранной обрезке");
  const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),outputClipId:id,
  ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};

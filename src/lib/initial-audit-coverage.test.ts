@@ -241,3 +241,16 @@ it("resumes the missing decoder on a retained half-completed chain before decodi
  expect(candidates.map(x=>x.editor.captureId)).toEqual([1,2]);
  expect(candidates[0]).toMatchObject({mp4Done:true,webmDone:false});
 });
+
+it("excludes historical short output from every export coverage stage and saved-file continuation",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110,verifiedSeekFrames:2};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:1,checkedAt:120,outputClipId:"native-diagnostic-export-1-120",verifiedSeekFrames:2,downloadsVerifiedAt:130};
+ expect(auditSampledCoverage(passport,history,[editor],[output])).toMatchObject({recorded:1,editor:1,exported:0,chainThreePositions:0,downloadsPublished:0});
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[output]);
+ expect(linkedDiagnosticRecheckCandidates(history,modes,[editor],[output])).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,[editor],[output],[],[])).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[editor],true)).toEqual([editor]);
+ expect(auditMediaCoverage(passport,history,[editor],[{...output,durationSeconds:2}]).exported).toBe(1);
+ expect(auditMediaCoverage(passport,history,[editor,{...editor,bytes:200000}],[output]).editor).toBe(0);
+});
