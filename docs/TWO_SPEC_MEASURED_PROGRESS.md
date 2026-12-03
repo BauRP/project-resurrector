@@ -13,8 +13,8 @@
 
 Старые оценки 99,450% / 99,9985% были несопоставимыми приблизительными суждениями; **новая шкала заменяет их**, прирост с момента создания базы = 0,00 п.п. Следующее обновление считает дельту от этой базы, а не от исторических цифр.
 
-### Камеры — теперь 41,5/43 = 96,51% (база 39,5/43 = 91,86%)
-Подтверждено: 40; частично: 3; без конкретных проверок: 0.
+### Камеры — теперь 43/43 = 100% (база 39,5/43 = 91,86%)
+Подтверждено: 43; частично: 0; без конкретных проверок: 0. CI #1997 SUCCESS. Это индекс покрытия, не вся программная/аппаратная приёмка.
 
 | ID | Сценарий | Балл | Кодовая проверка |
 |---|---|---:|---|
@@ -31,7 +31,7 @@
 | C-11 | High speed | **1.0** | `src/lib/native-mode-selection.test.ts`, `src/lib/native-video-evidence.test.ts` — сохранённый режим, размеры, начальный/конечный FPS, временные метки; CI #1900 SUCCESS |
 | C-12 | Переключение объектива | 1.0 | `src/lib/camera-device-switch.test.ts` |
 | C-13 | Разрешение/FPS | 1.0 | `src/lib/mode-verification.test.ts` |
-| C-14 | Поворот | 0.5 | `src/lib/display-topology.test.ts` |
+| C-14 | Поворот | 1.0 | `src/lib/camera-foreground-recovery.test.ts`, `src/lib/display-topology.test.ts`, CI #1997 |
 | C-15 | Фон/возврат | 1.0 | `src/lib/camera-foreground-recovery.test.ts`, `src/lib/capture-interruption.test.ts` |
 | C-16 | Мало места | 1.0 | `src/lib/diagnostic-safety.test.ts` |
 | C-17 | Перегрев | 1.0 | `src/lib/diagnostic-safety.test.ts` |
@@ -56,14 +56,14 @@
 | C-36 | Старт кодировщика | 1.0 | `src/lib/mode-verification.test.ts` |
 | C-37 | IndexedDB | 1.0 | `src/lib/clip-persistence.test.ts` |
 | C-38 | MediaRecorder finalization | 1.0 | `src/lib/recording-finalization.test.ts` |
-| C-39 | Фон/блокировка | 0.5 | `src/lib/capture-interruption.test.ts` |
-| C-40 | Foreground service | 0.5 | `src/lib/native-command-session-guard.test.ts` |
+| C-39 | Фон/блокировка | 1.0 | `src/lib/camera-foreground-recovery.test.ts`, `src/lib/capture-interruption.test.ts`, CI #1997 |
+| C-40 | Foreground service | 1.0 | `src/lib/native-capture-recovery-gate.test.ts`, `src/lib/native-service-recovery-off-main.test.ts`, CI #1997 |
 | C-41 | Остановка диагностики | 1.0 | `src/lib/diagnostic-safety.test.ts` |
 | C-42 | Отчёт и источники | 1.0 | `src/lib/diagnostic-export.test.ts` |
 | C-43 | Этапы диагностики | 1.0 | `src/lib/camera-test-queue.test.ts` |
 
-### Раскладушки — теперь 29/36 = 80,56% (база 27,5/36 = 76,39%)
-Подтверждено: 19; частично: 17; без конкретных проверок: 0.
+### Раскладушки — теперь 30,5/36 = 84,72% (база 27,5/36 = 76,39%)
+Подтверждено: 25; частично: 11; без конкретных проверок: 0.
 
 | ID | Сценарий | Балл | Кодовая проверка |
 |---|---|---:|---|
@@ -243,3 +243,6 @@ CI #1995 SUCCESS (package 116). The actual native foreground-service recovery co
 
 ### 2026-12-03: package 118 — C-14/C-39/C-40 candidates
 CI #1996 failed JVM suite setup only; 1487/1487 executed tests PASS. Environment fixed without skipping host Java. Production browser event binding now exercised through orientation, hidden/visible, pagehide, saving and disposal; candidate C-14/C-39, along with C-40, remain 0.5 until confirmation and criterion review. If all qualify, C=43/43 and C/F=73.5/79=93.04%. No new confirmed credit and no hardware claim.
+
+### 2026-12-03: package 119
+[CI #1997](https://github.com/BauRP/project-resurrector/actions/runs/47066421640) SUCCESS: C-14, C-39, C-40 = 1.0 by executable production lifecycle tests, C=43/43, F=30.5/36, C/F=73.5/79=93.04%. Programmatic coverage only. New measured shell-local Settings/navigation layout and DOM transitions pending CI; no F score change yet.

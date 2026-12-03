@@ -454,7 +454,11 @@ export function startDisplayAdaptation(): () => void {
     const header = hasFoldBounds ? document.querySelector(".app-header")?.getBoundingClientRect() : null;
     const camera = hasFoldBounds ? document.querySelector(".camera-screen")?.getBoundingClientRect() : null;
     const restrictedViewport=!!viewport&&((viewport.width>0&&viewport.width<currentWidth)||(viewport.height>0&&viewport.height<currentHeight));
-    const dialogShell=restrictedViewport?document.querySelector(".app-shell")?.getBoundingClientRect():null;
+    // Tablet navigation and Settings are positioned inside the app shell,
+    // whose width is capped and whose origin can differ from the viewport.
+    // Reuse this one measurement for dialog bounds when needed.
+    const measuredShell=(restrictedViewport||currentWidth>=600)?document.querySelector(".app-shell")?.getBoundingClientRect():null;
+    const dialogShell=restrictedViewport?measuredShell:null;
     const hinges = lastNative?.foldingFeatures.map(f => [
       f.leftPx,f.topPx,f.rightPx,f.bottomPx,f.orientation,f.state,
       f.occlusion,f.separating,
@@ -469,7 +473,7 @@ export function startDisplayAdaptation(): () => void {
       viewport?.width,viewport?.height,viewport?.scale,
       scroll?.left,scroll?.top,scroll?.width,scroll?.height,
       header?.bottom,camera?.left,camera?.top,camera?.width,camera?.height,
-      dialogShell?.left,dialogShell?.top,dialogShell?.width,dialogShell?.height,
+      measuredShell?.left,measuredShell?.top,measuredShell?.width,measuredShell?.height,
     ]);
     if (signature === lastMeasurement) return;
     lastMeasurement = signature;
@@ -498,19 +502,24 @@ export function startDisplayAdaptation(): () => void {
     const usableWidth=visibleBounds.width;
     writeCss("--app-visible-height",usableHeight+"px");
     writeCss("--app-visible-width",usableWidth+"px");
-    const rail=tabletCameraRailWidth(tabletMode,usableWidth);
+    // Convert to shell-local coordinates before publishing CSS offsets.
+    // Otherwise an ultrawide tablet/window shifts controls by the shell's
+    // own margin twice and can clip their last column.
+    const tabletBounds=measuredShell&&[measuredShell.left,measuredShell.top,measuredShell.width,measuredShell.height].every(Number.isFinite)&&measuredShell.width>0&&measuredShell.height>0
+      ?shellRelativeDialogBounds(measuredShell,visibleBounds):visibleBounds;
+    const rail=tabletCameraRailWidth(tabletMode,tabletBounds.width);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
-    const nav=tabletNavigationBounds(tabletMode,visibleBounds.left,usableWidth);
+    const nav=tabletNavigationBounds(tabletMode,tabletBounds.left,tabletBounds.width);
     if(nav){writeCss("--tablet-nav-left",nav.left+"px");writeCss("--tablet-nav-width",nav.width+"px");}
     else {clearCss("--tablet-nav-left");clearCss("--tablet-nav-width");}
-    const settings=tabletSettingsBounds(tabletMode,visibleBounds.left,usableWidth);
+    const settings=tabletSettingsBounds(tabletMode,tabletBounds.left,tabletBounds.width);
     if(settings){
       writeCss("--tablet-settings-columns",settings.columns===2?"repeat(2, minmax(0, 1fr))":"minmax(0, 1fr)");
       writeCss("--tablet-settings-left",settings.left+"px");
       writeCss("--tablet-settings-width",settings.width+"px");
     }else for(const name of ["--tablet-settings-columns","--tablet-settings-left","--tablet-settings-width"])clearCss(name);
-    const monitor=tabletEditorMonitorWidth(tabletMode,usableWidth,usableHeight);
-    if(monitor!==null){writeCss("--tablet-monitor-max-width",monitor+"px");writeCss("--tablet-tools-max-height",Math.floor(usableHeight*.6)+"px");writeCss("--tablet-small-tools-max-height",Math.floor(usableHeight*.5)+"px");}
+    const monitor=tabletEditorMonitorWidth(tabletMode,tabletBounds.width,tabletBounds.height);
+    if(monitor!==null){writeCss("--tablet-monitor-max-width",monitor+"px");writeCss("--tablet-tools-max-height",Math.floor(tabletBounds.height*.6)+"px");writeCss("--tablet-small-tools-max-height",Math.floor(tabletBounds.height*.5)+"px");}
     else for(const name of ["--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height"])clearCss(name);
     // Publish the actual intersection, not a shifted full-size rectangle.
     const visibleLeft=visibleBounds.left,visibleTop=visibleBounds.top;
@@ -658,8 +667,17 @@ export function startDisplayAdaptation(): () => void {
     // for pane selection and recording evidence.
     const shellTop=Number.isFinite(shell?.top)?shell!.top:0;
     writeCss("--fold-work-top",Math.max(0,(workspace?.top??contentBounds.top)-shellTop)+"px");
-    const target=document.querySelector(".editor-fold-workspace, .settings-fold-workspace, .native-camera-fold-workspace");
-    if(target!==workspaceTarget){workspaceTarget=target;workspaceYOffset=0;}
+    const target=currentTab==="editor"?document.querySelector(".editor-fold-workspace"):
+      currentTab==="settings"?document.querySelector(".settings-fold-workspace"):
+      currentTab==="camera"?document.querySelector(".native-camera-fold-workspace"):
+      document.querySelector(".editor-fold-workspace, .settings-fold-workspace, .native-camera-fold-workspace");
+    if(target!==workspaceTarget){
+      // A newly mounted workspace inherits the previous tab's root CSS
+      // offset before its first measurement. Remove it before measuring,
+      // so the first layout is correct even without another resize event.
+      workspaceTarget=target;workspaceYOffset=0;
+      clearCss("--fold-work-y-offset");
+    }
     // position:relative top offsets can be measured without accumulating
     // drift through ResizeObserver or repeated fold callbacks.
     const targetTop=target?.getBoundingClientRect().top??contentTop;

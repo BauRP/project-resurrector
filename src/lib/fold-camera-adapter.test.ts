@@ -69,3 +69,56 @@ describe("production fold adapter through native callbacks",()=>{
   }
  });
 });
+
+ it("uses shell-relative tablet controls across portrait, wide landscape, shifted viewport and fold",async()=>{
+  document.body.innerHTML='<div class="app-shell"><header class="app-header"></header><div class="app-scroll"><div class="settings-fold-workspace"><main><section><button>Camera</button></section><section><button>Audio</button></section></main></div></div><nav class="bottom-nav"></nav></div>';
+  const root=document.documentElement,shell=document.querySelector(".app-shell")!,scroll=document.querySelector(".app-scroll")!,header=document.querySelector(".app-header")!,settings=document.querySelector(".settings-fold-workspace")!;
+  let w=700,h=1000,sw=700,sl=0;
+  const rect=(left:number,top:number,width:number,height:number)=>({left,top,width,height,right:left+width,bottom:top+height,x:left,y:top,toJSON:()=>({})});
+  vi.spyOn(shell,"getBoundingClientRect").mockImplementation(()=>rect(sl,0,sw,h));
+  vi.spyOn(header,"getBoundingClientRect").mockImplementation(()=>rect(sl,0,sw,60));
+  vi.spyOn(scroll,"getBoundingClientRect").mockImplementation(()=>rect(sl,60,sw,h-120));
+  vi.spyOn(settings,"getBoundingClientRect").mockImplementation(()=>rect(sl,60,sw,h-120));
+  const oldW=Object.getOwnPropertyDescriptor(window,"innerWidth"),oldH=Object.getOwnPropertyDescriptor(window,"innerHeight"),oldV=Object.getOwnPropertyDescriptor(window,"visualViewport");
+  const viewport={width:w,height:h,offsetTop:0,offsetLeft:0,scale:1,addEventListener:vi.fn(),removeEventListener:vi.fn()};
+  const setWindow=()=>{Object.defineProperty(window,"innerWidth",{configurable:true,value:w});Object.defineProperty(window,"innerHeight",{configurable:true,value:h});viewport.width=w;viewport.height=h;viewport.offsetLeft=0;};
+  let emit:((state:DisplayTopology)=>void)|undefined;
+  native.addListener.mockImplementation((_name:string,callback:(state:DisplayTopology)=>void)=>{emit=callback;return Promise.resolve({remove:vi.fn().mockResolvedValue(undefined)});});
+  native.startObserving.mockResolvedValue(topology(w,h,1,[]));
+  native.stopObserving.mockResolvedValue(undefined);
+  const css=(name:string)=>root.style.getPropertyValue(name);
+  let dispose:(()=>void)|undefined;
+  try{
+   setWindow();Object.defineProperty(window,"visualViewport",{configurable:true,value:viewport});
+   root.dataset["activeMulticamTab"]="settings";
+   dispose=startDisplayAdaptation();
+   await vi.waitFor(()=>expect(root.dataset["tabletLayout"]).toBe("portrait"));
+   expect(css("--tablet-settings-columns")).toBe("minmax(0, 1fr)");
+   expect(css("--tablet-settings-left")).toBe("0px");
+   expect(css("--tablet-nav-width")).toBe("700px");
+   w=1920;h=1080;sw=1600;sl=160;setWindow();emit!(topology(w,h,2,[]));
+   await vi.waitFor(()=>expect(root.dataset["tabletLayout"]).toBe("landscape"));
+   expect(css("--tablet-settings-left")).toBe("240px");
+   expect(css("--tablet-settings-width")).toBe("1120px");
+   expect(css("--tablet-nav-left")).toBe("380px");
+   expect(css("--tablet-settings-columns")).toBe("repeat(2, minmax(0, 1fr))");
+   viewport.offsetLeft=400;viewport.width=1400;emit!(topology(w,h,3,[]));
+   await vi.waitFor(()=>expect(css("--tablet-settings-left")).toBe("360px"));
+   expect(css("--tablet-nav-left")).toBe("500px");
+   w=900;h=800;sw=900;sl=0;setWindow();emit!(topology(w,h,4,[vertical(440,h)]));
+   await vi.waitFor(()=>expect(root.dataset["foldWorkspace"]).toBe("pane"));
+   expect(css("--tablet-settings-left")).toBe("");
+   expect(css("--tablet-nav-width")).toBe("");
+   expect(css("--fold-work-width")).toBe("450px");
+   expect(document.querySelector(".settings-fold-workspace")).toBe(settings);
+   emit!(topology(w,h,5,[]));
+   await vi.waitFor(()=>expect(root.dataset["foldWorkspace"]).toBe("normal"));
+   expect(css("--fold-work-width")).toBe("");
+   expect(document.querySelector(".settings-fold-workspace")).toBe(settings);
+  }finally{
+   dispose?.();delete root.dataset["activeMulticamTab"];
+   if(oldW)Object.defineProperty(window,"innerWidth",oldW);
+   if(oldH)Object.defineProperty(window,"innerHeight",oldH);
+   if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
+  }
+ });
