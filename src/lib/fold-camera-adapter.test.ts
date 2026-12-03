@@ -169,3 +169,60 @@ describe("production fold adapter through native callbacks",()=>{
    if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
   }
  });
+
+ it("keeps an open camera settings sheet and preview separate inside measured landscape and fold geometry",async()=>{
+  document.body.innerHTML='<div class="app-shell"><header class="app-header"></header><div class="app-scroll"><div class="camera-screen"><div class="camera-live-view"><video></video></div><div class="camera-hud"></div><div class="camera-record-dock"></div><div class="camera-settings-sheet"><input value="kept"></div></div></div><nav class="bottom-nav"></nav></div>';
+  const root=document.documentElement,shell=document.querySelector(".app-shell")!,camera=document.querySelector(".camera-screen")!,header=document.querySelector(".app-header")!,scroll=document.querySelector(".app-scroll")!,sheet=document.querySelector(".camera-settings-sheet")!,video=document.querySelector("video")!;
+  const input=sheet.querySelector("input")!;
+  let w=1280,h=800,cw=1200,cl=40;
+  const rect=(left:number,top:number,width:number,height:number)=>({left,top,width,height,right:left+width,bottom:top+height,x:left,y:top,toJSON:()=>({})});
+  vi.spyOn(shell,"getBoundingClientRect").mockImplementation(()=>rect(0,0,w,h));
+  vi.spyOn(header,"getBoundingClientRect").mockImplementation(()=>rect(0,0,w,60));
+  vi.spyOn(scroll,"getBoundingClientRect").mockImplementation(()=>rect(0,60,w,h-120));
+  vi.spyOn(camera,"getBoundingClientRect").mockImplementation(()=>rect(cl,60,cw,h-120));
+  const oldW=Object.getOwnPropertyDescriptor(window,"innerWidth"),oldH=Object.getOwnPropertyDescriptor(window,"innerHeight"),oldV=Object.getOwnPropertyDescriptor(window,"visualViewport");
+  const viewport={width:1000,height:740,offsetTop:60,offsetLeft:160,scale:1,addEventListener:vi.fn(),removeEventListener:vi.fn()};
+  const setWindow=()=>{Object.defineProperty(window,"innerWidth",{configurable:true,value:w});Object.defineProperty(window,"innerHeight",{configurable:true,value:h});};
+  let emit:((state:DisplayTopology)=>void)|undefined;
+  native.addListener.mockImplementation((_name:string,callback:(state:DisplayTopology)=>void)=>{emit=callback;return Promise.resolve({remove:vi.fn().mockResolvedValue(undefined)});});
+  native.startObserving.mockResolvedValue(topology(w,h,1,[]));
+  native.stopObserving.mockResolvedValue(undefined);
+  const css=(name:string)=>root.style.getPropertyValue(name);
+  let dispose:(()=>void)|undefined;
+  try{
+   setWindow();Object.defineProperty(window,"visualViewport",{configurable:true,value:viewport});
+   root.dataset["activeMulticamTab"]="camera";
+   dispose=startDisplayAdaptation();
+   await vi.waitFor(()=>expect(root.dataset["tabletLayout"]).toBe("landscape"));
+   expect(css("--tablet-camera-preview-left")).toBe("120px");
+   expect(css("--tablet-camera-preview-width")).toBe("740px");
+   expect(css("--tablet-camera-controls-left")).toBe("860px");
+   expect(css("--tablet-measured-rail-width")).toBe("260px");
+   expect(css("--tablet-camera-height")).toBe("680px");
+   viewport.offsetTop=100;viewport.height=640;emit!(topology(w,h,2,[]));
+   expect(css("--tablet-camera-top")).toBe("40px");
+   expect(css("--tablet-camera-height")).toBe("640px");
+   viewport.offsetTop=0;viewport.offsetLeft=0;viewport.width=w;viewport.height=h;
+   emit!(topology(w,h,3,[vertical(635,h)]));
+   expect(root.dataset["tabletLayout"]).toBe("none");
+   expect(root.dataset["cameraSplit"]).toBe("side");
+   expect(css("--tablet-camera-controls-left")).toBe("");
+   expect(css("--camera-right-pane-left")).toBe("605px");
+   expect(css("--camera-right-pane-width")).toBe("595px");
+   expect(document.querySelector(".camera-settings-sheet")).toBe(sheet);
+   expect(document.querySelector("video")).toBe(video);
+   expect(input.value).toBe("kept");
+   cw=550;emit!(topology(w,h,4,[]));
+   expect(root.dataset["tabletLayout"]).toBe("none");
+   expect(css("--tablet-camera-preview-width")).toBe("");
+   cw=1200;emit!(topology(w,h,5,[]));
+   expect(root.dataset["tabletLayout"]).toBe("landscape");
+   expect(css("--tablet-camera-preview-width")).toBe("888px");
+   expect(document.querySelector(".camera-settings-sheet")).toBe(sheet);
+  }finally{
+   dispose?.();delete root.dataset["activeMulticamTab"];
+   if(oldW)Object.defineProperty(window,"innerWidth",oldW);
+   if(oldH)Object.defineProperty(window,"innerHeight",oldH);
+   if(oldV)Object.defineProperty(window,"visualViewport",oldV);else Reflect.deleteProperty(window,"visualViewport");
+  }
+ });

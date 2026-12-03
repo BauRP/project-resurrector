@@ -472,7 +472,7 @@ export function startDisplayAdaptation(): () => void {
     const hasFoldBounds = hasPlausibleSeparatingHinge(lastNative);
     const scroll = hasFoldBounds ? document.querySelector(".app-scroll")?.getBoundingClientRect() : null;
     const header = hasFoldBounds ? document.querySelector(".app-header")?.getBoundingClientRect() : null;
-    const camera = hasFoldBounds ? document.querySelector(".camera-screen")?.getBoundingClientRect() : null;
+    const camera = (hasFoldBounds||currentWidth>=600) ? document.querySelector(".camera-screen")?.getBoundingClientRect() : null;
     const foldNavHeight=hasFoldBounds?document.querySelector(".bottom-nav")?.getBoundingClientRect().height:null;
     const restrictedViewport=!!viewport&&((viewport.width>0&&viewport.width<currentWidth)||(viewport.height>0&&viewport.height<currentHeight));
     // Tablet navigation and Settings are positioned inside the app shell,
@@ -507,7 +507,7 @@ export function startDisplayAdaptation(): () => void {
     if(root.dataset["windowHeight"]!==windowHeight)root.dataset["windowHeight"]=windowHeight;
     // One existing RAF measurement drives both tablets and foldables.
     // Never add a second ResizeObserver, a UI subscription or a camera lease.
-    const tabletMode = tabletLayoutForWindow({
+    let tabletMode = tabletLayoutForWindow({
       width: currentWidth, height: currentHeight,
       visibleHeight: viewport?.height, visibleWidth: viewport?.width,
       visibleScale: viewport?.scale,
@@ -517,6 +517,12 @@ export function startDisplayAdaptation(): () => void {
       reportedFoldCount: lastNative?.foldingFeatures.filter(f => f?.separating === true).length,
       nativeReportValid: lastNative?.source !== "android-windowmanager-feature-overflow",
     });
+    // The camera may be narrower/shorter than its containing app shell.
+    // Use its actual local rectangle, not the full display's right edge.
+    const cameraMeasured=camera&&[camera.left,camera.top,camera.width,camera.height].every(Number.isFinite)&&camera.width>0&&camera.height>0;
+    const cameraVisible=cameraMeasured&&camera?shellRelativeDialogBounds(camera,visibleBounds):null;
+    if(tabletMode==="landscape"&&cameraVisible&&(cameraVisible.width<600||cameraVisible.height<220))
+      tabletMode="none";
     if (root.dataset["tabletLayout"] !== tabletMode)
       root.dataset["tabletLayout"] = tabletMode;
     writeCss("--app-viewport-height", currentHeight + "px");
@@ -528,8 +534,18 @@ export function startDisplayAdaptation(): () => void {
     // own margin twice and can clip their last column.
     const tabletBounds=measuredShell&&[measuredShell.left,measuredShell.top,measuredShell.width,measuredShell.height].every(Number.isFinite)&&measuredShell.width>0&&measuredShell.height>0
       ?shellRelativeDialogBounds(measuredShell,visibleBounds):visibleBounds;
-    const rail=tabletCameraRailWidth(tabletMode,tabletBounds.width);
+    const rail=tabletCameraRailWidth(tabletMode,cameraVisible?.width??tabletBounds.width);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
+    const cameraVars:Record<string,number>=rail!==null&&cameraVisible?{
+      "--tablet-camera-preview-left":cameraVisible.left,
+      "--tablet-camera-preview-width":cameraVisible.width-rail,
+      "--tablet-camera-controls-left":cameraVisible.left+cameraVisible.width-rail,
+      "--tablet-camera-top":cameraVisible.top,
+      "--tablet-camera-height":cameraVisible.height,
+    }:{};
+    for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"]){
+      if(name in cameraVars)writeCss(name,cameraVars[name]+"px");else clearCss(name);
+    }
     const nav=tabletNavigationBounds(tabletMode,tabletBounds.left,tabletBounds.width);
     if(nav){writeCss("--tablet-nav-left",nav.left+"px");writeCss("--tablet-nav-width",nav.width+"px");}
     else {clearCss("--tablet-nav-left");clearCss("--tablet-nav-width");}
@@ -562,7 +578,7 @@ export function startDisplayAdaptation(): () => void {
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
-    clearCss("--tablet-measured-rail-width");clearCss("--tablet-settings-columns");
+    clearCss("--tablet-measured-rail-width");for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);clearCss("--tablet-settings-columns");
     clearCss("--tablet-settings-left");clearCss("--tablet-settings-width");
     clearCss("--tablet-nav-left");clearCss("--tablet-nav-width");
     for(const name of ["--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height"])clearCss(name);
@@ -946,6 +962,7 @@ export function startDisplayAdaptation(): () => void {
     void listener?.remove();
     if (Capacitor.isNativePlatform()) void NativeDisplay.stopObserving({ ownerId }).catch(() => {});
     if (activeAdaptation === token) {
+      for(const name of ["--tablet-camera-preview-left","--tablet-camera-preview-width","--tablet-camera-controls-left","--tablet-camera-top","--tablet-camera-height"])clearCss(name);
       for(const name of ["--fold-nav-bottom","--fold-nav-height","--fold-content-height"])clearCss(name);
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });

@@ -132,3 +132,6 @@ EditorPro использует EditorMonitorFrame/Canvas, 16:9 flow spacer бе�
 
 ### 2026-12-03 — пакет 120
 CI #1998 SUCCESS. T-11/T-12/T-13 = 1 по исполняемому production DOM adapter portrait/landscape/shifted/fold/flat с реальными локальными координатами и одной/двумя колонками, без пересоздания Settings node; T=16/18=88,89% (+8,33 п.п.) по программному индексу, не физический touch/layout. T-17 остаётся 0,5. Новая адаптация вертикальной границы dock, доступность кнопок pending CI.
+
+### 2026-12-03 — пакет 121
+CI #1999 SUCCESS. T=16/18=88,89% без дельты. Реальная camera-screen geometry now bounds separate preview/HUD and control/settings rail within shifted viewport; compact fallback if narrower than 600px or height below 220px. T-08 candidate pending CI; T-07/T-17 remain partial. No OEM/device claim.

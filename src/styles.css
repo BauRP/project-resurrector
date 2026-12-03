@@ -2493,3 +2493,50 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   max-width:100%;
   text-align:center;
 }
+
+/* Measured camera-local geometry for a landscape tablet. The preview and
+ * control rail remain disjoint even when the visible viewport is shifted.
+ * The legacy fallback still works before the first DOM measurement. */
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-live-view {
+  left:var(--tablet-camera-preview-left,0px) !important;
+  right:auto !important;
+  width:var(--tablet-camera-preview-width,calc(100% - var(--tablet-camera-rail-width))) !important;
+  top:var(--tablet-camera-top,0px) !important;
+  bottom:auto !important;
+  height:var(--tablet-camera-height,100%) !important;
+}
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-record-dock,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-settings-sheet {
+  left:var(--tablet-camera-controls-left,calc(100% - var(--tablet-camera-rail-width))) !important;
+  right:auto !important;
+  top:var(--tablet-camera-top,0px) !important;
+  bottom:auto !important;
+  height:var(--tablet-camera-height,100%) !important;
+  max-height:var(--tablet-camera-height,100%);
+  box-sizing:border-box;
+  overflow-x:hidden;
+  overflow-y:auto;
+}
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-screen:not(.clean) .camera-hud {
+  left:var(--tablet-camera-preview-left,0px) !important;
+  right:auto !important;
+  width:var(--tablet-camera-preview-width,calc(100% - var(--tablet-camera-rail-width))) !important;
+  top:var(--tablet-camera-top,0px) !important;
+  max-height:var(--tablet-camera-height,100%);
+  box-sizing:border-box;
+}
+[data-separating-fold="true"] .camera-settings-sheet,
+:root[data-tablet-layout="portrait"] .camera-settings-sheet,
+:root[data-tablet-layout="landscape"] .camera-settings-sheet {
+  min-width:0;
+  overflow-x:hidden;
+  overflow-wrap:anywhere;
+}
+[data-separating-fold="true"] .camera-settings-sheet button,
+:root[data-tablet-layout="portrait"] .camera-settings-sheet button,
+:root[data-tablet-layout="landscape"] .camera-settings-sheet button {
+  min-height:44px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
