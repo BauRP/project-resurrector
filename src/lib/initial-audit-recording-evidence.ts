@@ -60,9 +60,13 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
 }
 export function matchInitialAuditRecordings(
   passport:CameraAuditCheckpoint|null|undefined, history:NativeAuditHistory|null|undefined,
+  normalOnly=false,
 ):InitialAuditRecordingObservation[]{
   if(!passport||!Array.isArray(history?.entries))return [];
   const candidates=new Set<string>();
+  if(normalOnly){
+    for(const mode of plannedNormalAuditModes(passport))candidates.add(key(mode.cameraId,mode.width,mode.height,mode.fps));
+  }else{
   // Current public cameras take precedence over obsolete retained rows.
   const ids=(Array.isArray(passport.activeCameraIds)?[...new Set(passport.activeCameraIds.filter(id=>typeof id==="string"&&id.length>0&&id.length<=512))]:Object.keys(passport.cameras??{})).filter(id=>{const c=passport.cameras?.[id];return c?.cameraId===id&&c.planState==="complete"&&c.planVersion===2&&positiveInt(c.codecCheckedAt)&&c.planCodecCheckedAt===c.codecCheckedAt&&Array.isArray(c.functionalPlan);}).slice(0,64);
   for(const id of ids){
@@ -76,6 +80,7 @@ export function matchInitialAuditRecordings(
          !positiveInt(mode.width)||!positiveInt(mode.height)||!positiveInt(mode.fps))continue;
       candidates.add(key(id,mode.width,mode.height,mode.fps));
     }
+  }
   }
   const result=new Map<string,InitialAuditRecordingObservation>();
   // The journal is chronological. Prefer a genuine earlier recording to a
@@ -114,8 +119,10 @@ export function plannedNormalAuditModes(passport:CameraAuditCheckpoint|null|unde
   return typeof id==="string"&&id.length>0&&id.length<=512&&camera?.cameraId===id&&camera.state==="metadata-collected"&&
     camera.planState==="complete"&&camera.planVersion===2&&positiveInt(camera.codecCheckedAt)&&camera.planCodecCheckedAt===camera.codecCheckedAt&&
     Array.isArray(camera.functionalPlan)&&Array.isArray(camera.codecChecks);
- }).slice(0,64);
+ });
+ let contributingCameras=0;
  for(const id of ids){
+  const before=result.length;
   const camera=passport.cameras[id]!;
   for(const mode of camera.functionalPlan!.slice(0,8)){
    if(!mode||mode.cameraId!==id||mode.status!=="not-run"||mode.verifiedRecording!==false||
@@ -128,6 +135,7 @@ export function plannedNormalAuditModes(passport:CameraAuditCheckpoint|null|unde
    if(seen.has(modeKey))continue;
    seen.add(modeKey);result.push({cameraId:id,width:mode.width,height:mode.height,fps:mode.fps});
   }
+  if(result.length>before&&++contributingCameras===64)break;
  }
  return result;
 }
@@ -146,7 +154,7 @@ export function initialAuditRecordingModes(
 ):InitialAuditMode[] {
   if(!passport||passport.schema!==2||!Array.isArray(passport.activeCameraIds))return [];
   const result:InitialAuditMode[]=[];
-  const observations=matchInitialAuditRecordings(passport,history);
+  const observations=matchInitialAuditRecordings(passport,history,true);
   const confirmed=new Set(observations
     .filter(row=>row.state==="recorded").map(row=>key(row.cameraId,row.width,row.height,row.fps)));
   const availableProfiles=new Map(uniquePublicCameraProfiles(profiles).map(profile=>[profile.cameraId,profile]));

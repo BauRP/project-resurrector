@@ -217,3 +217,14 @@ it("counts actual small and portrait AVC modes in the same declaration plan as t
  const saved={...row,width:96,height:96,fps:25,mp4VideoWidth:96,mp4VideoHeight:96,mp4SampledFps:25,mp4TailSampledFps:25};
  expect(auditRecordingCoverage(current,{...h,entries:[saved]})).toEqual({total:2,recorded:1,unconfirmed:0});
 });
+
+it("keeps exact normal recording evidence behind incomplete codec plans rather than losing a valid active camera",()=>{
+ const stale=Object.fromEntries(Array.from({length:64},(_,i)=>{
+  const id="old-"+i;
+  return [id,{...camera,cameraId:id,codecChecks:[]}];
+ }));
+ const current:CameraAuditCheckpoint={...passport,activeCameraIds:[...Object.keys(stale),"rear"],cameras:{...stale,rear:camera}};
+ // A complete declaration row with no usable normal modes must not consume
+ // an evidence slot when the actionable plan contains another camera.
+ expect(auditRecordingCoverage(current,{...h,entries:[row]})).toEqual({total:1,recorded:1,unconfirmed:0});
+});

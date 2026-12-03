@@ -15,7 +15,7 @@ function plannedRecordingKeys(passport:CameraAuditCheckpoint):Set<string>{
 export function auditRecordingCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory):AuditRecordingCoverage{
  const planned=plannedRecordingKeys(passport);
  let recorded=0,unconfirmed=0;
- for(const row of matchInitialAuditRecordings(passport,history)){
+ for(const row of matchInitialAuditRecordings(passport,history,true)){
   if(!planned.has(key(row.cameraId,row.width,row.height,row.fps)))continue;
   if(row.state==="recorded")recorded++;else unconfirmed++;
  }

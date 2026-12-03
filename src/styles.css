@@ -2435,3 +2435,30 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   grid-column:1/-1;
   overflow-wrap:anywhere;
 }
+
+/* The measured side/tri layout has a common visible vertical extent.
+ * Keep the preview and settings within that extent when the keyboard
+ * or a shifted viewport reduces the available camera area. */
+[data-camera-split="side"] .camera-live-view,
+[data-camera-split="tri"] .camera-live-view,
+[data-camera-split="side"] .camera-settings-sheet,
+[data-camera-split="tri"] .camera-settings-sheet {
+  top:var(--camera-single-top) !important;
+  bottom:auto !important;
+  height:var(--camera-single-height) !important;
+  max-height:var(--camera-single-height);
+  box-sizing:border-box;
+}
+[data-camera-split="side"] .camera-hud,
+[data-camera-split="tri"] .camera-hud {
+  top:var(--camera-single-top) !important;
+  max-height:var(--camera-single-height);
+  overflow-y:auto;
+}
+[data-camera-split="side"] .camera-record-dock,
+[data-camera-split="tri"] .camera-record-dock {
+  top:auto !important;
+  bottom:calc(100% - var(--camera-single-top) - var(--camera-single-height)) !important;
+  max-height:var(--camera-single-height);
+  overflow-y:auto;
+}

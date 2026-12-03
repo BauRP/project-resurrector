@@ -669,18 +669,22 @@ export function startDisplayAdaptation(): () => void {
       left:cameraLeft,top:cameraTop,
       width:cameraRect?.width??width(),height:cameraRect?.height??height(),
     };
-    const horizontal=geometry.split==="horizontal"?horizontalFoldCameraLayout(panes,cameraBounds):null;
-    const preferredVertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):horizontal?.kind==="single"?horizontal:null;
+    // Fit the camera inside the visible viewport as well as its DOM box.
+    // A keyboard or a shifted multi-window viewport must not leave
+    // preview, HUD or recording controls behind an obscured pane.
+    const visibleCamera=foldVisibleContentBounds(cameraBounds,cameraBounds,cameraTop,window.visualViewport);
+    const horizontal=geometry.split==="horizontal"?horizontalFoldCameraLayout(panes,visibleCamera):null;
+    const preferredVertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,visibleCamera):horizontal?.kind==="single"?horizontal:null;
     // Require all four ACTUAL pane intersections to remain usable after
     // excluding the persistent header and other non-camera window regions.
     const clippedQuadRegions=geometry.hinges.length>=2
-      ? geometry.regions.map(p=>clipFoldPaneToCamera(p,cameraBounds))
+      ? geometry.regions.map(p=>clipFoldPaneToCamera(p,visibleCamera))
       : [];
     const quad=clippedQuadRegions.length===4 &&
       clippedQuadRegions.every((r):r is Region=>r!==null)
       ?fourPaneCameraLayout(clippedQuadRegions as Region[]):null;
     const vertical=preferredVertical??(!quad&&horizontal?.kind!=="tabletop"&&geometry.hinges.length>0
-      ?singleFoldCameraLayout(panes,cameraBounds):null);
+      ?singleFoldCameraLayout(panes,visibleCamera):null);
     const cameraSplit=quad?"quad":vertical?.kind??"none";
     if(root.dataset["cameraSplit"]!==cameraSplit)root.dataset["cameraSplit"]=cameraSplit;
     const verticalVars:Record<string,number>=vertical?{
