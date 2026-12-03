@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { ForegroundReturnEpoch, mayRecoverForegroundPreview, backgroundCaptureAction,
+import { ForegroundReturnEpoch, mayRecoverForegroundPreview, backgroundCaptureAction, bindCameraLifecycleEvents,
   type ForegroundPreviewStatus } from "./camera-foreground-recovery";
 
 const live = {getVideoTracks: () => [{readyState:"live"} as MediaStreamTrack]};
@@ -43,8 +43,7 @@ describe("Camera foreground recovery without losing capture on Android fold",()=
   });
   it("wires pageshow and visibilitychange to a distinct preview revision, not recording commands",()=>{
     const source=readFileSync("src/components/multicam/CameraTab.tsx","utf8");
-    expect(source).toContain('window.addEventListener("pageshow", returned)');
-    expect(source).toContain('document.addEventListener("visibilitychange", returned)');
+    expect(source).toContain("bindCameraLifecycleEvents(document,window,returned,interrupt)");
     expect(source).toContain("foregroundReturn.current.consumeWhenReady(status)");
     expect(source).toContain("selectedDeviceMissing: missingSelectedLens.current || missingSelectedMicrophone.current");
     expect(source).toContain("setHotplugRevision(revision => revision + 1)");
@@ -60,8 +59,8 @@ it("cancels unconfirmed background starts, stops active encoders and never overw
  expect(backgroundCaptureAction({recording:true,phase:"stopping"},false,false)).toBe("none");
  expect(backgroundCaptureAction({recording:false,phase:"saved"},false,false)).toBe("none");
  const source=readFileSync("src/components/multicam/CameraTab.tsx","utf8");
- expect(source).toContain('window.addEventListener("orientationchange", returned)');
- expect(source).toContain('window.removeEventListener("orientationchange", returned)');
+ expect(source).toContain("bindCameraLifecycleEvents(document,window,returned,interrupt)");
+ expect(source).toContain("interrupt(recordingInputLostReason(\"video\"))");
  expect(source).toContain("!confirmed || document.hidden || !recordingRequested.current");
  expect(source).toContain("const action=backgroundCaptureAction(lastRecordingState.current");
 });
@@ -96,4 +95,37 @@ it("does not retry a missing selected device or revive a preview that already re
  expect(epoch.markTrackLost()).toBe(true);
  expect(epoch.consumeWhenReady(status({selectedDeviceMissing:true}))).toBe(false);
  expect(epoch.hasPending()).toBe(false);
+});
+
+it("runs the production lifecycle subscription through rotation, screen lock, page exit and visible return",()=>{
+ const doc=Object.assign(new EventTarget(),{hidden:false});
+ const win=new EventTarget();
+ const epoch=new ForegroundReturnEpoch(()=>100);
+ const returned=vi.fn(()=>epoch.markReturned());
+ const interrupted=vi.fn();
+ const detach=bindCameraLifecycleEvents(doc as unknown as Document,win as unknown as Window,returned,interrupted);
+ expect(returned).not.toHaveBeenCalled();
+ win.dispatchEvent(new Event("orientationchange"));
+ expect(returned).toHaveBeenCalledTimes(1);
+ expect(epoch.consumeWhenReady(status({preview:"live",stream:live}))).toBe(false);
+ doc.hidden=true;
+ doc.dispatchEvent(new Event("visibilitychange"));
+ win.dispatchEvent(new Event("orientationchange"));
+ win.dispatchEvent(new Event("pageshow"));
+ expect(returned).toHaveBeenCalledTimes(1);
+ expect(interrupted).toHaveBeenCalledTimes(1);
+ win.dispatchEvent(new Event("pagehide"));
+ expect(interrupted).toHaveBeenCalledTimes(2);
+ doc.hidden=false;
+ doc.dispatchEvent(new Event("visibilitychange"));
+ expect(returned).toHaveBeenCalledTimes(2);
+ expect(epoch.consumeWhenReady(status({phase:"saving"}))).toBe(false);
+ expect(epoch.consumeWhenReady(status({phase:"saved"}))).toBe(true);
+ expect(epoch.consumeWhenReady(status())).toBe(false);
+ detach();
+ win.dispatchEvent(new Event("orientationchange"));
+ win.dispatchEvent(new Event("pagehide"));
+ doc.dispatchEvent(new Event("visibilitychange"));
+ expect(returned).toHaveBeenCalledTimes(2);
+ expect(interrupted).toHaveBeenCalledTimes(2);
 });

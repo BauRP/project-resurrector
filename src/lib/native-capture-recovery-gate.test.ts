@@ -1,4 +1,4 @@
-// @vitest-environment node
+// Uses the existing jsdom setup; the actual Java subprocess is still a host JVM.
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

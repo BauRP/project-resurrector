@@ -240,3 +240,6 @@ CI #1984 1458/1458 unit PASS, strict TypeScript FAIL readonly physical IDs, сб
 
 ### 2026-12-03: package 117 — C-40 preliminary
 CI #1995 SUCCESS (package 116). The actual native foreground-service recovery command gate now has executable host-JVM coverage for single replay, duplicate rejection, STOP before/after queueing, journal recovery failure and no automatic start; source wiring checks retained. C-40 remains 0.5 in the confirmed table until new CI and acceptance are reviewed; candidate 1.0 would raise C to 42/43 (97.67%), C/F to 72.5/79 (91.77%). No physical claim.
+
+### 2026-12-03: package 118 — C-14/C-39/C-40 candidates
+CI #1996 failed JVM suite setup only; 1487/1487 executed tests PASS. Environment fixed without skipping host Java. Production browser event binding now exercised through orientation, hidden/visible, pagehide, saving and disposal; candidate C-14/C-39, along with C-40, remain 0.5 until confirmation and criterion review. If all qualify, C=43/43 and C/F=73.5/79=93.04%. No new confirmed credit and no hardware claim.

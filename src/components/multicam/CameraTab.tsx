@@ -32,7 +32,7 @@ import { saveRecordedClip } from "@/lib/clip-persistence";
 import { canPublishCaptureStatus, createRecorderStartGuard, createRecordingStopGuard, planRecordingFinalization } from "@/lib/recording-finalization";
 import { verifyStoredClipPlayback, sampleStoredClipDisplayedFps, assessSavedVideoDuration } from "@/lib/clip-playback";
 import { isCameraSwitchBlocked } from "@/lib/camera-device-switch";
-import { ForegroundReturnEpoch, backgroundCaptureAction } from "@/lib/camera-foreground-recovery";
+import { ForegroundReturnEpoch, backgroundCaptureAction, bindCameraLifecycleEvents } from "@/lib/camera-foreground-recovery";
 import { CameraHotplugGeneration, confirmSelectedCameraRemoved, verifyCameraPresence,
   confirmSelectedMicrophoneRemoved, verifyMicrophonePresence } from "@/lib/camera-hotplug-recovery";
 import { captureRealDng } from "@/lib/raw-dng";
@@ -174,24 +174,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
   const [hotplugRevision, setHotplugRevision] = useState(0);
   const foregroundReturn = useRef(new ForegroundReturnEpoch());
   const [foregroundRecoveryRevision, setForegroundRecoveryRevision] = useState(0);
-  useEffect(() => {
-    const returned = () => {
-      if (document.hidden) return;
-      foregroundReturn.current.markReturned();
-      // This does not start recording. The follow-up effect waits for any
-      // active/saving recorder before permitting getUserMedia to run again.
-      setForegroundRecoveryRevision(revision => revision + 1);
-    };
-    document.addEventListener("visibilitychange", returned);
-    window.addEventListener("pageshow", returned);
-    window.addEventListener("orientationchange", returned);
-    return () => {
-      document.removeEventListener("visibilitychange", returned);
-      window.removeEventListener("pageshow", returned);
-      window.removeEventListener("orientationchange", returned);
-    };
-  }, []);
-  useEffect(() => {
+   useEffect(() => {
     const status = {
       visible: !document.hidden,
       recording: s.recording,
@@ -488,30 +471,6 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
   // The WebView has no guaranteed background camera entitlement. Only react
   // to loss of actual video input; do not interpret CSS resize/folding as a camera error.
   useEffect(() => {
-    const videoTrack = stream?.getVideoTracks()[0];
-    if (!videoTrack) return;
-    const onEnded = () => {
-      // An old track may dispatch ended after a successor lens was installed.
-      if(latestPhotoStream.current!==stream)return;
-      setCameraState("unavailable");
-      if(foregroundReturn.current.markTrackLost())
-        setForegroundRecoveryRevision(revision=>revision+1);
-      const active = recorderRef.current;
-      if (dualSession.current && lastRecordingState.current.phase!=="saving") { dualSession.current.stop("Видеопоток камеры прервался"); s.set({ recording: false, recordingPhase: "stopping" }); }
-      if (active && active.state !== "inactive") {
-        stopReasonRef.current = "Поток камеры прервался; запись завершается. Проверьте сохранённый файл.";
-        s.set({ recording: false, recordingPhase: "stopping" });
-        recordingStartCancel.current?.();
-        recordingStopWatch.current?.();
-        try { active.stop(); } catch (error) {
-          s.set({ recording: false, recordingPhase: "error", captureSaveError: "Поток потерян, остановить кодировщик не удалось: " + String(error) });
-        }
-      }
-    };
-    videoTrack.addEventListener("ended", onEnded);
-    return () => videoTrack.removeEventListener("ended", onEnded);
-  }, [stream, s.set]);
-  useEffect(() => {
     const interrupt = (reason:string) => {
       // Cancel delayed photography and recording intent synchronously:
       // React may not commit its next render before a late onstart callback.
@@ -554,18 +513,27 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
         }
       }
     };
-    const onPageHidden = () => {
-      if(document.hidden)interrupt("Приложение ушло в фон; непрерывность WebView-записи не гарантирована. Завершаю текущий сегмент.");
+    const returned=()=>{
+      foregroundReturn.current.markReturned();
+      setForegroundRecoveryRevision(revision=>revision+1);
     };
-    // pagehide can arrive without visibilitychange during Activity teardown.
-    const onPageExit = () => interrupt("Страница WebView закрывается; запись могла прерваться");
-    document.addEventListener("visibilitychange", onPageHidden);
-    window.addEventListener("pagehide", onPageExit);
-    return () => {
-      document.removeEventListener("visibilitychange", onPageHidden);
-      window.removeEventListener("pagehide", onPageExit);
+    const detach=bindCameraLifecycleEvents(document,window,returned,interrupt);
+    const videoTrack=stream?.getVideoTracks()[0];
+    const onEnded=()=>{
+      if(latestPhotoStream.current!==stream)return;
+      setCameraState("unavailable");
+      if(foregroundReturn.current.markTrackLost())
+        setForegroundRecoveryRevision(revision=>revision+1);
+      // Use the same intent revocation and first interruption reason as
+      // screen lock/pagehide, including starts which have no recorder yet.
+      interrupt(recordingInputLostReason("video"));
     };
-  }, [s.set]);
+    videoTrack?.addEventListener("ended",onEnded);
+    return ()=>{
+      detach();
+      videoTrack?.removeEventListener("ended",onEnded);
+    };
+  }, [stream,s.set]);
 
 
 
@@ -688,7 +656,15 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       const durationClock = new CaptureDurationClock();
       const sessionGeneration = ++recordingSessionGeneration.current;
       const updateCurrentSession = (value: Parameters<typeof s.set>[0]) => {
-        if (canPublishCaptureStatus(recordingSessionGeneration.current, sessionGeneration, cameraMounted.current)) s.set(value);
+        if (canPublishCaptureStatus(recordingSessionGeneration.current, sessionGeneration, cameraMounted.current)) {
+          // Native recorder events can precede React's next render.
+          // Publish the phase to lifecycle handlers synchronously.
+          lastRecordingState.current={
+            recording:value.recording??lastRecordingState.current.recording,
+            phase:value.recordingPhase??lastRecordingState.current.phase,
+          };
+          s.set(value);
+        }
       };
       const spool = new RecordingChunkSpool("single-" + startedAt + "-" + Math.random().toString(36).slice(2));
       let foldTransitions: FoldTransitionEvidence[] = [];
@@ -911,7 +887,15 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     try {
       const dualGeneration = ++recordingSessionGeneration.current;
       const updateCurrentDual = (value: Parameters<typeof s.set>[0]) => {
-        if (canPublishCaptureStatus(recordingSessionGeneration.current, dualGeneration, cameraMounted.current)) s.set(value);
+        if (canPublishCaptureStatus(recordingSessionGeneration.current, dualGeneration, cameraMounted.current)) {
+          // Native recorder events can precede React's next render.
+          // Publish the phase to lifecycle handlers synchronously.
+          lastRecordingState.current={
+            recording:value.recording??lastRecordingState.current.recording,
+            phase:value.recordingPhase??lastRecordingState.current.phase,
+          };
+          s.set(value);
+        }
       };
       s.set({ recordingPhase: "starting", captureSaveError: "" });
       const dualStartedAt = Date.now();

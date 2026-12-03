@@ -68,3 +68,31 @@ export function backgroundCaptureAction(status:Pick<ForegroundPreviewStatus,"rec
  if(status.phase==="stopping")return "none";
  return status.recording||status.phase==="starting"||status.phase==="recording"?"cancel":"none";
 }
+
+/** Actual browser lifecycle wiring, shared by the camera and host DOM tests.
+ * Rotation/return only requests preview recovery; hidden/exit only revokes
+ * capture intent. Registration never starts capture or synthesizes a return.
+ */
+export function bindCameraLifecycleEvents(
+  doc: Pick<Document,"hidden"|"addEventListener"|"removeEventListener">,
+  win: Pick<Window,"addEventListener"|"removeEventListener">,
+  returned:()=>void,
+  interrupted:(reason:string)=>void,
+):()=>void {
+  const onReturn=()=>{if(!doc.hidden)returned();};
+  const onVisibility=()=>{
+    if(doc.hidden)interrupted("Приложение ушло в фон; непрерывность WebView-записи не гарантирована. Завершаю текущий сегмент.");
+    else onReturn();
+  };
+  const onExit=()=>interrupted("Страница WebView закрывается; запись могла прерваться");
+  doc.addEventListener("visibilitychange",onVisibility);
+  win.addEventListener("pageshow",onReturn);
+  win.addEventListener("orientationchange",onReturn);
+  win.addEventListener("pagehide",onExit);
+  return ()=>{
+    doc.removeEventListener("visibilitychange",onVisibility);
+    win.removeEventListener("pageshow",onReturn);
+    win.removeEventListener("orientationchange",onReturn);
+    win.removeEventListener("pagehide",onExit);
+  };
+}
