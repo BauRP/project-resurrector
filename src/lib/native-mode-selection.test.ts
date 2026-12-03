@@ -174,3 +174,8 @@ it("uses the same supported dimensions for candidate discovery and recording rev
 it("rejects noncanonical high-speed size aliases that could appear as duplicate physical modes",()=>{
  expect(declaredHighSpeedCandidates({highSpeed:[{size:"01280x720",fps:[120]},{size:"1280x0720",fps:[120]},{size:"1280x720",fps:[120]}]})).toEqual([{size:"1280x720",fps:120,evidence:"camera2-declared-only"}]);
 });
+
+it("does not advertise independently selectable physical members outside the bounded public catalog",()=>{
+ const logical={cameraId:"rear",physicalCameraIds:["tele"]},profiles=[logical,...Array.from({length:63},(_,i)=>({cameraId:"camera-"+i})),{cameraId:"tele"}];
+ expect(declaredPhysicalCameraMembers(logical,profiles)).toEqual([{id:"tele",publicId:false}]);
+});

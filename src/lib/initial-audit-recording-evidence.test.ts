@@ -41,6 +41,7 @@ describe("prepare the next real native diagnostic recording",()=>{
   expect(nextInitialAuditRecordingMode(plan,h,[],"rear")).toBeNull();
   expect(nextInitialAuditRecordingMode(plan,h,[profile,{...profile,fpsRanges:["24-30"]}],"rear")).toBeNull();
   expect(nextInitialAuditRecordingMode({...plan,activeCameraIds:[]},h,[profile],"rear")).toBeNull();
+  expect(nextInitialAuditRecordingMode({...plan,activeCameraIds:[...Array.from({length:70},(_,i)=>"old-"+i),"rear"]},h,[profile],"missing")).toEqual({cameraId:"rear",size:"1920x1080",fps:30});
   expect(nextInitialAuditRecordingMode({...plan,cameras:{rear:{...plan.cameras.rear,codecChecks:[]}}},h,[profile],"rear")).toBeNull();
  });
 });

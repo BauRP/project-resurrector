@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it,vi} from "vitest";
-import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite,acknowledgeSequentialRecorderState} from "./editor-sequential-render";
+import {planSequentialVideoRender, loadSequentialSource, loadSequentialSourceInfo,paintSequentialFrame,sequentialTransitionVisual,paintSequentialComposite,acknowledgeSequentialRecorderState,splitSequentialForAudio} from "./editor-sequential-render";
 const one={kind:"video" as const,mediaId:"a",track:1,start:0,in:0,out:3,
  speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const two={...one,mediaId:"b",start:3,in:1,out:5};
@@ -294,4 +294,17 @@ it("waits for recorder pause and resume acknowledgements before loading the next
  fake.dispatchEvent(new Event("resume"));await resumed;
  const cancelled=acknowledgeSequentialRecorderState(fake as unknown as MediaRecorder,"pause",signal.signal);
  signal.abort();await expect(cancelled).rejects.toThrow();
+});
+
+it("splits arbitrary forward audio boundaries without changing video source mapping or layer trims",()=>{
+ const base={...one,out:8,speed:2},upper={...one,mediaId:"upper",track:2,start:0,in:4,out:8};
+ const plan=planSequentialVideoRender([base,upper],[],0,{v2:true},{});
+ const cut=splitSequentialForAudio(plan,{mediaId:"music",start:.5,in:30,out:33})!;
+ expect(cut.indices).toEqual([0,0,0]);expect(cut.plan.duration).toBe(4);
+ expect(cut.plan.parts.map(p=>[p.timelineStart,p.timelineEnd,p.segment.in,p.segment.out,p.layer?.segment.in,p.layer?.segment.out,p.layer?.muteSource])).toEqual([[0,.5,0,1,4,4.5,true],[.5,3.5,1,7,4.5,7.5,true],[3.5,4,7,8,7.5,8,true]]);
+ expect(plan.parts).toHaveLength(1);expect(cut.plan.overlays).toBe(plan.overlays);expect(cut.plan.transitions).toBe(plan.transitions);
+ const next=splitSequentialForAudio(cut.plan,{mediaId:"voice",start:1,in:0,out:2})!;
+ expect(next.indices.map(i=>cut.indices[i])).toEqual([0,0,0,0,0]);
+ expect(splitSequentialForAudio(plan,{mediaId:"music",start:.1,in:0,out:3})).toBeNull();
+ expect(splitSequentialForAudio(plan,{mediaId:"music",start:.5,in:0,out:3,reverse:true})).toBeNull();
 });

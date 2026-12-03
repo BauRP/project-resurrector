@@ -102,7 +102,7 @@ export function declaredPhysicalCameraMembers(profile:Pick<NativeCameraProfile,"
  profiles:readonly Pick<NativeCameraProfile,"cameraId">[]):{id:string;publicId:boolean}[]{
  if(!Array.isArray(profile?.physicalCameraIds))return [];
  return [...new Set(profile.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==profile.cameraId))]
-   .map(id=>({id,publicId:profiles.filter(p=>p?.cameraId===id).length===1}));
+   .map(id=>({id,publicId:uniquePublicCameraProfiles(profiles).some(p=>p.cameraId===id)}));
 }
 
 export interface NativeSelectionSnapshot {camera:string;resolution:string;fps:number}

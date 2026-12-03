@@ -197,7 +197,8 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
   if((part.speed??1)!==1||part.out-part.in<8){remaining.push(part);continue;}
   if(!cache.has(part.mediaId)){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
-   const wav=/^audio\\/(wav|wave|x-wav|vnd\\.wave)(;|$)/i.test(source.blob.type)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
+   const mime=source.blob.type.split(";")[0]?.toLowerCase();
+   const wav=mime&&["audio/wav","audio/wave","audio/x-wav","audio/vnd.wave"].includes(mime)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
    cache.set(part.mediaId,wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25?{blob:source.blob,wav}:null);
   }
   const entry=cache.get(part.mediaId);

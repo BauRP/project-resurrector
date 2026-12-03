@@ -226,3 +226,9 @@ it("does not retain a wide camera rail during the transition into a narrow visib
  expect(tabletCameraRailWidth("landscape",599)).toBeNull();
  expect(tabletCameraRailWidth("landscape",600)).toBe(200);
 });
+
+it("keeps compact controls while a pre-rotation or disjoint viewport report is stale",()=>{
+ const base={width:800,height:600,visibleWidth:800,visibleHeight:600,visibleOffsetLeft:0,visibleOffsetTop:0};
+ expect(decide({...base,visibleWidth:1280})).toBe("none");expect(decide({...base,visibleOffsetTop:50})).toBe("none");expect(decide(base)).toBe("landscape");
+ expect(decide({...base,visibleWidth:700,visibleOffsetLeft:100})).toBe("landscape");
+});

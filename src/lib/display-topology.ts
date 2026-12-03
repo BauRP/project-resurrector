@@ -429,6 +429,7 @@ export function startDisplayAdaptation(): () => void {
       width: currentWidth, height: currentHeight,
       visibleHeight: viewport?.height, visibleWidth: viewport?.width,
       visibleScale: viewport?.scale,
+      visibleOffsetLeft:viewport?.offsetLeft,visibleOffsetTop:viewport?.offsetTop,
       // Only actual separating features preempt the tablet layout.
       // A flat non-separating fold is one unobstructed usable window.
       reportedFoldCount: lastNative?.foldingFeatures.filter(f => f?.separating === true).length,

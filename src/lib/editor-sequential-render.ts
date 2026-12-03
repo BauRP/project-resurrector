@@ -34,6 +34,29 @@ export interface SequentialRenderPlan {
   audioParts?:SequentialAudioPart[];
 }
 
+/** Add internal playback cuts at an eligible streamed audio trim. The
+ * original source index, existing transitions and both video layers stay
+ * intact. Too-short intervals stay on the bounded PCM path. */
+export function splitSequentialForAudio(plan:SequentialRenderPlan,audio:SequentialAudioPart):{plan:SequentialRenderPlan;indices:number[]}|null{
+ const speed=audio.speed??1,end=audio.start+(audio.out-audio.in)/speed;
+ if(audio.reverse||![audio.start,audio.in,audio.out,speed,end].every(Number.isFinite)||audio.start<0||audio.in<0||audio.out<=audio.in||speed<.25||speed>4||end>plan.duration+.001)return null;
+ const parts:SequentialPart[]=[],indices:number[]=[];
+ for(let index=0;index<plan.parts.length;index++){
+  const part=plan.parts[index]!;
+  const boundaries=[part.timelineStart,...[audio.start,end].filter(t=>t>part.timelineStart+1e-6&&t<part.timelineEnd-1e-6).sort((a,b)=>a-b),part.timelineEnd];
+  if(boundaries.length===2){parts.push(part);indices.push(index);continue;}
+  const slice=(source:SequentialPart,start:number,finish:number):SequentialPart=>({...source,segment:{...source.segment,start,in:source.segment.in+(start-source.timelineStart)*source.segment.speed,out:source.segment.in+(finish-source.timelineStart)*source.segment.speed},timelineStart:start,timelineEnd:finish});
+  for(let j=1;j<boundaries.length;j++){
+   const start=boundaries[j-1]!,finish=boundaries[j]!;
+   if(finish-start<.25-1e-8)return null;
+   const base=slice(part,start,finish);
+   if(part.layer)base.layer=slice(part.layer,start,finish);
+   parts.push(base);indices.push(index);
+  }
+ }
+ if(parts.length>37||!parts.some(part=>streamingAudioCoversInterval(audio,part.timelineStart,part.timelineEnd)))return null;
+ return {plan:{...plan,parts},indices};
+}
 /** Older callers still pass Blob[] or a Blob-producing loader. Newer
  * IndexedDB readers may also return the real stored recording duration.
  * Fetch only the CURRENT original and never load all clips simultaneously. */
@@ -525,13 +548,21 @@ export async function renderSequentialVideoWebm(
     }
     if(plan.audioParts?.length){
       if(!audioLoader)throw Error("Источники отдельных звуковых клипов недоступны");
-      const candidates=cutAlignedStreamingAudioParts(plan.audioParts,plan.duration,plan.parts.flatMap(p=>[p.timelineStart,p.timelineEnd]));
+      const allAudio=plan.audioParts;
+      const aligned=cutAlignedStreamingAudioParts(allAudio,plan.duration,plan.parts.flatMap(p=>[p.timelineStart,p.timelineEnd]));
+      const candidates=[...aligned,...allAudio.filter(p=>!aligned.includes(p)&&!p.reverse)];
+      const originalSources=sources,originalCount=plan.parts.length;
+      let sourceIndices=plan.parts.map((_,i)=>i);
       const loadAudio=audioLoader,loaded=new Map<string,SequentialAudioSource>();
       for(const candidate of candidates){
         if(soundtracks.length>=3)break;
         let original=loaded.get(candidate.mediaId);
         if(!original){original=await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился");loaded.set(candidate.mediaId,original);}
         if(!shouldStreamSequentialAudio(original,audio.sampleRate))continue;
+        const split=splitSequentialForAudio(plan,candidate);
+        if(!split)continue;
+        sourceIndices=split.indices.map(index=>sourceIndices[index]!);
+        plan=split.plan;
         const element=document.createElement("audio"),url=URL.createObjectURL(original.blob);
         const track:{element:HTMLAudioElement;part:SequentialAudioPart;url:string;node:MediaElementAudioSourceNode|null}={element,part:candidate,url,node:null};
         soundtracks.push(track);
@@ -543,7 +574,9 @@ export async function renderSequentialVideoWebm(
         track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
       }
       const streamed=new Set(soundtracks.map(track=>track.part));
-      const pcmParts=plan.audioParts.filter(part=>!streamed.has(part));
+      // Preserve the caller's original clip index contract after internal cuts.
+      sources=async index=>loadSequentialSourceInfo(originalSources,sourceIndices[index]!,originalCount,pendingWork.signal);
+      const pcmParts=allAudio.filter(part=>!streamed.has(part));
       preparedAudio=await prepareSequentialAudio(pcmParts,id=>{const original=loaded.get(id);return original?Promise.resolve(original):loadAudio(id);},audio,bounded);
       loaded.clear();
     }

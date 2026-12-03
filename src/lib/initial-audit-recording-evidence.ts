@@ -121,9 +121,9 @@ export function initialAuditRecordingModes(
   const observations=matchInitialAuditRecordings(passport,history);
   const confirmed=new Set(observations
     .filter(row=>row.state==="recorded").map(row=>key(row.cameraId,row.width,row.height,row.fps)));
-  const ids=[preferredCameraId,...passport.activeCameraIds].filter((id,i,all)=>
-    typeof id==="string"&&!!id&&passport.activeCameraIds!.includes(id)&&all.indexOf(id)===i).slice(0,64);
   const uniqueProfiles=uniquePublicCameraProfiles(profiles);
+  const publicIds=new Set(uniqueProfiles.map(p=>p.cameraId));
+  const ids=[...new Set([preferredCameraId,...passport.activeCameraIds])].filter(id=>publicIds.has(id)&&passport.activeCameraIds!.includes(id)).slice(0,64);
   for(const id of ids){
     const profile=uniqueProfiles.find(c=>c.cameraId===id);
     const camera=passport.cameras?.[id];

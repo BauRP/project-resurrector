@@ -14,6 +14,8 @@ export interface TabletWindow {
   visibleHeight?: number | undefined;
   visibleWidth?: number | undefined;
   visibleScale?: number | undefined;
+  visibleOffsetLeft?: number | undefined;
+  visibleOffsetTop?: number | undefined;
 }
 
 /** A tablet layout is deliberately unavailable in narrow multi-window panes,
@@ -21,12 +23,16 @@ export interface TabletWindow {
  * folding feature is present. Those states retain existing safe phone/fold UI.
  */
 export function tabletLayoutForWindow(input: TabletWindow): TabletLayout {
-  const {width,height,reportedFoldCount,nativeReportValid,visibleHeight,visibleWidth,visibleScale}=input;
+  const {width,height,reportedFoldCount,nativeReportValid,visibleHeight,visibleWidth,visibleScale,visibleOffsetLeft,visibleOffsetTop}=input;
   if (!Number.isFinite(width) || !Number.isFinite(height) ||
       width<=0 || height<=0 || width>10000 || height>10000) return "none";
   if (nativeReportValid===false || (reportedFoldCount!==undefined &&
       (!Number.isSafeInteger(reportedFoldCount) || reportedFoldCount<0 ||
         reportedFoldCount>0))) return "none";
+  // A report from before rotation/split-screen may extend beyond the
+  // current window. Avoid activating tablet rails from obsolete geometry.
+  if(typeof visibleWidth==="number"&&Number.isFinite(visibleWidth)&&visibleWidth>0&&typeof visibleOffsetLeft==="number"&&Number.isFinite(visibleOffsetLeft)&&(visibleOffsetLeft< -1||visibleOffsetLeft+visibleWidth>width+1))return "none";
+  if(typeof visibleHeight==="number"&&Number.isFinite(visibleHeight)&&visibleHeight>0&&typeof visibleOffsetTop==="number"&&Number.isFinite(visibleOffsetTop)&&(visibleOffsetTop< -1||visibleOffsetTop+visibleHeight>height+1))return "none";
   // Pinch zoom can reduce usable visual geometry without a layout resize.
   if(typeof visibleScale==="number"&&Number.isFinite(visibleScale)&&(visibleScale>1.15||(visibleScale>0&&visibleScale<.85)))return "none";
   // Android's soft keyboard often shrinks VisualViewport only. Keep using
