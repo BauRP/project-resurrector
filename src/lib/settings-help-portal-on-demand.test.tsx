@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { HelpDot } from "@/components/multicam/Help";
-import {useLongPress} from "@/components/multicam/ProTip";
+import {ProTipPopover,useLongPress} from "@/components/multicam/ProTip";
+import {useState} from "react";
+import {MulticamStoreProvider} from "./multicam-store";
+import type {TipKey} from "./i18n";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -41,6 +44,26 @@ it("names help and returns focus on Escape without exposing the background to Ta
  const opener=screen.getByRole("button",{name:/Справка:/});
  opener.focus();fireEvent.click(opener);
  const dialog=await screen.findByRole("dialog",{name:"Язык"});
+ expect(dialog).toHaveAttribute("aria-modal","true");
+ expect(view.container).toHaveAttribute("aria-hidden","true");
+ expect(dialog.contains(document.activeElement)).toBe(true);
+ fireEvent.keyDown(dialog,{key:"Escape"});
+ expect(view.container).not.toHaveAttribute("aria-hidden");
+ expect(document.activeElement).toBe(opener);
+ view.unmount();
+});
+
+it("opens the camera tip on demand, contains focus and restores it after Escape",async()=>{
+ function CameraHelp(){
+  const [tip,setTip]=useState<TipKey|null>(null);
+  return <><button onClick={()=>setTip("shutter")}>Camera help</button>
+   <ProTipPopover tipKey={tip} onClose={()=>setTip(null)}/></>;
+ }
+ const view=render(<MulticamStoreProvider><CameraHelp/></MulticamStoreProvider>);
+ const opener=screen.getByRole("button",{name:"Camera help"});
+ expect(screen.queryByRole("dialog")).toBeNull();
+ opener.focus();fireEvent.click(opener);
+ const dialog=await screen.findByRole("dialog");
  expect(dialog).toHaveAttribute("aria-modal","true");
  expect(view.container).toHaveAttribute("aria-hidden","true");
  expect(dialog.contains(document.activeElement)).toBe(true);

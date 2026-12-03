@@ -2838,7 +2838,8 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-tablet-layout="landscape"] .multicam-help-trigger,
 [data-fold-workspace="pane"] .multicam-help-trigger,
 :root[data-large-text="true"] .multicam-help-trigger,
-:root[data-round-display="true"] .multicam-help-trigger {min-width:44px;min-height:44px;}
+:root[data-round-display="true"] .multicam-help-trigger,
+:root[data-compact-controls="true"] .multicam-help-trigger {min-width:44px;min-height:44px;}
 
 /* Compact measured controls: keep the original capture actions, without
  * relying on media queries for a narrow pane within a wide fold display.
@@ -2890,3 +2891,12 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-compact-controls="true"] .editor-transition-choices {grid-template-columns:minmax(0,1fr);min-width:0;}
 :root[data-compact-controls="true"] .editor-timeline-tools {grid-template-columns:repeat(auto-fit,minmax(44px,1fr));min-width:0;}
 :root[data-compact-controls="true"] .multicam-help-card {padding:.5rem;}
+:root[data-compact-controls="true"] .camera-settings-sheet select,
+:root[data-compact-controls="true"] .settings-fold-workspace select,
+:root[data-compact-controls="true"] .editor-side-tools select {
+  min-width:0;max-width:100%;min-height:44px;
+}
+:root[data-compact-controls="true"] .settings-fold-workspace .settings-item > span,
+:root[data-compact-controls="true"] .editor-color-label {
+  min-width:0;flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere;
+}
