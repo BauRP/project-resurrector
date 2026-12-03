@@ -25,7 +25,7 @@ describe("Camera2 preview-only sessions never masquerade as MP4 captures",()=>{
   expect(recovery).toContain('preferences.contains("recordingAttemptStarted")');
   expect(recovery).toContain('("starting".equals(previous) && !wasRecordingAttempt)');
   expect(recovery.indexOf('("starting".equals(previous) && !wasRecordingAttempt)'))
-    .toBeLessThan(recovery.indexOf("NativeCaptureAuditStore.append(context,recovered);"));
+    .toBeLessThan(recovery.indexOf("NativeCaptureAuditStore.appendChecked(context,recovered)"));
   expect(recovery).toContain('.putBoolean("recordingAttemptStarted",false)');
   expect(service).toContain('.putBoolean("recordingAttemptStarted",recordingAttemptStarted)');
  });

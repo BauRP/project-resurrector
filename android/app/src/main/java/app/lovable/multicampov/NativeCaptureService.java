@@ -232,10 +232,10 @@ public class NativeCaptureService extends Service {
                   preferences.getInt("fps",0)>0;
             if ("previewing".equals(previous) ||
                 ("starting".equals(previous) && !wasRecordingAttempt)) {
-                preferences.edit().putString("state","idle")
+                if(!preferences.edit().putString("state","idle")
                     .putString("message","Предпросмотр завершён вместе с процессом Android")
                     .putBoolean("recordingAttemptStarted",false)
-                    .commit();
+                    .commit())throw new IllegalStateException("Не удалось сохранить восстановление предпросмотра");
                 return;
             }
             if (!("starting".equals(previous)||"recording".equals(previous)||
@@ -273,11 +273,12 @@ public class NativeCaptureService extends Service {
                 preferences.getLong("maxFoldNearbyCallbackGapMs",0L));
             // Journal first: if interrupted during recovery, the next call
             // can safely retry the same captureId without duplicating it.
-            NativeCaptureAuditStore.append(context,recovered);
+            if(!NativeCaptureAuditStore.appendChecked(context,recovered))
+                throw new IllegalStateException("Не удалось сохранить историю прерванной записи");
             // A dead MediaRecorder cannot provide trustworthy finalized MP4
             // evidence. Clear any stale media path/track claims in persistent
             // status, but keep the interrupted attempt in the audit journal.
-            preferences.edit().putString("state","interrupted")
+            if(!preferences.edit().putString("state","interrupted")
                 .putString("message",reason)
                 .putBoolean("recordingAttemptStarted",false)
                 .putString("path","")
@@ -328,7 +329,7 @@ public class NativeCaptureService extends Service {
                 .putLong("mp4AvTailOffsetMs",0L)
                 .putLong("mp4DurationMs",-1L)
                 .putBoolean("mp4TailNearEnd",false)
-                .commit();
+                .commit())throw new IllegalStateException("Не удалось сохранить состояние прерванной записи");
         }
     }
 
@@ -506,9 +507,8 @@ public class NativeCaptureService extends Service {
     private volatile boolean serviceDestroyed = false;
     // Only Android MAIN owns this deferred explicit user command. Recovery
     // completion is also delivered on MAIN; STOP can revoke it before replay.
-    private Intent pendingRecoveryStart;
+    private final CaptureRecoveryGate<Intent> recoveryGate=new CaptureRecoveryGate<>();
     private int pendingRecoveryFlags, pendingRecoveryStartId;
-    private boolean recoveryStartCancelled;
     // Opening deadline must run outside the Camera2 worker: OEM calls can
     // block its Looper, preventing postDelayed on that same queue from firing.
     private HandlerThread openDeadlineThread;
@@ -1520,6 +1520,7 @@ public class NativeCaptureService extends Service {
             previewConsumerVisible = previewOwnerId != null;
         }
         worker.post(() -> {
+            boolean recovered=false;
             try {
                 recoverAbandonedRecording(this, this);
                 android.content.SharedPreferences persisted=getSharedPreferences(STORE,MODE_PRIVATE);
@@ -1536,10 +1537,12 @@ public class NativeCaptureService extends Service {
                         recordingStartedAt=persisted.getLong("started",0L);
                     }
                 }
+                recovered=true;
             } catch (Exception error) {
                 android.util.Log.e("NativeCaptureService", "Capture recovery failed", error);
             } finally {
-                new Handler(android.os.Looper.getMainLooper()).post(this::completeInitialRecovery);
+                final boolean recoverySucceeded=recovered;
+                new Handler(android.os.Looper.getMainLooper()).post(()->completeInitialRecovery(recoverySucceeded));
             }
         });
         NotificationManager notifications =
@@ -1616,12 +1619,11 @@ public class NativeCaptureService extends Service {
     }
     // MAIN only. Do not expose readiness until the deferred start has
     // been dispatched here, otherwise another Intent can overtake it.
-    private void completeInitialRecovery() {
+    private void completeInitialRecovery(boolean recovered) {
         if(serviceDestroyed)return;
+        final Intent pending=recoveryGate.complete(recovered);
         recoveryReady = true;
-        final Intent pending=pendingRecoveryStart;
-        pendingRecoveryStart=null;
-        if(recoveryStartCancelled){
+        if(recoveryGate.isCancelled()){
             stopForeground(true);
             stopSelf();
             return;
@@ -1629,17 +1631,17 @@ public class NativeCaptureService extends Service {
         if(pending!=null)onStartCommand(pending,pendingRecoveryFlags,pendingRecoveryStartId);
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if(serviceDestroyed||recoveryGate.isCancelled())return START_NOT_STICKY;
         // startForegroundService has a short Android promotion deadline.
         // A previous MP4 can require slow recovery, so promote immediately
         // before waiting for worker IO, without opening a camera or encoder.
         if (!recoveryReady) {
             final String action=intent==null?null:intent.getAction();
             if(ACTION_STOP.equals(action)||action==null){
-                recoveryStartCancelled=true;
-                pendingRecoveryStart=null;
+                recoveryGate.cancel();
                 return START_NOT_STICKY;
             }
-            if(recoveryStartCancelled||pendingRecoveryStart!=null||
+            if(!recoveryGate.canOffer()||
                 !(ACTION_START.equals(action)||ACTION_PREVIEW.equals(action)))
                 return START_NOT_STICKY;
             final boolean audio=ACTION_START.equals(action)&&
@@ -1653,11 +1655,11 @@ public class NativeCaptureService extends Service {
                 // Never overwrite an earlier recovered file with this
                 // unaccepted command. Android rejected service promotion.
                 android.util.Log.e("NativeCaptureService","Foreground promotion rejected during recovery",error);
-                recoveryStartCancelled=true;
+                recoveryGate.cancel();
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            pendingRecoveryStart=new Intent(intent);
+            recoveryGate.offer(new Intent(intent));
             pendingRecoveryFlags=flags;
             pendingRecoveryStartId=startId;
             return START_NOT_STICKY;
@@ -3367,6 +3369,7 @@ public class NativeCaptureService extends Service {
     }
     @Override public void onDestroy() {
         serviceDestroyed = true;
+        recoveryGate.cancel();
         // Android calls Service.onDestroy on the MAIN thread. Camera close,
         // MediaRecorder.stop, MP4 inspection and Gallery publication can all
         // block. Keep that work on the dedicated camera worker, even when

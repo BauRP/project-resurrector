@@ -237,3 +237,6 @@ CI #1984 1458/1458 unit PASS, strict TypeScript FAIL readonly physical IDs, сб
 
 ### 2026-12-03 — подтверждение пакета 112
 [CI #1991](https://github.com/BauRP/project-resurrector/actions/runs/47050183770) SUCCESS на e1a93a5ad7de90ceb0c7695d8dfa068df3d91b53. F-09/F-10/F-14 по 1,0 за исполняемый production DOM adapter tri/side/single/tabletop/flat; F 30,5/36=84,72%, C 41,5/43=96,51%, C/F 72/79=91,14%. Это индекс программного покрытия, не OEM и не полная приёмка.
+
+### 2026-12-03: package 117 — C-40 preliminary
+CI #1995 SUCCESS (package 116). The actual native foreground-service recovery command gate now has executable host-JVM coverage for single replay, duplicate rejection, STOP before/after queueing, journal recovery failure and no automatic start; source wiring checks retained. C-40 remains 0.5 in the confirmed table until new CI and acceptance are reviewed; candidate 1.0 would raise C to 42/43 (97.67%), C/F to 72.5/79 (91.77%). No physical claim.

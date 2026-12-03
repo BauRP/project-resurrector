@@ -62,12 +62,18 @@ public final class NativeCaptureAuditStore {
     }
 
     public static void append(Context context, JSObject status) {
-        if(context==null||status==null)return;
+        appendChecked(context,status);
+    }
+
+    // Recovery must know whether the earlier recording was durably
+    // journaled before it can clear that recording's persistent state.
+    public static boolean appendChecked(Context context, JSObject status) {
+        if(context==null||status==null)return false;
         String state=status.optString("state","");
         if(!("saved".equals(state)||"saved_interrupted".equals(state)||
-            "interrupted".equals(state)||"error".equals(state)))return;
+            "interrupted".equals(state)||"error".equals(state)))return false;
         long id=status.optLong("captureId",0L);
-        if(id<=0L)return;
+        if(id<=0L)return false;
         synchronized(LOCK) {
             SharedPreferences p=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE);
             JSONArray old;
@@ -126,7 +132,7 @@ public final class NativeCaptureAuditStore {
                 }
                 item.put("evidenceVersion",2);
                 item.put("savedAt",System.currentTimeMillis());
-            }catch(Exception ignored){return;}
+            }catch(Exception ignored){return false;}
             rows.put(item);
             JSONArray retained=new JSONArray();
             int skip=Math.max(0,rows.length()-MAX_ENTRIES);
@@ -134,7 +140,7 @@ public final class NativeCaptureAuditStore {
             // Synchronous commit prevents a process killed directly after
             // finalization from losing this metadata (the MP4 stays separate).
             JSONArray modeEntries=updateModeEntries(p,old,item);
-            p.edit().putString(ENTRIES,retained.toString())
+            return p.edit().putString(ENTRIES,retained.toString())
                 .putString(MODE_ENTRIES,modeEntries.toString())
                 .putInt(OMITTED,omitted+skip).commit();
         }
