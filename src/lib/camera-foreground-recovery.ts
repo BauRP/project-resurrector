@@ -45,5 +45,8 @@ export function backgroundCaptureAction(status:Pick<ForegroundPreviewStatus,"rec
  singleActive:boolean,dualActive:boolean):"stop"|"cancel"|"none"{
  if(status.phase==="saving")return "none";
  if(singleActive||dualActive)return "stop";
+ // A second lifecycle notification after stop already began must not
+ // replace a finalization path with a new cancellation/error.
+ if(status.phase==="stopping")return "none";
  return status.recording||status.phase==="starting"||status.phase==="recording"?"cancel":"none";
 }

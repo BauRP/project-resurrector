@@ -57,6 +57,7 @@ it("cancels unconfirmed background starts, stops active encoders and never overw
  expect(backgroundCaptureAction({recording:true,phase:"recording"},true,false)).toBe("stop");
  expect(backgroundCaptureAction({recording:true,phase:"starting"},false,true)).toBe("stop");
  expect(backgroundCaptureAction({recording:false,phase:"saving"},false,true)).toBe("none");
+ expect(backgroundCaptureAction({recording:true,phase:"stopping"},false,false)).toBe("none");
  expect(backgroundCaptureAction({recording:false,phase:"saved"},false,false)).toBe("none");
  const source=readFileSync("src/components/multicam/CameraTab.tsx","utf8");
  expect(source).toContain('window.addEventListener("orientationchange", returned)');

@@ -514,6 +514,10 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       const action=backgroundCaptureAction(lastRecordingState.current,
         !!active&&active.state!=="inactive",!!dualSession.current||dualSessionStarting.current);
       recordingRequested.current=false;
+      // The event can be followed immediately by pagehide before React
+      // updates its rendered snapshot. Preserve the latest stop intent.
+      if(action==="cancel")lastRecordingState.current={recording:false,phase:"error"};
+      else if(action==="stop")lastRecordingState.current={recording:false,phase:"stopping"};
       if(action==="none")return;
       if(action==="cancel"){
         recordingStartCancel.current?.();
@@ -525,6 +529,10 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       if(dualSession.current){
         s.set({recording:false,recordingPhase:"stopping"});
         dualSession.current.stop(reason);
+      }else if(dualSessionStarting.current&&!active){
+        // The startup callback is gated inside the dual encoder; revoke
+        // intent immediately even before its session handle is published.
+        s.set({recording:false,recordingPhase:"stopping"});
       }
       if(active&&active.state!=="inactive"){
         stopReasonRef.current ||= reason;
@@ -898,16 +906,10 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       s.set({ recordingPhase: "starting", captureSaveError: "" });
       const dualStartedAt = Date.now();
       const session = startDualRecording(stream!, secondaryStream!, skew => {
-        if(document.hidden||!recordingRequested.current||!cameraMounted.current){
-          // Synchronous onstart may run before the session ref is assigned.
-          // Defer only this stop so both encoders can be salvaged together.
-          Promise.resolve().then(()=>{if(dualSession.current===session)session.stop("Запуск отменён при уходе в фон");});
-          return;
-        }
         markUnfinishedCapture("dual", dualStartedAt);
         updateCurrentDual({ recording: true, recordingStartedAt: Date.now(), recordingPhase: "recording",
           captureSaveError: "Два кодировщика запущены. Разница старта " + skew + " мс; синхронизация кадров не проверена." });
-      });
+      },()=>!document.hidden&&recordingRequested.current&&cameraMounted.current&&recordingSessionGeneration.current===dualGeneration);
       dualSession.current = session;
       void session.done.then(result => {
         if (result.savedIds.length) clearUnfinishedCapture("dual", dualStartedAt);
@@ -975,7 +977,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     photoCountdown.current?.abort();
   }, [stream]);
   const shootOnce = async () => {
-    if (photoBusy.current) return;
+    if (photoBusy.current || document.hidden || !cameraMounted.current) return;
     const photoAbort = new AbortController();
     activePhoto.current = photoAbort;
     photoBusy.current = true; setPhotoProcessing(true);

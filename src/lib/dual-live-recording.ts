@@ -94,6 +94,7 @@ export function startDualRecording(
   first: MediaStream,
   second: MediaStream,
   onBothStarted: (skewMs: number) => void,
+  canConfirmStart: () => boolean = () => true,
 ): DualRecordingSession {
   const deviceIds = verifiedDualDeviceIds(first, second);
   if (!deviceIds) throw new Error("Две разные одновременно активные камеры не подтверждены");
@@ -186,6 +187,15 @@ export function startDualRecording(
       if (starts[i] !== null) return;
       starts[i] = performance.now();
       if (starts.every(x => x !== null) && !startedConfirmed && !stopRequested) {
+        // The user/Activity may have revoked intent while Android/WebView
+        // was dispatching onstart. Do not publish a confirmed pair even
+        // briefly: stop both and retain any actual encoded bytes.
+        let allowed=false;
+        try{allowed=canConfirmStart();}catch{/* fail closed */}
+        if(!allowed){
+          stop("Запуск отменён: разрешение на запись больше не действует");
+          return;
+        }
         startedConfirmed = true;
         const initialFold = getActiveFoldBaseline();
         if (initialFold) folds = [initialFold];

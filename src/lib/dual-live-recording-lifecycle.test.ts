@@ -299,3 +299,28 @@ describe("independent camera startup watchdog", () => {
     expect(MockRecorder.instances.every(r=>r.state==="inactive")).toBe(true);
   });
 });
+
+// Exercise the real dual recorder orchestration, not a source-string proxy.
+it("salvages both files but never confirms a late second encoder after background cancellation",async()=>{
+ MockRecorder.skipStartIndex=1;
+ const one=camera("rear"),two=camera("front"),started=vi.fn();
+ let allowed=true;
+ const session=startDualRecording(one.stream,two.stream,started,()=>allowed);
+ expect(started).not.toHaveBeenCalled();
+ allowed=false;
+ MockRecorder.instances[1]!.onstart?.();
+ const result=await session.done;
+ expect(started).not.toHaveBeenCalled();
+ expect(MockRecorder.instances.every(r=>r.state==="inactive")).toBe(true);
+ expect(result.savedIds).toHaveLength(2);
+ expect(result.paired).toBe(false);
+ expect(result.message).toContain("разрешение на запись больше не действует");
+});
+it("does not publish a pair even when the second onstart is synchronous and intent was revoked",async()=>{
+ const one=camera("rear"),two=camera("front"),started=vi.fn();
+ const session=startDualRecording(one.stream,two.stream,started,()=>false);
+ const result=await session.done;
+ expect(started).not.toHaveBeenCalled();
+ expect(result.paired).toBe(false);
+ expect(result.savedIds).toHaveLength(2);
+});

@@ -1065,3 +1065,6 @@ CI #1991 SUCCESS for package 112; F-09/F-10/F-14 confirmed on direct production 
 
 ### 2026-12-03: approved development acceleration policy
 See the current 80/20 release-oriented development architecture at the start of this file and AGENTS2.md. Existing runtime contracts and history unchanged; no implementation or build in this documentation-only package.
+
+### 2026-12-03: package 114 — dual start authorization at encoder boundary
+CI #1992 failed one outdated interval-photo assertion (1480/1481); update it to require both mounted and visible checks, not weaken coverage. CameraTab's common photo entry checks visibility and mount, background event synchronously records stop/cancel intent, stopping without an active encoder is not a new cancellation. Dual recorder checks current owner/visibility/generation at the actual second onstart before declaring both started; revocation stops both synchronously and salvages actual data without claiming a clean pair. Two executable dual lifecycle scenarios; local NOT RUN, single CI PENDING. No new formal credit; main/Astra unchanged.

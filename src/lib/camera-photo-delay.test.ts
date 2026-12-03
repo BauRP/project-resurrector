@@ -37,7 +37,8 @@ describe("Astra: photo countdown never runs after Camera exits", () => {
     const bracket = readFileSync("src/lib/camera-photo-bracket.ts", "utf8");
     expect(bracket).toContain("waitForPhotoDelay(400, signal)");
     expect(camera).toContain("waitForPhotoDelay(120, photoAbort.signal)");
-    expect(camera).toContain("if (cameraMounted.current) void shootOnce()");
+    expect(camera).toContain("if (cameraMounted.current && !document.hidden) void shootOnce()");
+    expect(camera).toContain("if (photoBusy.current || document.hidden || !cameraMounted.current) return;");
     expect(camera).toContain("if (intervalRef.current !== null) window.clearInterval(intervalRef.current)");
     expect(camera).toContain("window.clearInterval(intervalRef.current);");
     expect(camera).toContain("setIntervalOn(false);");
