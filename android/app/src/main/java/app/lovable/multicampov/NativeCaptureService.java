@@ -3068,6 +3068,7 @@ public class NativeCaptureService extends Service {
             // Every observed change except a paused posture change must be
             // represented by an attempted, skipped or explicitly omitted
             // MP4 checkpoint. Use long arithmetic for the accumulated counts.
+            long totalFoldChanges=(long)recordingPostureChanges+recordingFoldGeometryOnlyChanges;
             long expectedFoldChecks=(long)recordingPostureChanges+
                 recordingFoldGeometryOnlyChanges-recordingFoldChangesWhilePaused;
             long accountedFoldChecks=(long)mp4FoldProbes+mp4FoldPointsSkipped+
@@ -3075,6 +3076,8 @@ public class NativeCaptureService extends Service {
             boolean foldAccountingIssue=recordingPostureChanges<0 ||
                 recordingFoldGeometryOnlyChanges<0 || recordingFoldChangesWhilePaused<0 ||
                 recordingFoldChangesWhilePaused>recordingPostureChanges ||
+                recordingFoldObservations<0 || totalFoldChanges>recordingFoldObservations ||
+                mp4FoldProbes<0 || mp4FoldPointsSkipped<0 || recordingFoldCheckpointsOmitted<0 ||
                 expectedFoldChecks!=accountedFoldChecks;
             boolean checkpointIssue = foldAccountingIssue || !mp4CheckpointAuditCompleted ||
                 (mp4MiddleProbes>0 && mp4MiddleMatched<mp4MiddleProbes) ||

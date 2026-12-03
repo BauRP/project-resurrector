@@ -63,6 +63,9 @@ On Camera, actual landscape rail width and measured camera height drive compactC
 ### Пакет 136 — fold recording checkpoint accounting
 NativeCaptureService explicitly counts uncheckable actual posture/geometry changes (duplicate/backward time, exhausted journal, missing timing) as omitted, without restarting the encoder. After finalization, posture changes plus geometry-only changes minus paused posture changes must equal attempted MP4 fold probes plus skipped and omitted positions; inconsistent results are saved_interrupted, not discarded. Native recorded mode evidence validates the same explicit counters including possible observation totals; legacy missing counters are not fabricated. Existing bounded eight-point audit and frame/audio sampling remain. #2014 SUCCESS, F-12/13 confirmed for measured active-window logic, physical acceptance separate. New CI PENDING.
 
+### Пакет 137 — fold accounting regression contracts
+#2015 failed two obsolete source-string assertions, not the executable passport tests. Preserve the stricter omitted branch for every uncheckable timestamp. Scoped source contracts now require the append-versus-omission branch in both posture and geometry handling and the final incomplete classification. Native finalization also rejects negative checkpoint counters or changes exceeding actual observations, in alignment with the passport. No camera lifecycle or build configuration changes. Exact source checks PASS, full CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

@@ -133,16 +133,39 @@ describe("native Camera2 and fold audit persistence contract",()=>{
    expect(service).toContain('recordingFoldPointsMs+=');
    expect(service).toContain('recordingFoldCheckpointsOmitted++');
  });
- it("does not silently lose same-millisecond physical fold events in bounded MP4 audit",()=>{
-  expect(service).toContain("if(activeMs>previousPoint && points.length<8)");
-  expect(service).toContain("else if(activeMs==previousPoint &&");
-  expect(service).toContain("recordingFoldCheckpointsOmitted++");
-  expect(service).toContain("recordingPostureChanges++");
+ it("does not silently lose same-millisecond, backward or excess physical fold events in bounded MP4 audit",()=>{
+  const start=service.indexOf("recordingPostureChanges++;");
+  const end=service.indexOf("}else if(!geometrySignature.equals(recordingLastFoldGeometrySignature)){",start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const posture=service.slice(start,end);
+  // Only a strictly newer timestamp with space is appended. Every other
+  // timestamp must enter the omitted branch, not merely equality.
+  expect(posture).toMatch(/if\(activeMs>previousPoint && points\.length<8\)\s*recordingFoldPointsMs\+=.*;\s*else if\(recordingFoldCheckpointsOmitted<Integer\.MAX_VALUE\)\s*(?:\/\/[^\n]*\n\s*)*recordingFoldCheckpointsOmitted\+\+;/);
  });
- it("reports uncheckable same-millisecond hinge geometry events instead of silently dropping them",()=>{
-  expect(service).toContain("else if(activeMs>=last && recordingFoldCheckpointsOmitted<Integer.MAX_VALUE)");
-  expect(service).toContain("recordingFoldGeometryOnlyChanges++");
-  expect(service).toContain("recordingFoldCheckpointsOmitted++");
+ it("reports uncheckable same-millisecond, backward or excess geometry events instead of silently dropping them",()=>{
+  const start=service.indexOf("recordingFoldGeometryOnlyChanges++;");
+  const end=service.indexOf("recordingFoldBaselineObserved=true;",start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const geometry=service.slice(start,end);
+  expect(geometry).toMatch(/if\(activeMs>last && points\.length<8\)\s*recordingFoldPointsMs\+=.*;\s*else if\(recordingFoldCheckpointsOmitted<Integer\.MAX_VALUE\)\s*(?:\/\/[^\n]*\n\s*)*recordingFoldCheckpointsOmitted\+\+;/);
+  expect(geometry).toContain("}else if(recordingFoldCheckpointsOmitted<Integer.MAX_VALUE){");
+ });
+ it("cannot publish complete native capture when fold checkpoint totals contradict the observations",()=>{
+  const start=service.indexOf("long expectedFoldChecks=");
+  const end=service.indexOf("boolean tailDecodeIssue",start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const accounting=service.slice(start,end);
+  expect(accounting).toContain("recordingFoldGeometryOnlyChanges-recordingFoldChangesWhilePaused");
+  expect(accounting).toContain("mp4FoldProbes+mp4FoldPointsSkipped+");
+  expect(accounting).toContain("recordingFoldCheckpointsOmitted;");
+  expect(accounting).toContain("expectedFoldChecks!=accountedFoldChecks");
+  expect(accounting).toContain("recordingFoldChangesWhilePaused>recordingPostureChanges");
+  expect(accounting).toContain("totalFoldChanges>recordingFoldObservations");
+  expect(accounting).toContain("boolean checkpointIssue = foldAccountingIssue || !mp4CheckpointAuditCompleted");
+  expect(service).toContain("durationMismatch || audioTimelineIssue || timelineIssue || captureFailed || stopFailed || checkpointIssue");
  });
  it("flags paused geometry-only fold changes as uncheckable video evidence",()=>{
   expect(service).toContain('if("paused".equals(state)){');
