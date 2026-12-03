@@ -4,7 +4,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -23,6 +23,7 @@ import { nativeCapture as bridge, nativeRecorderOwnsCamera, type NativeCaptureSt
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { isNative, MultiCamNative, type NativeCameraProfile } from "@/lib/native";
 import { Button } from "@/components/ui/button";
+import {NativeLensSelect} from "./NativeLensSelect";
 import {createCameraDiscoveryQueue} from "@/lib/camera-discovery-epoch";
 import {rememberNativeLensMode,restoreNativeLensMode,readNativeAudioPreference,rememberNativeAudioPreference} from "@/lib/native-camera-preferences";
 
@@ -450,7 +451,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
     setVisible(false);
   };
  },[previewIntervalMs]);
- const current=cameras.find(x=>x.cameraId===camera);
+ const current=uniquePublicCameraProfiles(cameras).find(x=>x.cameraId===camera);
  const physicalMembers=declaredPhysicalCameraMembers(current,cameras);
  const sizes=(current?.sizes??[]).filter((x:string)=>/^\d{3,4}x\d{3,4}$/.test(x)).slice(0,60);
  const mode=validNativeSelection(current,resolution,fps);
@@ -1019,12 +1020,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal max-w-full" disabled={busy||planBusy||active||discovering} onClick={()=>void refreshCameras()}>{discovering?"Обновляем список камер…":cameras.length?"Обновить список объективов":"Разрешить камеру и показать объективы"}</Button>
    {discovering&&<p role="status" className="break-words">Проверяем актуальный список объективов Android. Запуск новой записи временно недоступен.</p>}
    <div className="grid gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,14rem),1fr))"}}>
-    <label>Камера<select className="w-full bg-background p-2" value={camera} disabled={active||busy||planBusy}
-      onChange={e=>{const next=e.target.value;const selected=restoreNativeLensMode(cameras.find(x=>x.cameraId===next),resolution,fps);setCamera(next);setResolution(selected.size);setFps(selected.fps);}}>
-       {camera&&!current&&<option value={camera} disabled>{camera} · сейчас не обнаружена</option>}
-       {!camera&&<option value="" disabled>Выберите камеру</option>}
-       {cameras.map(x=><option key={x.cameraId} value={x.cameraId}>{x.cameraId} · {x.facing}{declaredPhysicalCameraMembers(x,cameras).length?" · логическая группа":""}</option>)}
-     </select></label>
+    <NativeLensSelect profiles={cameras} value={camera} disabled={active||busy||planBusy||discovering}
+      onSelect={profile=>{const selected=restoreNativeLensMode(profile,resolution,fps);setCamera(profile.cameraId);setResolution(selected.size);setFps(selected.fps);}} />
     <label>Разрешение<select className="w-full bg-background p-2" value={resolution} disabled={active||busy||planBusy}
       onChange={e=>{const next=e.target.value;const selected=validNativeSelection(current,next,fps);setResolution(selected.size);setFps(selected.fps);rememberNativeLensMode(current,selected.size,selected.fps);}}>
        {(sizes.length?sizes:[resolution]).map(x=><option key={x} value={x}>{x}</option>)}

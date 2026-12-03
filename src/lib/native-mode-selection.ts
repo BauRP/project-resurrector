@@ -141,7 +141,7 @@ export function cameraCatalogSummary(profiles:readonly CameraCatalogEntry[]){
  const physical=new Set<string>(),publicMembers=new Set<string>();
  let groups=0;
  for(const p of unique){
-  const members=Array.isArray(p.physicalCameraIds)?[...new Set(p.physicalCameraIds.slice(0,64).filter(id=>typeof id==="string"&&id.length>0&&id.length<=512&&id!==p.cameraId))]:[];
+  const members=declaredPhysicalCameraMembers(p,profiles).map(member=>member.id);
   if(members.length)groups++;
   for(const id of members){physical.add(id);if(publicIds.has(id))publicMembers.add(id);}
  }

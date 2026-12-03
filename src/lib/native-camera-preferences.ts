@@ -8,8 +8,8 @@ type Tool="native"|"diagnostics";
 function validMode(value:unknown):value is Mode{
  if(!value||typeof value!=="object")return false;
  const m=value as Mode;
- return typeof m.cameraId==="string"&&m.cameraId.length>0&&m.cameraId.length<=256&&
-   typeof m.size==="string"&&/^\d{3,4}x\d{3,4}$/.test(m.size)&&[24,25,30,60].includes(m.fps);
+ return typeof m.cameraId==="string"&&m.cameraId.length>0&&m.cameraId.length<=512&&
+   typeof m.size==="string"&&/^\d{2,4}x\d{2,4}$/.test(m.size)&&[24,25,30,60].includes(m.fps);
 }
 function readModes():Mode[]{
  try{

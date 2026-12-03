@@ -108,8 +108,11 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     rotate(800,600);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
     expect(document.documentElement.style.getPropertyValue("--tablet-measured-rail-width")).toBe("208px");
+    expect(document.documentElement.style.getPropertyValue("--tablet-monitor-max-width")).toBe("540px");
+    expect(document.documentElement.style.getPropertyValue("--tablet-tools-max-height")).toBe("360px");
     rotate(1280,800);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
+    expect(document.documentElement.style.getPropertyValue("--tablet-monitor-max-width")).toBe("720px");
     rotate(800,800);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
     rotate(831,800);
@@ -122,11 +125,13 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     // Android resized to a split-screen 450px pane: no fake tablet rail.
     rotate(450,800);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("none");
+    expect(document.documentElement.style.getPropertyValue("--tablet-monitor-max-width")).toBe("");
     rotate(800,600);
     expect(document.documentElement.dataset["tabletLayout"]).toBe("landscape");
     dispose();dispose=undefined;
     expect(document.documentElement.dataset["tabletLayout"]).toBeUndefined();
     expect(document.documentElement.style.getPropertyValue("--app-viewport-height")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--tablet-monitor-max-width")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--tablet-measured-rail-width")).toBe("");
   } finally {
     dispose?.();

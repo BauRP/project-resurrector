@@ -399,6 +399,11 @@ button:not([class*="bg-"]):not(.active):not(.record-shutter) { background-color:
 .zoom-slider { min-height: 1.75rem; }
 .zoom-slider > span:first-child { background: var(--gradient-primary); border: 1px solid var(--border); }
 .studio-monitor { border: 1px solid var(--border); box-shadow: var(--shadow-soft); }
+/* WebView 69 predates aspect-ratio; a normal-flow spacer supplies the same
+   16:9 height while the actual preview remains absolutely positioned. */
+@supports not (aspect-ratio: 16 / 9) {
+  .studio-monitor::before { content: ""; display: block; padding-top: 56.25%; }
+}
 .studio-timecode { border: 1px solid var(--border); background: var(--glass); color: var(--foreground); }
 button:disabled { cursor: not-allowed; opacity: .45; }
 
@@ -1748,7 +1753,9 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   /* Avoid CSS Values 4 multiplication inside calc(): older Android
      WebViews may ignore that entire declaration. The monitor keeps its
      16:9 aspect through the existing EditorPro inline aspect-ratio. */
+  max-width: 90vh;
   max-width: min(100%, 980px, 90vh);
+  max-width: var(--tablet-monitor-max-width, 90vh);
   margin-inline: auto;
 }
 :root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-fold-workspace .timeline-scroll,
@@ -2058,7 +2065,8 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
     margin-inline: 0;
     max-height: 60vh;
     max-height: min(60vh, 520px);
-    max-height: min(calc(var(--app-visible-height, 100vh) * .6), 520px);
+    max-height: var(--tablet-tools-max-height, 60vh);
+    max-height: min(var(--tablet-tools-max-height, 60vh), 520px);
     overflow-y: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
@@ -2291,7 +2299,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-monitor-block {grid-column:1;grid-row:1;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-transport {grid-column:1;grid-row:2;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-zoom-controls {grid-column:1;grid-row:3;}
- :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:60vh;max-height:calc(var(--app-visible-height, 100vh) * .6);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:60vh;max-height:var(--tablet-tools-max-height, 60vh);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }
@@ -2305,7 +2313,7 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-monitor-block {grid-column:1;grid-row:1;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-transport {grid-column:1;grid-row:2;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-zoom-controls {grid-column:1;grid-row:3;}
- :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:50vh;max-height:calc(var(--app-visible-height, 100vh) * .5);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
+ :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-side-tools {grid-column:2;grid-row:1/4;max-height:50vh;max-height:var(--tablet-small-tools-max-height, 50vh);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;margin-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-timeline-block {grid-row:4;margin-inline:0;padding-inline:0;}
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }

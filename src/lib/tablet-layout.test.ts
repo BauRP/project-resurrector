@@ -235,6 +235,6 @@ it("keeps compact controls while a pre-rotation or disjoint viewport report is s
 
 it("bounds the tablet editor tools by measured visible height instead of the obscured layout viewport",()=>{
  const css=readFileSync("src/styles.css","utf8");
- expect(css).toContain("max-height:calc(var(--app-visible-height, 100vh) * .6)");
- expect(css).toContain("max-height:calc(var(--app-visible-height, 100vh) * .5)");
+ expect(css).toContain("max-height:var(--tablet-tools-max-height, 60vh)");
+ expect(css).toContain("max-height:var(--tablet-small-tools-max-height, 50vh)");
 });

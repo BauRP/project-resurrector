@@ -9,15 +9,16 @@ interface Bridge{command:(command:Command)=>Promise<Reply>;cancel:(command:{toke
 const bridge=registerPlugin<Bridge>("EditorAudioDecode");
 export interface NativeAudioLease{open:(blob:Blob,duration:number)=>Promise<NativePcmSource>;close:()=>void}
 export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,makeToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")):NativeAudioLease{
- const tokens=new Set<string>();let closed=false;
+ const tokens=new Set<string>();let closed=false;let opening=false;
  const active=()=>{if(closed||signal.aborted)throw Error("Экспорт звука отменён.");};
  const cancel=(token:string)=>{tokens.delete(token);void api.cancel({token}).catch(()=>undefined);};
  const close=()=>{closed=true;signal.removeEventListener("abort",close);for(const token of tokens)cancel(token);};
  signal.addEventListener("abort",close,{once:true});
  return {close,async open(blob,duration){
-  active();if(blob.size<=0||blob.size>MAX_INPUT||!Number.isFinite(duration)||duration<=0||duration>600||tokens.size>=3)throw Error("Источник превышает предел локального декодера Android.");
+  active();if(opening)throw Error("Предыдущий аудиоисточник ещё загружается.");
+  if(blob.size<=0||blob.size>MAX_INPUT||!Number.isFinite(duration)||duration<=0||duration>600||tokens.size>=3)throw Error("Источник превышает предел локального декодера Android.");
   const token=makeToken();if(!/^[a-f0-9]{32}$/.test(token)||tokens.has(token))throw Error("Неверный идентификатор декодера.");
-  tokens.add(token);
+  tokens.add(token);opening=true;
   const send=async(command:Omit<Command,"token">,timeout=8000)=>{active();const result=await awaitEditorExportStep(api.command({...command,token}),timeout,signal,"Android не завершил обработку звука.");active();return result;};
   try{
    const begin=await send({action:"begin",bytes:blob.size});if(begin.accepted!==true)throw Error("Android не принял звук.");
@@ -38,6 +39,7 @@ export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,make
     return buffer.buffer;
    }};
   }catch(error){cancel(token);throw error;}
+  finally{opening=false;}
  }};
 }
 export function availableNativeAudioLease(signal:AbortSignal):NativeAudioLease|undefined{
