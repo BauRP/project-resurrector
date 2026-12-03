@@ -1,6 +1,6 @@
 import { resolveTimelineZoom } from "./timeline";
 import { describe, expect, it, vi } from "vitest";
-import { timelineAnchorFromScroll, scrollForTimelineAnchor, saveTimelineAnchor, readTimelineAnchor } from "./editor-timeline-anchor";
+import { timelineAnchorFromScroll, scrollForTimelineAnchor, saveTimelineAnchor, readTimelineAnchor, isTimelineReflowScroll } from "./editor-timeline-anchor";
 
 describe("timeline scroll restoration across fold and orientation", () => {
   it("restores the same content time after a zoom or viewport change", () => {
@@ -47,4 +47,14 @@ it("returns to the user's manual scale after a temporary wider tablet or fold vi
  expect(resolveTimelineZoom(null,64)).toBe(64);
  expect(resolveTimelineZoom(700,16)).toBe(600);
  expect(resolveTimelineZoom(NaN,16)).toBe(16);
+});
+
+it("ignores automatic endpoint scroll before ResizeObserver, but allows a deliberate scroll in stable geometry",()=>{
+ const old={width:500,scrollWidth:2500,left:1600,zoom:20};
+ expect(isTimelineReflowScroll(old,{width:1400,scrollWidth:1800,left:400,zoom:20})).toBe(true);
+ expect(isTimelineReflowScroll(old,{width:0,scrollWidth:0,left:0,zoom:20})).toBe(true);
+ expect(isTimelineReflowScroll(old,{width:500,scrollWidth:2500,left:0,zoom:20})).toBe(false);
+ expect(isTimelineReflowScroll(old,{width:1400,scrollWidth:1800,left:200,zoom:20})).toBe(false);
+ expect(isTimelineReflowScroll(old,{width:1400,scrollWidth:1800,left:400,zoom:10})).toBe(true);
+ expect(scrollForTimelineAnchor(timelineAnchorFromScroll(old.left,old.zoom),20,500,2500)).toBe(1600);
 });

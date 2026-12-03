@@ -47,7 +47,7 @@ import { probeEditorImportDuration } from "@/lib/editor-import-duration";
 import { detachedAudioMediaIds, selectedVideoItemId, transitionAfterSelected, timelineKeyboardTime, timelineNavigationItems, adjacentTimelineItem, timelineRevealClip } from "@/lib/editor-timeline-lookup";
 import { timelineMinZoom, timelineTime, visibleTiles, visibleRulerTicks, resolveTimelineZoom } from "@/lib/timeline";
 import { useTimelineTracks, trackLanes, timelineContentWidth, pinnedPlayhead, type TrackKind } from "@/lib/timeline-tracks";
-import { readTimelineAnchor, saveTimelineAnchor, scrollForTimelineAnchor } from "@/lib/editor-timeline-anchor";
+import { readTimelineAnchor, saveTimelineAnchor, scrollForTimelineAnchor, isTimelineReflowScroll, type TimelineViewportSnapshot } from "@/lib/editor-timeline-anchor";
 
 interface StoredClip { id: string; createdAt: number; camera: number; playbackRate?: number; duration?: number; blob: Blob; kind?: "video" | "audio"; name?: string }
 interface Media { id: string; camera: number; kind: "video" | "audio"; name: string; url: string; duration: number; peaks: number[]; sourceKey: string }
@@ -340,6 +340,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const scrollSaveTimer = useRef<number | null>(null);
   const lastTimelineView = useRef({ left: 0, zoom: 8 });
   const appliedTimelineLeft = useRef<number|null>(null);
+  const timelineViewport = useRef<TimelineViewportSnapshot|null>(null);
   // Keep the zoom paired with the actual saved scroll position; changing
   // zoom in render would reinterpret the old pixels as a different time.
   const [proxies, setProxies] = useState<Record<string, string>>({});
@@ -1121,6 +1122,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     } else lastTimelineView.current = {left:timeline.scrollLeft,zoom};
     if(scrollSaveTimer.current!==null){window.clearTimeout(scrollSaveTimer.current);scrollSaveTimer.current=null;}
     appliedTimelineLeft.current=timeline.scrollLeft;
+    timelineViewport.current={width:timeline.clientWidth,scrollWidth:timeline.scrollWidth,
+      left:lastTimelineView.current.left,zoom};
     setScrollX(timeline.scrollLeft);
     restoredScroll.current=true;
   }, [tlW, zoom, minZoom, mediaEnd, items.length, loading]);
@@ -1152,7 +1155,15 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const navigateToClip=(id:string)=>{
     const clip=navigationItems.find(i=>i.id===id);if(!clip)return;
     setPlaying(false);setSelected(clip.id);setSelTr(null);setT(Math.min(total,clip.start));
-    const el=tlRef.current;if(el)el.scrollLeft=timelineRevealClip(clip.start,zoom,el.scrollLeft,el.clientWidth,HEAD);
+    const el=tlRef.current;
+    if(el&&el.clientWidth>0&&el.scrollWidth>0){
+      el.scrollLeft=timelineRevealClip(clip.start,zoom,el.scrollLeft,el.clientWidth,HEAD);
+      const left=el.scrollLeft;
+      lastTimelineView.current={left,zoom};
+      timelineViewport.current={width:el.clientWidth,scrollWidth:el.scrollWidth,left,zoom};
+      appliedTimelineLeft.current=left;
+      setScrollX(left);
+    }
   };
   const previousClip=adjacentTimelineItem(navigationItems,selected,-1),nextClip=adjacentTimelineItem(navigationItems,selected,1);
   // Lanes do not depend on the playhead, so they are memoised and skipped during 60 fps playback re-renders.
@@ -1247,8 +1258,11 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const left = e.currentTarget.scrollLeft;
       setScrollX(left);
       if (!restoredScroll.current) return;
+      const nextViewport={width:e.currentTarget.clientWidth,scrollWidth:e.currentTarget.scrollWidth,left,zoom};
+      if(isTimelineReflowScroll(timelineViewport.current,nextViewport))return;
       if(appliedTimelineLeft.current!==null&&Math.abs(left-appliedTimelineLeft.current)<.5)return;
       appliedTimelineLeft.current=null;
+      timelineViewport.current=nextViewport;
       lastTimelineView.current = { left, zoom };
       if (scrollSaveTimer.current !== null) window.clearTimeout(scrollSaveTimer.current);
       scrollSaveTimer.current = window.setTimeout(() => {

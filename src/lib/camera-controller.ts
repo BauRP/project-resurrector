@@ -51,12 +51,21 @@ export function focusSupport(caps: Record<string, unknown>): FocusSupport {
   if (range && typeof range.max === "number" && range.max <= (range.min ?? 0)) return "unsupported";
   return "unknown";
 }
+/** Match CSS object-fit:cover with one uniform scale (never stretch the
+ * intrinsic camera image because the tablet or fold pane changes ratio). */
+export function proportionalPreviewCover(rect:{left:number;top:number;width:number;height:number},width:number,height:number){
+  if(![rect.left,rect.top,rect.width,rect.height,width,height].every(Number.isFinite)||
+     rect.width<=0||rect.height<=0||width<=0||height<=0)return null;
+  const scale=Math.max(rect.width/width,rect.height/height);
+  const w=width*scale,h=height*scale;
+  const left=rect.left+(rect.width-w)/2,top=rect.top+(rect.height-h)/2;
+  return [left,top,w,h].every(Number.isFinite)&&w>0&&h>0?{left,top,width:w,height:h}:null;
+}
 export function focusPoint(rect: { left: number; top: number; width: number; height: number }, width: number, height: number, clientX: number, clientY: number) {
-  if (![rect.left, rect.top, rect.width, rect.height, width, height, clientX, clientY].every(Number.isFinite) ||
-      rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0) return { x: 0.5, y: 0.5 };
-  const scale = Math.max(rect.width / width, rect.height / height);
-  const x = (clientX - rect.left + (width * scale - rect.width) / 2) / (width * scale);
-  const y = (clientY - rect.top + (height * scale - rect.height) / 2) / (height * scale);
+  const image=proportionalPreviewCover(rect,width,height);
+  if(!image||![clientX,clientY].every(Number.isFinite))return {x:.5,y:.5};
+  const x=(clientX-image.left)/image.width;
+  const y=(clientY-image.top)/image.height;
   return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
 }
 /** Map touches through CSS-scaled object-fit:cover preview without changing

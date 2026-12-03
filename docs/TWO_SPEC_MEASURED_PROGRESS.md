@@ -62,8 +62,8 @@
 | C-42 | Отчёт и источники | 1.0 | `src/lib/diagnostic-export.test.ts` |
 | C-43 | Этапы диагностики | 1.0 | `src/lib/camera-test-queue.test.ts` |
 
-### Раскладушки — теперь 30,5/36 = 84,72% (база 27,5/36 = 76,39%)
-Подтверждено: 25; частично: 11; без конкретных проверок: 0.
+### Раскладушки — теперь 31/36 = 86,11% (база 27,5/36 = 76,39%)
+Подтверждено: 26; частично: 10; без конкретных проверок: 0.
 
 | ID | Сценарий | Балл | Кодовая проверка |
 |---|---|---:|---|
@@ -72,7 +72,7 @@
 | F-03 | Повторный fold | 1.0 | `src/lib/fold-recording-evidence.test.ts` |
 | F-04 | Предпросмотр при fold | 1.0 | `src/lib/native-preview-epoch.test.ts`, `src/lib/native-preview-lifecycle-contract.test.ts`, `src/lib/native-preview-placement.test.ts` |
 | F-05 | Запись при fold | 0.5 | `src/lib/fold-recording-evidence.test.ts` |
-| F-06 | Настройки камеры | 0.5 | `src/lib/display-topology.test.ts` |
+| F-06 | Настройки камеры | 1.0 | `src/lib/fold-camera-adapter.test.ts`, CI #2000 (production adapter, open sheet/input preserved) |
 | F-07 | Редактор при fold | 0.5 | `src/lib/fold-ui-recovery.test.ts` |
 | F-08 | Tabletop | 1.0 | `src/lib/display-topology.test.ts` |
 | F-09 | Tri-fold одна часть | 1.0 | `src/lib/fold-camera-adapter.test.ts`, CI #1991 SUCCESS |
@@ -249,3 +249,6 @@ CI #1996 failed JVM suite setup only; 1487/1487 executed tests PASS. Environment
 
 ### 2026-12-03: package 120
 CI #1998 SUCCESS: shell-local Settings/navigation geometry confirmed. F-06 remains 0.5 until actual camera settings sheet scenario; F unchanged. Measured vertical fold navigation and accessibility improvements pending new CI. C/F 93.04%.
+
+### 2026-12-03: package 122
+CI #2000 SUCCESS; F-06=1 by actual display adapter preserving open settings/video/input through measured landscape/fold/compact transitions. F=31/36=86.11%, C/F=74/79=93.67%. Editor timeline reflow clamp guard pending CI; F-07 remains partial until full editor state criterion evidence. No device claim.

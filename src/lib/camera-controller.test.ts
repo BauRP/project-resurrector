@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { cameraController, CameraBusyError, CameraUnavailableError, checkAppliedCameraSetting, focusPoint, focusPointInVideoPreview } from "./camera-controller";
+import { cameraController, CameraBusyError, CameraUnavailableError, checkAppliedCameraSetting, focusPoint, focusPointInVideoPreview, proportionalPreviewCover } from "./camera-controller";
 
 function camera() {
   const track = {
@@ -225,4 +225,18 @@ describe("camera ownership and serialized settings", () => {
     finish();
     await vi.advanceTimersByTimeAsync(0);
   });
+});
+
+it("uses a uniform intrinsic video scale and centered crop across tablet portrait, landscape and narrow fold",()=>{
+ for(const [w,h] of [[700,1000],[888,680],[295,640]]){
+  const rect={left:40,top:60,width:w,height:h};
+  const cover=proportionalPreviewCover(rect,1920,1080)!;
+  expect(cover.width/cover.height).toBeCloseTo(16/9,8);
+  expect(cover.width).toBeGreaterThanOrEqual(w);
+  expect(cover.height).toBeGreaterThanOrEqual(h);
+  expect(focusPoint(rect,1920,1080,40+w/2,60+h/2).x).toBeCloseTo(.5);
+  expect(focusPoint(rect,1920,1080,40+w/2,60+h/2).y).toBeCloseTo(.5);
+ }
+ expect(proportionalPreviewCover({left:0,top:0,width:0,height:640},1920,1080)).toBeNull();
+ expect(focusPoint({left:0,top:0,width:1e308,height:1e308},1e-308,1e-308,5,5)).toEqual({x:.5,y:.5});
 });

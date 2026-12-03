@@ -135,3 +135,6 @@ CI #1998 SUCCESS. T-11/T-12/T-13 = 1 по исполняемому production DO
 
 ### 2026-12-03 — пакет 121
 CI #1999 SUCCESS. T=16/18=88,89% без дельты. Реальная camera-screen geometry now bounds separate preview/HUD and control/settings rail within shifted viewport; compact fallback if narrower than 600px or height below 220px. T-08 candidate pending CI; T-07/T-17 remain partial. No OEM/device claim.
+
+### 2026-12-03 — пакет 122
+CI #2000 SUCCESS. T-08=1 по прямому production display adapter с раздельными измеренными preview/HUD и settings/control rail, сохранением video node и настроек. T=16,5/18=91,67% (+2,78 п.п.). Пропорциональный расчёт cover для touch focus теперь выделен в production helper и проверяется в трёх формах окна, T-07 кандидат после CI; визуальная OEM проверка отдельно. T-01/T-17 остаются частичными.
