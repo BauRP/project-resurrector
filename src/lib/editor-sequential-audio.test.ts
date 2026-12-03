@@ -320,3 +320,15 @@ it("stretches bounded WAV source ranges at four tempos in both directions withou
   await expect(readWindowedWavAudio(source.windowed,2.5,3.5,audio,100,guard)).rejects.toThrow();
  }
 });
+
+it("does not accept premature streaming EOF merely because video reached the cut",()=>{
+ for(const speed of [.25,.5,1,2,4]){
+  const part={mediaId:"sound",start:2,in:10,out:14,speed};
+  const end=2+4/speed;
+  expect(streamingAudioInSync(part,end,14,true)).toBe(true);
+  expect(streamingAudioInSync(part,end,14-.20*speed,true)).toBe(false);
+  expect(streamingAudioInSync(part,end-.20,14,true)).toBe(false);
+  expect(streamingAudioInSync(part,end-.05,14-.05*speed,true)).toBe(true);
+  expect(streamingAudioInSync(part,Infinity,14,true)).toBe(false);
+ }
+});

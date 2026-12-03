@@ -68,7 +68,14 @@ export function streamingAudioCoversInterval(part:SequentialAudioPart,start:numb
 }
 export function streamingAudioInSync(part:SequentialAudioPart,timelineTime:number,sourceTime:number,ended:boolean):boolean{
  const expected=streamingAudioSourceTime(part,timelineTime),speed=part.speed??1;
- return Number.isFinite(sourceTime)&&Number.isFinite(expected)&&Number.isFinite(speed)&&speed>=.25&&speed<=4&&Math.abs(sourceTime-expected)/speed<=.25&&(!ended||expected+.12>=part.out);
+ if(![timelineTime,sourceTime,expected,speed,part.in,part.out,part.start].every(Number.isFinite)||
+   speed<.25||speed>4||part.in<0||part.out<=part.in||part.start<0||part.reverse||
+   Math.abs(sourceTime-expected)/speed>.25)return false;
+ // End-of-file is valid only when BOTH the timeline and real source have
+ // reached the selected trim, within the same timeline-relative tolerance.
+ // A decoder ending early is not cured by the video reaching its final cut.
+ return !ended||(Math.abs(part.out-expected)/speed<=.12&&
+   Math.abs(part.out-sourceTime)/speed<=.12);
 }
 export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);

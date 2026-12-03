@@ -57,6 +57,9 @@ jobs:
       - name: Check Android 9 WebView 69 JavaScript syntax
         run: node scripts/verify-android9-bundle.mjs
 
+      - name: Verify measured responsive controls in built app
+        run: bun scripts/verify-responsive-controls.mjs
+
       - name: Verify web output before Capacitor sync
         shell: bash
         run: |

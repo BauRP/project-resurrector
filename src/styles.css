@@ -2992,3 +2992,33 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-stacked-capture-controls="true"] .camera-record-dock .segmented-mini button {
   flex:1 1 44px;min-width:44px;max-width:100%;
 }
+
+/* Keep the header and settings rows usable when the measured cover cannot
+ * hold the brand and three editor actions side by side. Preserve ordering
+ * and the existing controls; only the ultra-narrow layout may wrap. */
+:root[data-stacked-capture-controls="true"] .app-header {
+  grid-template-columns:minmax(0,1fr);
+  gap:.25rem;
+  padding-inline:.25rem;
+}
+:root[data-stacked-capture-controls="true"] .app-header-actions {
+  flex-wrap:wrap;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+}
+:root[data-stacked-capture-controls="true"] .app-header-actions button {
+  min-height:44px;min-width:44px;max-width:100%;
+}
+:root[data-compact-controls="true"] .settings-fold-workspace .settings-item > *,
+:root[data-large-text="true"] .settings-fold-workspace .settings-item > * {
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
+:root[data-compact-controls="true"] .settings-fold-workspace .theme-seg,
+:root[data-large-text="true"] .settings-fold-workspace .theme-seg {
+  flex-wrap:wrap;min-width:0;max-width:100%;
+}
+:root[data-compact-controls="true"] .settings-fold-workspace .theme-seg button,
+:root[data-large-text="true"] .settings-fold-workspace .theme-seg button {
+  flex:1 1 44px;min-width:44px;min-height:44px;
+}

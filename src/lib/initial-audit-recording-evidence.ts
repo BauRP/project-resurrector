@@ -61,7 +61,13 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
      "foldObservations","foldPostureChanges","foldGeometryOnlyChanges","foldChangesWhilePaused",
      "foldCheckpointsOmitted","foldObserverGap","sensorTimestampMissingEvents",
      "sensorTimestampDiscontinuities","cameraCaptureFailureEvents","cameraCallbackStallEpisodes"]){
-     const value=row[field];if(typeof value!=="boolean"&&(typeof value!=="number"||!Number.isFinite(value)))continue;
+     const value=row[field];
+     if(value===undefined||value===null)continue; // missing historical evidence
+     // Explicit malformed evidence in a versioned finalized row is not
+     // equivalent to a missing legacy field. Reject this capture identity.
+     if(typeof value!=="boolean"&&(typeof value!=="number"||!Number.isFinite(value))){
+      conflicts.add(id);continue;
+     }
      if(known.has(field)&&known.get(field)!==value)conflicts.add(id);known.set(field,value);
     }
     measurements.set(id,known);

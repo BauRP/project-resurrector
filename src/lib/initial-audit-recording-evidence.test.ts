@@ -157,3 +157,11 @@ it("rejects contradictory final states and fold inspection of one capture but pr
  }
  expect(match([observed,{...observed,captureId:2,state:"saved_interrupted"}])[0]?.state).toBe("recorded");
 });
+
+it("does not let a valid duplicate hide malformed explicit finalized inspection data",()=>{
+ for(const corrupt of [{mp4SampledFps:"30"},{mp4FoldProbes:"1"},{foldObserverGap:"false"},{mp4VideoSamples:NaN}]){
+  expect(match([row,{...row,...corrupt}])).toEqual([]);
+  expect(match([{...row,...corrupt},row])).toEqual([]);
+ }
+ expect(match([row,{...row,captureId:2,mp4SampledFps:"30"}])[0]?.state).toBe("recorded");
+});
