@@ -617,3 +617,11 @@ it("keeps four-pane roles aligned across subpixel vertical jitter and rejects ho
  expect(fourPaneCameraLayout(panes)).toEqual({preview:panes[0],hud:panes[1],settings:panes[2],controls:panes[3]});
  expect(fourPaneCameraLayout([{...panes[0]!,width:280},panes[1]!,{...panes[2]!,width:280},panes[3]!])).toBeNull();
 });
+
+it("uses shell-relative navigation coordinates for measured quad and tabletop controls",()=>{
+ const code=readFileSync("src/lib/display-topology.ts","utf8");
+ const css=readFileSync("src/styles.css","utf8");
+ expect(code).toContain("const navPane=quad?.controls??(tabletop?horizontal?.controls:null)");
+ expect(code).toContain('Math.max(0,navLeft-shellLeft)+"px"');
+ expect(css).toContain('[data-camera-tabletop="true"][data-fold-surface="camera"] .app-shell > .bottom-nav');
+});

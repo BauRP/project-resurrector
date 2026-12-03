@@ -59,3 +59,14 @@ it("upgrades only the exact retained WebM and preserves its Downloads receipt",(
  expect(recordDiagnosticExportSampling(original)).toEqual({...original,verifiedSeekFrames:2});
  expect(readDiagnosticExportObservations()).toEqual([{...original,verifiedSeekFrames:2}]);
 });
+
+it("rejects conflicting evidence for the same saved export even across a newer independent render",()=>{
+ const first=exported({outputClipId:"native-diagnostic-export-7-110"});
+ const second=exported({outputClipId:"native-diagnostic-export-7-130",checkedAt:130,outputBytes:65000});
+ installStorage({[EXPORT_OBSERVATION_KEY]:[first,second]});
+ expect(readDiagnosticExportObservations()).toEqual([second]);
+ installStorage({[EXPORT_OBSERVATION_KEY]:[first,second,{...first,outputBytes:62000},exported({captureId:8,checkedAt:150})]});
+ expect(readDiagnosticExportObservations()).toEqual([exported({captureId:8,checkedAt:150})]);
+ installStorage({[EXPORT_OBSERVATION_KEY]:[first,{...first,verifiedSeekFrames:2,downloadsVerifiedAt:140}]});
+ expect(readDiagnosticExportObservations()).toEqual([{...first,verifiedSeekFrames:2,downloadsVerifiedAt:140}]);
+});

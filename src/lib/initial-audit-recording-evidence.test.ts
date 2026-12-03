@@ -38,7 +38,7 @@ describe("prepare the next real native diagnostic recording",()=>{
  });
  it("does not schedule a recording outside the selectable 60-size catalog",()=>{
   const sizes=Array.from({length:60},(_,i)=>(320+i*2)+"x240");
-  const bounded={...profile,sizes:[...sizes,...profile.sizes],videoOutputSizes:[...sizes.map((_,i)=>({width:320+i*2,height:240,theoreticalMaxFps:30})),...profile.videoOutputSizes]};
+  const bounded={...profile,sizes:[...sizes,...profile.sizes],videoOutputSizes:[...sizes.map((_,i)=>({width:320+i*2,height:240,theoreticalMaxFps:30})),...(profile.videoOutputSizes??[])]};
   expect(nextInitialAuditRecordingMode(plan,{entries:[],omittedEarlier:0,maxEntries:24},[bounded],"rear")).toBeNull();
  });
  it("refuses stale, disconnected or non-AVC candidates",()=>{

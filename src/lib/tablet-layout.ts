@@ -86,3 +86,11 @@ export function tabletCameraRailWidth(layout:TabletLayout,visibleWidth:number):n
  if(layout!=="landscape"||!Number.isFinite(visibleWidth)||visibleWidth<600)return null;
  return Math.round(Math.min(360,Math.max(200,visibleWidth*.26),visibleWidth*.36));
 }
+
+/** Center the bottom navigation within the visible tablet window, not the
+ * hidden portion behind a shifted or floating viewport. */
+export function tabletNavigationBounds(layout:TabletLayout,visibleLeft:number,visibleWidth:number):{left:number;width:number}|null{
+ if(layout==="none"||!Number.isFinite(visibleLeft)||visibleLeft<0||!Number.isFinite(visibleWidth)||visibleWidth<600)return null;
+ const width=Math.min(840,visibleWidth);
+ return {left:visibleLeft+(visibleWidth-width)/2,width};
+}

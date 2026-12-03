@@ -45,7 +45,8 @@ export function validExportObservation(v:unknown):v is DiagnosticExportObservati
 }
 export function readDiagnosticExportObservations():DiagnosticExportObservation[]{
  return readUniqueRows(EXPORT_OBSERVATION_KEY,validExportObservation,(a,b)=>
-  a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps);
+  a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps,
+  ()=>true,row=>row.outputClipId?[row.outputClipId,JSON.stringify([row.outputBytes,row.outputWidth,row.outputHeight,row.checkedAt])]:null);
 }
 
 /** One native capture contributes at most one row to each coverage stage.
@@ -54,6 +55,7 @@ export function readDiagnosticExportObservations():DiagnosticExportObservation[]
 function readUniqueRows<T extends {captureId:number;cameraId:string;width:number;height:number;fps:number;checkedAt:number}>(
  storageKey:string,validate:(value:unknown)=>value is T,sameIdentity:(a:T,b:T)=>boolean,
  eligible:(row:T)=>boolean=()=>true,
+ exactFileIdentity?:(row:T)=>[string,string]|null,
 ):T[]{
  try{
   const raw=localStorage.getItem(storageKey);
@@ -61,11 +63,15 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
   const parsed:unknown=JSON.parse(raw);
   if(!Array.isArray(parsed))return [];
   const identities=new Map<number,T>(),byCapture=new Map<number,T>(),conflicted=new Set<number>();
+  const fileIdentities=new Map<string,string>();
   for(const value of parsed.slice(-256)){
    if(!validate(value))continue;
    if(conflicted.has(value.captureId))continue;
    const identity=identities.get(value.captureId);
-   if(identity&&!sameIdentity(identity,value)){
+   const file=exactFileIdentity?.(value);
+   const conflictingFile=!!file&&fileIdentities.has(file[0])&&fileIdentities.get(file[0])!==file[1];
+   if(file)fileIdentities.set(file[0],file[1]);
+   if(conflictingFile||(identity&&!sameIdentity(identity,value))){
     byCapture.delete(value.captureId);identities.delete(value.captureId);conflicted.add(value.captureId);continue;
    }
    identities.set(value.captureId,value);

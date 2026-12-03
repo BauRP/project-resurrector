@@ -200,3 +200,13 @@ it("accepts readonly physical declarations and filters malformed members before 
  expect(declaredPhysicalCameraMembers(logical,[logical,{cameraId:"wide"}])).toEqual([{id:"wide",publicId:true},{id:"tele",publicId:false}]);
  expect(cameraCatalogSummary([logical,{cameraId:"wide"}])).toMatchObject({logicalGroupsWithMembers:1,declaredPhysicalIdCount:2,separatelyListedPhysicalIdCount:1,physicalOnlyIdCount:1});
 });
+
+it("stops checking vendor output timing once sixty unique selectable sizes have been found",()=>{
+ const sizes=Array.from({length:90},(_,i)=>(320+i*2)+"x240");
+ const outputs=sizes.map((_,i)=>({width:320+i*2,height:240,theoreticalMaxFps:30}));
+ let reads=0;
+ const profile={sizes,fpsRanges:["24-30"],get videoOutputSizes(){reads++;return outputs;}};
+ expect(nativeResolutionCandidates(profile)).toEqual(sizes.slice(0,60));
+ // nativeFpsCandidates reads the output array twice per accepted size.
+ expect(reads).toBe(120);
+});

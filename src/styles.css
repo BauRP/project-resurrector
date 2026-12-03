@@ -2399,3 +2399,19 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   width: var(--camera-control-pane-width) !important;
   max-width: 100%;
 }
+
+/* Use the shared measured viewport for tablet navigation; retain the
+ * existing centered fallback before the first adapter measurement. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .bottom-nav,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .bottom-nav {
+  left: var(--tablet-nav-left, 0px);
+  width: var(--tablet-nav-width, min(100%, 840px));
+  right: auto;
+  margin-inline: 0;
+}
+[data-camera-split="quad"][data-fold-surface="camera"] .app-shell > .bottom-nav,
+[data-camera-tabletop="true"][data-fold-surface="camera"] .app-shell > .bottom-nav {
+  left: var(--camera-side-nav-left, 0px) !important;
+  width: var(--camera-control-pane-width, 100%) !important;
+  max-width: 100%;
+}

@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {readFileSync} from "node:fs";
-import {tabletLayoutForWindow as decide,tabletCameraRailWidth,tabletEditorMonitorWidth} from "./tablet-layout";
+import {tabletLayoutForWindow as decide,tabletCameraRailWidth,tabletEditorMonitorWidth,tabletNavigationBounds} from "./tablet-layout";
 
 it("computes measured 16:9 monitor limits in both orientations and suppresses stale compact geometry",()=>{
  expect(tabletEditorMonitorWidth("landscape",800,600)).toBe(540);
@@ -253,4 +253,12 @@ it("uses compact tablet controls for corrupt negative viewport dimensions and re
  for(const bad of [{visibleWidth:-1},{visibleHeight:-1},{visibleScale:-1}])expect(decide({...base,...bad})).toBe("none");
  expect(decide(base)).toBe("landscape");
  expect(decide({...base,visibleWidth:0})).toBe("landscape");
+});
+
+it("centers tablet navigation inside measured visible geometry and restores ordinary controls on compact windows",()=>{
+ expect(tabletNavigationBounds("landscape",0,1280)).toEqual({left:220,width:840});
+ expect(tabletNavigationBounds("portrait",100,700)).toEqual({left:100,width:700});
+ expect(tabletNavigationBounds("landscape",120,960)).toEqual({left:180,width:840});
+ expect(tabletNavigationBounds("none",0,800)).toBeNull();
+ expect(tabletNavigationBounds("portrait",0,599)).toBeNull();
 });

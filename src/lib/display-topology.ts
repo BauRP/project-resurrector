@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { FOLD_EVENT, rememberActiveFoldSnapshot, forgetActiveFoldSnapshot } from "./fold-recording-evidence";
-import { tabletLayoutForWindow, tabletCameraRailWidth, tabletEditorMonitorWidth, tabletSettingsColumns } from "./tablet-layout";
+import { tabletLayoutForWindow, tabletCameraRailWidth, tabletEditorMonitorWidth, tabletSettingsColumns, tabletNavigationBounds } from "./tablet-layout";
 export interface FoldFeature {
   leftPx: number; topPx: number; rightPx: number; bottomPx: number;
   orientation: string; state: string; occlusion: string; separating: boolean;
@@ -494,6 +494,9 @@ export function startDisplayAdaptation(): () => void {
     writeCss("--app-visible-width",usableWidth+"px");
     const rail=tabletCameraRailWidth(tabletMode,usableWidth);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
+    const nav=tabletNavigationBounds(tabletMode,visibleBounds.left,usableWidth);
+    if(nav){writeCss("--tablet-nav-left",nav.left+"px");writeCss("--tablet-nav-width",nav.width+"px");}
+    else {clearCss("--tablet-nav-left");clearCss("--tablet-nav-width");}
     const columns=tabletSettingsColumns(tabletMode,usableWidth);
     if(columns!==null)writeCss("--tablet-settings-columns",columns===2?"repeat(2, minmax(0, 1fr))":"minmax(0, 1fr)");else clearCss("--tablet-settings-columns");
     const monitor=tabletEditorMonitorWidth(tabletMode,usableWidth,usableHeight);
@@ -520,6 +523,7 @@ export function startDisplayAdaptation(): () => void {
     forgetActiveFoldSnapshot(token);
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
     clearCss("--tablet-measured-rail-width");clearCss("--tablet-settings-columns");
+    clearCss("--tablet-nav-left");clearCss("--tablet-nav-width");
     for(const name of ["--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height"])clearCss(name);
     lastFoldSignature="untrusted";lastFoldRevision=-1;
     // Always clear stale CSS geometry, even after repeated invalid native
@@ -722,6 +726,16 @@ export function startDisplayAdaptation(): () => void {
       else clearCss(name);
     }
     const tabletop=horizontal?.kind==="tabletop"&&!quad;
+    // Navigation is a child of app-shell, not the camera viewport. In the
+    // quad and tabletop layouts use the actual control pane's horizontal
+    // intersection in shell coordinates, just as side/single layouts do.
+    const navPane=quad?.controls??(tabletop?horizontal?.controls:null);
+    if(navPane){
+      const navLeft=Math.max(shellLeft,navPane.left);
+      const navRight=Math.min(shellLeft+shellWidth,navPane.left+navPane.width);
+      writeCss("--camera-side-nav-left",Math.max(0,navLeft-shellLeft)+"px");
+      writeCss("--camera-control-pane-width",Math.max(0,navRight-navLeft)+"px");
+    }
     if(root.dataset["cameraTabletop"]!==(tabletop?"true":"false"))root.dataset["cameraTabletop"]=tabletop?"true":"false";
     const horizontalVars:Record<string,number>=horizontal?.kind==="tabletop"&&!quad?{
       "--camera-upper-top":horizontal.preview.top-cameraTop,
@@ -868,7 +882,7 @@ export function startDisplayAdaptation(): () => void {
     if (activeAdaptation === token) {
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
-      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-settings-columns","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
+      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-settings-columns","--tablet-nav-left","--tablet-nav-width","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
     }
   };
 }

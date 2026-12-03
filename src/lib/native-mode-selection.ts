@@ -21,7 +21,17 @@ export function nativeFpsCandidates(camera:Profile|null|undefined,size:string):n
  * Same catalog for the UI, saved choices and the pre-recording guard. */
 export function nativeResolutionCandidates(camera:Profile|null|undefined):string[]{
  if(!camera||!Array.isArray(camera.sizes))return [];
- return [...new Set(camera.sizes)].filter(size=>typeof size==="string"&&nativeFpsCandidates(camera,size).length>0).slice(0,60);
+ // Stop once the actual selectable limit is reached; do not rescan the
+ // remaining vendor sizes on every UI render or diagnostic queue refresh.
+ const result:string[]=[],seen=new Set<string>();
+ for(const size of camera.sizes){
+  if(typeof size!=="string"||seen.has(size))continue;
+  seen.add(size);
+  if(!nativeFpsCandidates(camera,size).length)continue;
+  result.push(size);
+  if(result.length===60)break;
+ }
+ return result;
 }
 export function validNativeSelection(camera:Profile|null|undefined,size:string,fps:number){
  if(!camera||!Array.isArray(camera.sizes))return {size:"",fps:0,choices:[] as number[]};
