@@ -23,7 +23,7 @@ import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
 import { editorMediaWorkQueue } from "@/lib/editor-media-work-queue";
 import { staleEditorProxyIds, type EditorProxyHandle } from "@/lib/editor-proxy-url-lifecycle";
 import { restoreViewState } from "@/lib/fold-ui-recovery";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Captions, ChevronDown, FilePlus2, ListVideo, ListMusic, Crop, Check, Minus, Pause, Play, Plus, Rewind, Scissors, SkipBack, SkipForward, Trash2, Type, Unlink, Eye, EyeOff, Volume2, VolumeX, X, ScrollText, Pin, PinOff, Blend, RectangleHorizontal } from "lucide-react";
@@ -327,6 +327,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [pinTl,setPinTl]=useState(()=>initialEditorProject.pinTimeline??false);
   const [thumbs, setThumbs] = useState<Record<string, string[]>>({});
   const [panel, setPanel] = useState<"transitions" | "color" | "audio" | null>(()=>initialEditorProject.editorPanel??null);
+  const toolsId = useId();
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const [reverseStatus,setReverseStatus]=useState<{id:string;message:string}|null>(null);
   const reportReverseStatus=useCallback((id:string,message:string)=>setReverseStatus({id,message}),[]);
@@ -1304,10 +1305,10 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     {importErr && <p role="alert" className="text-[10px] text-warning">{importErr}</p>}
     <AnimatePresence>{selItem && <motion.div initial={{ opacity: 0, y: 12, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12 }} transition={{ type: "spring", stiffness: 420, damping: 34 }} className="glass-panel space-y-3 rounded-xl p-3">
       <div className="flex items-center justify-between"><b className="flex items-center gap-1"><HelpDot id="inspector" />Инспектор · {selItem.kind === "video" ? "Video" : "Audio"}</b><button aria-label="Снять выделение" onClick={() => setSelected(null)}><X className="size-4" /></button></div>
-      <div className="flex flex-wrap gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 4].map((sp) => <Button key={sp} size="sm" variant={fx.speed === sp ? "default" : "outline"} onClick={() => applyFx({ speed: sp })}>{sp}×</Button>)}
-        <Button size="sm" variant={fx.reverse ? "default" : "outline"} onClick={() => applyFx({ reverse: !fx.reverse })}>⟲ Реверс</Button></div>
+      <div className="flex flex-wrap gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 4].map((sp) => <Button key={sp} size="sm" variant={fx.speed === sp ? "default" : "outline"} aria-pressed={fx.speed === sp} onClick={() => applyFx({ speed: sp })}>{sp}×</Button>)}
+        <Button size="sm" variant={fx.reverse ? "default" : "outline"} aria-pressed={!!fx.reverse} onClick={() => applyFx({ reverse: !fx.reverse })}>⟲ Реверс</Button></div>
       {selItem.kind==="audio"&&selItem.reverse&&<p className="text-xs text-muted-foreground break-words">{reverseStatus?.id===selItem.id?reverseStatus.message:"Обратный звук: предпросмотр коротких клипов, до трёх одновременно. Длинные клипы проверяются при экспорте."}</p>}
-      <select value={fx.look} onChange={(e) => applyFx({ look: e.target.value })} className="w-full rounded-md border border-border bg-secondary px-2 py-1.5">{Object.keys(LOOKS).map((l) => <option key={l}>{l}</option>)}</select>
+      <select aria-label="Цветовой стиль клипа" value={fx.look} onChange={(e) => applyFx({ look: e.target.value })} className="w-full rounded-md border border-border bg-secondary px-2 py-1.5">{Object.keys(LOOKS).map((l) => <option key={l}>{l}</option>)}</select>
       <Fs label="Масштаб" v={fx.scale} min={50} max={200} on={(scale) => applyFx({ scale })} dis={false} />
       <Fs label="Позиция X" v={fx.posX} min={-50} max={50} on={(posX) => applyFx({ posX })} dis={false} />
       <Fs label="Прозрачность" v={fx.opacity} min={0} max={100} on={(opacity) => applyFx({ opacity })} dis={false} />
@@ -1327,15 +1328,15 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       <Button size="sm" variant="outline" className="w-full" onClick={() => { setOverlays((o) => o.filter((x) => x.id !== editOverlay.id)); setEditing(null); }}><Trash2 />Удалить</Button>
     </motion.div>}</AnimatePresence>
     <div className="editor-side-tools -mx-1 rounded-lg bg-card p-1.5">
-      <div className="grid grid-cols-3 gap-1" role="tablist">{([["transitions", "Переходы"], ["color", "Цвет"], ["audio", "Звук"]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={panel === id} onClick={() => setPanel((p) => p === id ? null : id)} className={`editor-tab ${panel === id ? "active" : ""}`}>{label}</button>)}</div>
+      <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Инструменты редактора">{([["transitions", "Переходы"], ["color", "Цвет"], ["audio", "Звук"]] as const).map(([id, label]) => <button key={id} role="tab" id={`${toolsId}-${id}`} aria-controls={panel===id?`${toolsId}-panel`:undefined} aria-selected={panel === id} onClick={() => setPanel((p) => p === id ? null : id)} className={`editor-tab ${panel === id ? "active" : ""}`}>{label}</button>)}</div>
       {/* Avoid overlapping decoder-heavy Audio and Transition panels inside Android
        WebView: retain the exact controls, but do not animate/remount the whole
        panel on every switch. Desktop web keeps the original transitions. */}
-      <AnimatePresence initial={false}>{panel && <motion.div role="tabpanel" initial={nativeWebView ? false : { opacity: 0, y: -6 }} animate={nativeWebView ? { opacity: 1 } : { opacity: 1, y: 0 }} exit={nativeWebView ? { opacity: 1 } : { opacity: 0, y: -6 }} transition={{ duration: nativeWebView ? 0 : .18, ease: [0.32, 0.72, 0, 1] }} className="overflow-hidden"><motion.div key={nativeWebView ? "native-editor-panel" : panel} initial={nativeWebView ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: nativeWebView ? 0 : .15 }} className="min-h-56 px-1.5 pb-2 pt-3">
+      <AnimatePresence initial={false}>{panel && <motion.div role="tabpanel" id={`${toolsId}-panel`} aria-labelledby={`${toolsId}-${panel}`} initial={nativeWebView ? false : { opacity: 0, y: -6 }} animate={nativeWebView ? { opacity: 1 } : { opacity: 1, y: 0 }} exit={nativeWebView ? { opacity: 1 } : { opacity: 0, y: -6 }} transition={{ duration: nativeWebView ? 0 : .18, ease: [0.32, 0.72, 0, 1] }} className="overflow-hidden"><motion.div key={nativeWebView ? "native-editor-panel" : panel} initial={nativeWebView ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: nativeWebView ? 0 : .15 }} className="min-h-56 px-1.5 pb-2 pt-3">
         {(panel !== "color" || selItem?.kind === "video") && <div className="mb-1 flex justify-end"><HelpDot id={panel} /></div>}
-        {panel === "transitions" && <><div className="flex min-h-40 gap-2">
-          <div className="flex w-24 shrink-0 flex-col gap-1">{TRANSITION_CATS.map((c) => <button key={c.id} onClick={() => setTrCat(c.id)} className={`rounded-md px-2 py-2 text-start text-[11px] ${trCat === c.id ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{c.label}</button>)}</div>
-          <div className="grid flex-1 grid-cols-2 content-start gap-1.5">{TRANSITION_CATS.find((c) => c.id === trCat)!.items.map(([id, label]) => <div key={id} onPointerDown={startTrDrag(id)} className="flex cursor-grab select-none flex-col items-center gap-1 rounded-md border border-border bg-secondary px-1 py-2 text-center text-[10px] [touch-action:none]"><Blend className="size-4" />{label}<button type="button" disabled={!selectedTransitionTarget} aria-label={`Применить переход ${label} после выбранного клипа`} onPointerDown={event=>event.stopPropagation()} onClick={()=>applySelectedTransition(id)} className="min-h-11 w-full rounded border border-border px-1 py-1 disabled:opacity-40">Применить</button></div>)}</div>
+        {panel === "transitions" && <><div className="editor-transition-layout flex min-h-40 gap-2">
+          <div className="editor-transition-categories flex w-24 shrink-0 flex-col gap-1">{TRANSITION_CATS.map((c) => <button key={c.id} aria-pressed={trCat === c.id} onClick={() => setTrCat(c.id)} className={`rounded-md px-2 py-2 text-start text-[11px] ${trCat === c.id ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{c.label}</button>)}</div>
+          <div className="editor-transition-choices grid flex-1 grid-cols-2 content-start gap-1.5">{TRANSITION_CATS.find((c) => c.id === trCat)!.items.map(([id, label]) => <div key={id} onPointerDown={startTrDrag(id)} className="flex cursor-grab select-none flex-col items-center gap-1 rounded-md border border-border bg-secondary px-1 py-2 text-center text-[10px] [touch-action:none]"><Blend className="size-4" />{label}<button type="button" disabled={!selectedTransitionTarget} aria-label={`Применить переход ${label} после выбранного клипа`} onPointerDown={event=>event.stopPropagation()} onClick={()=>applySelectedTransition(id)} className="min-h-11 w-full rounded border border-border px-1 py-1 disabled:opacity-40">Применить</button></div>)}</div>
         </div>
         <p className="mt-2 text-[10px] text-muted-foreground">Перетащите переход на стык двух видеоклипов или выберите первый клип и нажмите «Применить».</p>
         {dropErr && <p role="alert" className="mt-1 text-[10px] text-warning">{dropErr}</p>}

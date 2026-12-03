@@ -2540,3 +2540,99 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
   white-space:normal;
   overflow-wrap:anywhere;
 }
+
+/* Package 124: reflow adaptive controls without changing preview, recording,
+ * project state, or the compact phone layout. Keep the timeline's intentional
+ * horizontal scrolling. Use explicit selectors for older Android WebViews. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row,
+[data-separating-fold="true"] .camera-settings-sheet .camera-setting-row {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row > span,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row > div,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet .inline-flex,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row > span,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet .camera-setting-row > div,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet .inline-flex,
+[data-separating-fold="true"] .camera-settings-sheet .camera-setting-row > span,
+[data-separating-fold="true"] .camera-settings-sheet .camera-setting-row > div,
+[data-separating-fold="true"] .camera-settings-sheet .inline-flex {
+  min-width:0;max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet button,
+[data-separating-fold="true"] .camera-settings-sheet button {
+  height:auto;min-height:44px;min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet select,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .camera-settings-sheet textarea,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet select,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .camera-settings-sheet textarea,
+[data-separating-fold="true"] .camera-settings-sheet select,
+[data-separating-fold="true"] .camera-settings-sheet textarea {
+  min-width:0;max-width:100%;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transport,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-zoom-controls,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transport,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-zoom-controls,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg,
+[data-fold-workspace="pane"] .editor-transport,
+[data-fold-workspace="pane"] .editor-zoom-controls,
+[data-fold-workspace="pane"] .settings-fold-workspace .theme-seg {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transport button,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-zoom-controls button,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-timeline-tools button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transport button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-zoom-controls button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-timeline-tools button,
+[data-fold-workspace="pane"] .editor-transport button,
+[data-fold-workspace="pane"] .editor-zoom-controls button,
+[data-fold-workspace="pane"] .editor-timeline-tools button {
+  min-width:44px;min-height:44px;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-timeline-tools,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-timeline-tools,
+[data-fold-workspace="pane"] .editor-timeline-tools {
+  grid-template-columns:repeat(auto-fit,minmax(44px,1fr));min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transition-layout,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transition-layout,
+[data-fold-workspace="pane"] .editor-transition-layout {
+  flex-wrap:wrap;min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transition-categories,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transition-categories,
+[data-fold-workspace="pane"] .editor-transition-categories {
+  flex:1 1 6rem;max-width:100%;min-width:0;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transition-choices,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transition-choices,
+[data-fold-workspace="pane"] .editor-transition-choices {
+  flex:3 1 10rem;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transition-categories button,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .editor-transition-choices button,
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transition-categories button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-transition-choices button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg button,
+[data-fold-workspace="pane"] .editor-transition-categories button,
+[data-fold-workspace="pane"] .editor-transition-choices button,
+[data-fold-workspace="pane"] .settings-fold-workspace .theme-seg button {
+  min-height:44px;height:auto;min-width:0;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg button,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace .theme-seg button,
+[data-fold-workspace="pane"] .settings-fold-workspace .theme-seg button {
+  flex:1 1 6rem;
+}
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace .settings-item select,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace .settings-item select,
+[data-fold-workspace="pane"] .settings-fold-workspace .settings-item select {
+  max-width:100%;min-width:0;
+}

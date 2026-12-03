@@ -136,6 +136,17 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
   const [hud, setHud] = useState<Hud>(null);
   const [sheet, setSheet] = useState(false);
   const clean = s.cleanFrame;
+  const sheetTrigger = useRef<HTMLButtonElement>(null);
+  const sheetClose = useRef<HTMLButtonElement>(null);
+  const closeCameraSheet = () => {
+    setSheet(false);
+    sheetTrigger.current?.focus({preventScroll:true});
+  };
+  // This is a non-modal settings region: do not trap focus or mask the
+  // recording controls. A fold/resize must not steal focus from a field.
+  useEffect(() => {
+    if (sheet && !clean) sheetClose.current?.focus({preventScroll:true});
+  }, [sheet, clean]);
 
   useEffect(() => {
     // Battery and storage are ALWAYS collected, including solo mode.
@@ -1127,10 +1138,10 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     <div className="camera-hud absolute inset-x-2 top-2 z-20 flex items-start gap-1.5">
       {!clean && <div className="camera-hud-controls scrollbar-none flex min-w-0 flex-1 gap-1">
         <span className="hud-chip"><span className={`h-1.5 w-1.5 rounded-full ${cameraState === "live" ? "bg-status" : "bg-warning"}`} />{cameraState === "live" ? t("live") : !previewRequested ? "СИМ" : cameraState === "loading" ? "…" : "НЕТ КАМЕРЫ"}</span>
-        <button className={`hud-chip ${hud === "shutter" ? "active" : ""}`} onClick={() => toggleHud("shutter")}>{s.shutter}s</button>
-        <button className={`hud-chip ${hud === "iso" ? "active" : ""} ${camCaps && !camCaps.iso ? "opacity-40" : ""}`} onClick={() => toggleHud("iso")}>ISO {s.capture.iso ?? "A"}</button>
-        <button className={`hud-chip ${hud === "wb" ? "active" : ""}`} onClick={() => toggleHud("wb")}>WB {s.wbKelvin ? `${s.wbKelvin}K` : "A"}</button>
-        <button className={`hud-chip ${hud === "grid" ? "active" : ""}`} onClick={() => toggleHud("grid")}>#{gridName}</button>
+        <button className={`hud-chip ${hud === "shutter" ? "active" : ""}`} aria-expanded={hud === "shutter"} aria-label={`Выдержка: ${s.shutter}`} onClick={() => toggleHud("shutter")}>{s.shutter}s</button>
+        <button className={`hud-chip ${hud === "iso" ? "active" : ""} ${camCaps && !camCaps.iso ? "opacity-40" : ""}`} aria-expanded={hud === "iso"} aria-label={`ISO: ${s.capture.iso ?? "Авто"}`} onClick={() => toggleHud("iso")}>ISO {s.capture.iso ?? "A"}</button>
+        <button className={`hud-chip ${hud === "wb" ? "active" : ""}`} aria-expanded={hud === "wb"} aria-label={`Баланс белого: ${s.wbKelvin ?? "Авто"}`} onClick={() => toggleHud("wb")}>WB {s.wbKelvin ? `${s.wbKelvin}K` : "A"}</button>
+        <button className={`hud-chip ${hud === "grid" ? "active" : ""}`} aria-expanded={hud === "grid"} aria-label={`Сетка: ${gridName}`} onClick={() => toggleHud("grid")}>#{gridName}</button>
         <button className={`hud-chip ${meterOk ? "" : "opacity-40"}`} title={meterOk ? `Замер: ${meterLabel}` : "Камера не поддерживает выбор точки замера"} aria-label={`Режим замера: ${meterLabel}`} onClick={() => s.set({ meterMode: s.meterMode === "matrix" ? "center" : s.meterMode === "center" ? "spot" : "matrix" })}>{meterIcon}</button>
       </div>}
       <div className="ms-auto flex shrink-0 items-center gap-1.5"><button aria-label="ИИ-ассистент" aria-pressed={s.aiEnabled} title={s.aiEnabled ? `ИИ включён (${aiEngine === "native" ? "ML Kit" : faceDetectorAvailable() ? "браузер: лица" : "браузер: без детектора лиц"})` : "Включить ИИ"} onClick={() => s.set({ aiEnabled: !s.aiEnabled })} className={`hud-chip shrink-0 ${s.aiEnabled ? "active" : ""}`}><Sparkles className="size-3.5" />AI</button><button aria-label={clean ? "Показать интерфейс" : "Режим чистого кадра"} title="Режим чистого кадра" onClick={() => { setHud(null); setSheet(false); s.set({ cleanFrame: !clean }); }} className={`hud-chip shrink-0 ${clean ? "opacity-60" : ""}`}>{clean ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}</button></div>
@@ -1158,20 +1169,20 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
     {!clean && <div className="absolute inset-x-3 bottom-[12.25rem] z-10"><FocusRail stream={stream} />{focusWarning && <p role="alert" className="glass-panel rounded-lg px-3 py-2 text-center text-xs">Ручной фокус: камера не сообщает диапазон фокусировки</p>}{focusError && <p role="status" className="glass-panel rounded-lg px-3 py-2 text-center text-xs">{focusError}</p>}</div>}
 
     {/* Settings sheet with accordions */}
-    <AnimatePresence>{sheet && !clean && <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 34 }} role="region" aria-label="Параметры камеры" id="camera-settings-panel" className="camera-settings-sheet glass-panel absolute inset-x-2 bottom-2 top-2 z-30 overflow-y-auto overscroll-contain rounded-2xl p-2 text-xs">
-      <div className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 flex items-center justify-between bg-card px-3 py-2"><b className="text-xs">Параметры</b><button aria-label="Закрыть параметры" onClick={() => setSheet(false)} className="rounded-full p-1 text-muted-foreground hover:text-foreground"><X className="size-4" /></button></div>
+    <AnimatePresence>{sheet && !clean && <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 34 }} role="region" aria-label="Параметры камеры" id="camera-settings-panel" onKeyDown={event=>{if(event.key==="Escape"&&!event.defaultPrevented&&!tipKey&&event.currentTarget.contains(event.target as Node)){event.preventDefault();event.stopPropagation();closeCameraSheet();}}} className="camera-settings-sheet glass-panel absolute inset-x-2 bottom-2 top-2 z-30 overflow-y-auto overscroll-contain rounded-2xl p-2 text-xs">
+      <div className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 flex items-center justify-between bg-card px-3 py-2"><b className="text-xs">Параметры</b><button ref={sheetClose} aria-label="Закрыть параметры" onClick={closeCameraSheet} className="rounded-full p-1 text-muted-foreground hover:text-foreground"><X className="size-4" /></button></div>
       <Accordion title="Инструменты кадра" defaultOpen>
         <div className="flex flex-wrap gap-1.5">
           {tools.map(([key, label, Icon]) => <span key={key} className="inline-flex items-center gap-0.5"><ToolButton active={s[key]} onTap={() => s.set({ [key]: !s[key] })} onLong={() => setTipKey(key)}><Icon />{t(label)}</ToolButton><HelpDot id={label} /></span>)}
-          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.eyeAF ? "default" : "outline"} title={faceDetectorAvailable() ? "Следящий автофокус по лицу/глазам" : "Следящий AF (детектор лиц в этом браузере недоступен — только AF-C)"} onClick={() => s.set({ eyeAF: !s.eyeAF })}><ScanFace />Трекинг / Глаза</Button><HelpDot id="track" /></span>
-          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.falseColor ? "default" : "outline"} onClick={() => s.set({ falseColor: !s.falseColor })}><Palette />Ложные цвета</Button><HelpDot id="falseColor" /></span>
-          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.audioUi ? "default" : "outline"} onClick={() => s.set({ audioUi: !s.audioUi })}><AudioLines />Звук‑метр</Button><HelpDot id="audioMeter" /></span>
-          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.dualCamera ? "default" : "outline"} disabled={cameraSwitchBlocked} onClick={() => s.set({ dualCamera: !s.dualCamera })}><Video />{t("dual")}</Button><HelpDot id="dual" /></span>
+          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.eyeAF ? "default" : "outline"} aria-pressed={s.eyeAF} title={faceDetectorAvailable() ? "Следящий автофокус по лицу/глазам" : "Следящий AF (детектор лиц в этом браузере недоступен — только AF-C)"} onClick={() => s.set({ eyeAF: !s.eyeAF })}><ScanFace />Трекинг / Глаза</Button><HelpDot id="track" /></span>
+          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.falseColor ? "default" : "outline"} aria-pressed={s.falseColor} onClick={() => s.set({ falseColor: !s.falseColor })}><Palette />Ложные цвета</Button><HelpDot id="falseColor" /></span>
+          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.audioUi ? "default" : "outline"} aria-pressed={s.audioUi} onClick={() => s.set({ audioUi: !s.audioUi })}><AudioLines />Звук‑метр</Button><HelpDot id="audioMeter" /></span>
+          <span className="inline-flex items-center gap-0.5"><Button size="sm" variant={s.dualCamera ? "default" : "outline"} aria-pressed={s.dualCamera} disabled={cameraSwitchBlocked} onClick={() => s.set({ dualCamera: !s.dualCamera })}><Video />{t("dual")}</Button><HelpDot id="dual" /></span>
         </div>
       </Accordion>
       <Accordion title="Объектив">
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-1.5"><LongPressLabel tipKey="anamorphic" onOpen={setTipKey}>{t("anamorphic")}</LongPressLabel><HelpDot id="anamorphic" /></span><div className="flex gap-1">{["off", "1.33x", "1.55x"].map((v) => <button key={v} onClick={() => s.set({ anamorphic: v })} className={`rounded-md px-2 py-1 ${s.anamorphic === v ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{v === "off" ? "Выкл" : v}</button>)}</div></div>
+          <div className="camera-setting-row flex items-center justify-between gap-2"><span className="flex items-center gap-1.5"><LongPressLabel tipKey="anamorphic" onOpen={setTipKey}>{t("anamorphic")}</LongPressLabel><HelpDot id="anamorphic" /></span><div className="flex gap-1">{["off", "1.33x", "1.55x"].map((v) => <button key={v} aria-pressed={s.anamorphic === v} onClick={() => s.set({ anamorphic: v })} className={`rounded-md px-2 py-1 ${s.anamorphic === v ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>{v === "off" ? "Выкл" : v}</button>)}</div></div>
           <MicroSlider label={<LongPressLabel tipKey="distortion" onOpen={setTipKey}>{t("lens")}</LongPressLabel>} help="distortion" value={s.distortion} v={s.distortion} min={-50} max={50} on={(distortion) => s.set({ distortion })} />
           <Button size="sm" variant={s.touchLocked ? "default" : "outline"} className="w-full" onPointerDown={() => s.set({ touchLocked: true })} onPointerUp={() => s.set({ touchLocked: false })} onPointerLeave={() => s.set({ touchLocked: false })}><Maximize /> {t("holdLock")}</Button>
         </div>
@@ -1186,7 +1197,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
         <ShootingModes stream={stream} rawNative={rawNative} rawCameras={rawCameras} />
       </Accordion>
       {s.aiEnabled && <Accordion title="ИИ‑фокус">
-        <div className="flex flex-wrap gap-1.5">{([["continuous", "AF‑C"], ["face", "Лицо"], ["hybrid_nearest_priority", "Ближайший объект"]] as const).map(([m, l]) => <Button key={m} size="sm" variant={s.focusModeAI === m ? "default" : "outline"} onClick={() => s.set({ focusModeAI: m })}>{l}</Button>)}</div>
+        <div className="flex flex-wrap gap-1.5">{([["continuous", "AF‑C"], ["face", "Лицо"], ["hybrid_nearest_priority", "Ближайший объект"]] as const).map(([m, l]) => <Button key={m} size="sm" variant={s.focusModeAI === m ? "default" : "outline"} aria-pressed={s.focusModeAI === m} onClick={() => s.set({ focusModeAI: m })}>{l}</Button>)}</div>
         <p className="mt-2 text-[10px] text-muted-foreground">Движок: {aiEngine === "native" ? "ML Kit (Android)" : faceDetectorAvailable() ? "детектор лиц браузера" : "в этом браузере детектор лиц недоступен — работает только непрерывный AF"}</p>
       </Accordion>}
       <Accordion title={t("teleprompter")}>
@@ -1203,7 +1214,7 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
       <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-3">
         <div className="mb-4 flex items-center justify-start gap-1.5">{!clean && <>
           <Button size="icon" variant="secondary" aria-label={t("switchCamera")} disabled={cameraState === "loading" || s.recording || (s.capMatrix && s.capMatrix.permissions.camera !== "not-requested" ? !s.capMatrix[s.facing === "rear" ? "front" : "rear"].available : false)} onClick={() => s.set({ facing: s.facing === "rear" ? "front" : "rear", capture: { ...s.capture, iso: null, focus: null, exposure: null }, wbKelvin: null })}><Camera /></Button>
-          <Button size="icon" variant={sheet ? "default" : "secondary"} aria-label="Параметры" aria-expanded={sheet} aria-controls={sheet?"camera-settings-panel":undefined} onClick={() => { setHud(null); setSheet(!sheet); }}><SlidersHorizontal /></Button>
+          <Button ref={sheetTrigger} size="icon" variant={sheet ? "default" : "secondary"} aria-label="Параметры" aria-expanded={sheet} aria-controls={sheet?"camera-settings-panel":undefined} onClick={() => { setHud(null); setSheet(!sheet); }}><SlidersHorizontal /></Button>
         </>}</div>
         <div className="flex flex-col items-center gap-2">{!clean && <>
           <div className="flex flex-col items-center pt-1"><CameraRecordingTimecode recording={s.recording} startedAt={s.recordingStartedAt} /></div>
@@ -1225,8 +1236,8 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
 export function TeleprompterControls() {
   const s = useCameraStore(); const { t } = useT();
   return <div className="space-y-3 text-xs">
-    <label className="flex items-center justify-between"><span>{t("teleprompter")}</span> <Switch checked={s.teleprompter} onCheckedChange={(teleprompter) => s.set({ teleprompter })} /></label>
-    <span className="flex items-center gap-1 text-muted-foreground">Текст<HelpDot id="promptText" /></span><textarea value={s.teleprompterText} onChange={(e) => s.set({ teleprompterText: e.target.value })} rows={3} placeholder="Текст для суфлёра" className="w-full resize-none rounded-md border border-border bg-secondary p-2 outline-none" />
+    <label className="flex items-center justify-between"><span>{t("teleprompter")}</span> <Switch aria-label={t("teleprompter")} checked={s.teleprompter} onCheckedChange={(teleprompter) => s.set({ teleprompter })} /></label>
+    <span className="flex items-center gap-1 text-muted-foreground">Текст<HelpDot id="promptText" /></span><textarea aria-label="Текст для суфлёра" value={s.teleprompterText} onChange={(e) => s.set({ teleprompterText: e.target.value })} rows={3} placeholder="Текст для суфлёра" className="w-full resize-none rounded-md border border-border bg-secondary p-2 outline-none" />
     <MicroSlider label={t("scrollSpeed")} help="promptSpeed" value={s.teleprompterSpeed} v={s.teleprompterSpeed} min={10} max={55} on={(teleprompterSpeed) => s.set({ teleprompterSpeed })} />
     <MicroSlider label={t("fontSize")} help="promptSize" value={s.teleprompterSize} v={s.teleprompterSize} min={14} max={48} on={(teleprompterSize) => s.set({ teleprompterSize })} />
   </div>;
@@ -1243,10 +1254,10 @@ export function Accordion({ title, help, defaultOpen = false, children }: { titl
 }
 
 function MicroSlider({ label, help, value, v, min, max, step = 1, on, onAuto }: { label: React.ReactNode; help?: string; value: React.ReactNode; v: number; min: number; max: number; step?: number; on: (v: number) => void; onAuto?: () => void }) {
-  return <div><div className="mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
+  return <div><div className="camera-setting-row mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1">{label}{help && <HelpDot id={help} />}</span><span className="flex items-center gap-2 font-mono text-muted-foreground">{value}{onAuto && <button onClick={onAuto} className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-primary">Авто</button>}</span></div><Slider value={[v]} min={min} max={max} step={step} onValueChange={([x = v]) => on(x)} /></div>;
 }
 function ToolButton({ active, onTap, onLong, children }: { active: boolean; onTap: () => void; onLong: () => void; children: React.ReactNode }) {
   const handlers = useLongPress(onLong, onTap);
-  return <Button size="sm" variant={active ? "default" : "outline"} className="select-none [touch-action:manipulation]" {...handlers}>{children}</Button>;
+  return <Button size="sm" variant={active ? "default" : "outline"} aria-pressed={active} className="select-none [touch-action:manipulation]" {...handlers}>{children}</Button>;
 }
 function formatTime(seconds: number) { const min = Math.floor(seconds / 60).toString().padStart(2, "0"); const sec = Math.floor(seconds % 60).toString().padStart(2, "0"); const ms = Math.floor(seconds * 10) % 10; return `${min}:${sec}.${ms}`; }
