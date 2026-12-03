@@ -401,9 +401,7 @@ button:not([class*="bg-"]):not(.active):not(.record-shutter) { background-color:
 .studio-monitor { border: 1px solid var(--border); box-shadow: var(--shadow-soft); }
 /* WebView 69 predates aspect-ratio; a normal-flow spacer supplies the same
    16:9 height while the actual preview remains absolutely positioned. */
-@supports not (aspect-ratio: 16 / 9) {
-  .studio-monitor::before { content: ""; display: block; padding-top: 56.25%; }
-}
+/* EditorMonitorFrame now supplies the 16:9 spacer on every WebView. */
 .studio-timecode { border: 1px solid var(--border); background: var(--glass); color: var(--foreground); }
 button:disabled { cursor: not-allowed; opacity: .45; }
 
@@ -2318,6 +2316,49 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
  :root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .editor-adaptive-workspace > .editor-clip-navigation {grid-row:5;}
 }
 [data-fold-workspace="pane"] .encoder-declaration-grid select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis;}
+
+/* Measured fold geometry also applies to a small upper/lower pane.
+   Keep the preview and controls in their actual rectangles. */
+[data-camera-tabletop="true"] .camera-live-view {
+  left:var(--camera-tabletop-left) !important;right:auto !important;
+  top:var(--camera-upper-top) !important;bottom:auto !important;
+  width:var(--camera-tabletop-width) !important;height:var(--camera-upper-height) !important;
+}
+[data-camera-tabletop="true"] .camera-hud {
+  left:var(--camera-tabletop-left) !important;right:auto !important;
+  top:var(--camera-upper-top) !important;width:var(--camera-tabletop-width) !important;
+  max-height:var(--camera-upper-height);box-sizing:border-box;
+}
+[data-camera-tabletop="true"] .camera-settings-sheet,
+[data-camera-tabletop="true"] .camera-record-dock {
+  left:var(--camera-tabletop-left) !important;right:auto !important;
+  top:var(--camera-lower-top) !important;bottom:auto !important;
+  width:var(--camera-tabletop-width) !important;height:var(--camera-lower-height) !important;
+  max-height:var(--camera-lower-height);box-sizing:border-box;
+}
+[data-camera-split="single"] .camera-live-view {
+  top:var(--camera-single-top) !important;bottom:auto !important;
+  height:var(--camera-single-height) !important;
+}
+[data-camera-split="single"] .camera-hud {
+  top:var(--camera-single-top) !important;
+  max-height:var(--camera-single-height);overflow-y:auto;
+}
+[data-camera-split="single"] .camera-settings-sheet {
+  top:var(--camera-single-top) !important;bottom:auto !important;
+  height:var(--camera-single-height) !important;max-height:var(--camera-single-height);
+}
+[data-camera-split="single"] .camera-record-dock {
+  bottom:calc(100% - var(--camera-single-top) - var(--camera-single-height)) !important;
+  max-height:var(--camera-single-height);overflow-y:auto;
+}
+/* Both tablet orientations use the same measured width as the monitor.
+   Narrow visible areas keep a single usable Settings column. */
+:root[data-tablet-layout="portrait"]:not([data-separating-fold="true"]) .settings-fold-workspace > main,
+:root[data-tablet-layout="landscape"]:not([data-separating-fold="true"]) .settings-fold-workspace > main {
+  grid-template-columns:var(--tablet-settings-columns, minmax(0, 1fr));
+  width:100%;max-width:1120px;
+}
 
 /* Actual vertical fold pane widths: the two-pane fallback of a tri-fold
    must not extend HUD or recording hit targets across the unused hinge. */

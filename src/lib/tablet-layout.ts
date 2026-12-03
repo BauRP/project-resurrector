@@ -74,6 +74,11 @@ export function tabletEditorMonitorWidth(layout:TabletLayout,width:number,height
  if(layout==="none"||![width,height].every(Number.isFinite)||width<=0||height<=0)return null;
  return Math.floor(Math.min(width,980,height*.9));
 }
+/** Real visible width controls Settings columns, including floating windows. */
+export function tabletSettingsColumns(layout:TabletLayout,visibleWidth:number):1|2|null{
+ if(layout==="none"||!Number.isFinite(visibleWidth)||visibleWidth<=0)return null;
+ return visibleWidth>=760?2:1;
+}
 export function tabletCameraRailWidth(layout:TabletLayout,visibleWidth:number):number|null{
  if(layout!=="landscape"||!Number.isFinite(visibleWidth)||visibleWidth<600)return null;
  return Math.round(Math.min(360,Math.max(200,visibleWidth*.26),visibleWidth*.36));

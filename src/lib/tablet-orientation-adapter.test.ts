@@ -34,10 +34,15 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     Object.defineProperty(window,"visualViewport",{value:viewport,configurable:true});
     dispose=startDisplayAdaptation();
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("repeat(2, minmax(0, 1fr))");
+    viewport.width=700;handlers.get("resize")!(new Event("resize"));flush();
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("minmax(0, 1fr)");
+    viewport.width=800;
     viewport.height=650;
     handlers.get("resize")!(new Event("resize"));
     flush();
     expect(document.documentElement.dataset["tabletLayout"]).toBe("none");
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("");
     viewport.height=360;
     handlers.get("resize")!(new Event("resize"));flush();
     expect(document.documentElement.dataset["windowHeight"]).toBe("short");
@@ -68,6 +73,7 @@ describe("tablet portrait / landscape / split-window adapter integration",()=>{
     expect(document.documentElement.dataset["tabletLayout"]).toBe("portrait");
     dispose();dispose=undefined;
     expect(handlers.size).toBe(0);
+    expect(document.documentElement.style.getPropertyValue("--tablet-settings-columns")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--app-visible-left")).toBe("");
     expect(document.documentElement.style.getPropertyValue("--app-visible-top")).toBe("");
   }finally{

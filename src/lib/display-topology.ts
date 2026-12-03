@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { FOLD_EVENT, rememberActiveFoldSnapshot, forgetActiveFoldSnapshot } from "./fold-recording-evidence";
-import { tabletLayoutForWindow, tabletCameraRailWidth, tabletEditorMonitorWidth } from "./tablet-layout";
+import { tabletLayoutForWindow, tabletCameraRailWidth, tabletEditorMonitorWidth, tabletSettingsColumns } from "./tablet-layout";
 export interface FoldFeature {
   leftPx: number; topPx: number; rightPx: number; bottomPx: number;
   orientation: string; state: string; occlusion: string; separating: boolean;
@@ -264,6 +264,20 @@ export function verticalFoldCameraLayout(regions:readonly Region[],camera:Region
  return {kind:"single",preview:single,hud:single,controls:single};
 }
 
+/** A horizontal separating fold must use clipped camera content, not the
+ * height of the full Android panel. Prefer two usable stacked regions;
+ * otherwise retain one measured region with compact recording controls. */
+export function horizontalFoldCameraLayout(regions:readonly Region[],camera:Region):{kind:"tabletop"|"single";preview:Region;hud:Region;controls:Region}|null{
+ if(regions.length!==2)return null;
+ const panes=regions.map(p=>clipFoldPaneToCamera(p,camera)).filter((p):p is Region=>p!==null).sort((a,b)=>a.top-b.top);
+ const upper=panes[0],lower=panes[1];
+ if(!upper)return null;
+ if(lower&&Math.abs(upper.left-lower.left)<4&&Math.abs(upper.width-lower.width)<4&&upper.top+upper.height<=lower.top+1&&upper.height>=170&&lower.height>=170)
+  return {kind:"tabletop",preview:upper,hud:upper,controls:lower};
+ const single=[...panes].sort((a,b)=>b.width*b.height-a.width*a.height||a.top-b.top)[0]!;
+ return {kind:"single",preview:single,hud:single,controls:single};
+}
+
 /** Restrict editor/settings to the *intersection* of reported WindowManager
  * panes and the currently visible content viewport, on BOTH axes.
  * Otherwise a lower tabletop pane can be selected by area while its UI still
@@ -467,6 +481,8 @@ export function startDisplayAdaptation(): () => void {
     writeCss("--app-visible-width",usableWidth+"px");
     const rail=tabletCameraRailWidth(tabletMode,usableWidth);
     if(rail!==null)writeCss("--tablet-measured-rail-width",rail+"px");else clearCss("--tablet-measured-rail-width");
+    const columns=tabletSettingsColumns(tabletMode,usableWidth);
+    if(columns!==null)writeCss("--tablet-settings-columns",columns===2?"repeat(2, minmax(0, 1fr))":"minmax(0, 1fr)");else clearCss("--tablet-settings-columns");
     const monitor=tabletEditorMonitorWidth(tabletMode,usableWidth,usableHeight);
     if(monitor!==null){writeCss("--tablet-monitor-max-width",monitor+"px");writeCss("--tablet-tools-max-height",Math.floor(usableHeight*.6)+"px");writeCss("--tablet-small-tools-max-height",Math.floor(usableHeight*.5)+"px");}
     else for(const name of ["--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height"])clearCss(name);
@@ -490,7 +506,7 @@ export function startDisplayAdaptation(): () => void {
     // book/tabletop pane coordinates available for an Android TextureView.
     forgetActiveFoldSnapshot(token);
     if (root.dataset["tabletLayout"] !== "none") root.dataset["tabletLayout"] = "none";
-    clearCss("--tablet-measured-rail-width");
+    clearCss("--tablet-measured-rail-width");clearCss("--tablet-settings-columns");
     for(const name of ["--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height"])clearCss(name);
     lastFoldSignature="untrusted";lastFoldRevision=-1;
     // Always clear stale CSS geometry, even after repeated invalid native
@@ -506,7 +522,7 @@ export function startDisplayAdaptation(): () => void {
     const vars=["--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top",
       "--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left",
       "--camera-right-pane-width","--camera-control-pane-left",
-      "--camera-control-pane-width","--camera-upper-height","--camera-lower-top"];
+      "--camera-control-pane-width","--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width"];
     for(const pane of ["preview","hud","settings","controls"])
       for(const axis of ["left","top","width","height"])
         vars.push("--camera-quad-"+pane+"-"+axis);
@@ -568,7 +584,7 @@ export function startDisplayAdaptation(): () => void {
         "--fold-work-top","--fold-work-y-offset",
         "--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width",
         "--camera-control-pane-left","--camera-control-pane-width",
-        "--camera-upper-height","--camera-lower-top",
+        "--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width",
       ];
       for (const pane of ["preview","hud","settings","controls"])
         for (const axis of ["left","top","width","height"])
@@ -631,7 +647,8 @@ export function startDisplayAdaptation(): () => void {
       left:cameraLeft,top:cameraTop,
       width:cameraRect?.width??width(),height:cameraRect?.height??height(),
     };
-    const vertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):null;
+    const horizontal=geometry.split==="horizontal"?horizontalFoldCameraLayout(panes,cameraBounds):null;
+    const vertical=geometry.split==="vertical"?verticalFoldCameraLayout(panes,cameraBounds):horizontal?.kind==="single"?horizontal:null;
     // Require all four ACTUAL pane intersections to remain usable after
     // excluding the persistent header and other non-camera window regions.
     const clippedQuadRegions=geometry.hinges.length>=2
@@ -650,8 +667,10 @@ export function startDisplayAdaptation(): () => void {
       "--camera-control-pane-left":vertical.controls.left-cameraLeft,
       "--camera-control-pane-width":vertical.controls.width,
       "--camera-side-nav-left":vertical.controls.left-shellLeft,
+      "--camera-single-top":vertical.preview.top-cameraTop,
+      "--camera-single-height":vertical.preview.height,
     }:{};
-    for(const name of ["--camera-left-pane-start","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-side-nav-left"]){
+    for(const name of ["--camera-left-pane-start","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-side-nav-left","--camera-single-top","--camera-single-height"]){
       if(vertical&&!quad)writeCss(name,Math.max(0,verticalVars[name]??0)+"px");else clearCss(name);
     }
     // Layout coordinates must be relative to the actual camera container,
@@ -687,23 +706,18 @@ export function startDisplayAdaptation(): () => void {
       if(quad) writeCss(name,Math.max(0,quadVars[name]??0)+"px");
       else clearCss(name);
     }
-    // A tablet-like tabletop layout requires two full-width, vertically
-    // stacked usable regions. Mixed perpendicular hinges create four panes
-    // and must never trigger this two-zone mode.
-    const stacked = panes.length === 2 &&
-      Math.abs(panes[0]!.left - panes[1]!.left) < 4 &&
-      Math.abs(panes[0]!.width - panes[1]!.width) < 4 &&
-      panes[0]!.top + panes[0]!.height <= panes[1]!.top + 4;
-    const horizontal = stacked && geometry.split === "horizontal" &&
-      panes[0]!.height >= 170 && panes[1]!.height >= 170;
-    if (root.dataset["cameraTabletop"] !== (horizontal ? "true" : "false")) root.dataset["cameraTabletop"] = horizontal ? "true" : "false";
-    if (horizontal) {
-      writeCss("--camera-upper-height", Math.max(0, panes[0]!.top + panes[0]!.height - cameraTop) + "px");
-      writeCss("--camera-lower-top", Math.max(0, panes[1]!.top - cameraTop) + "px");
-    } else {
-      // Do not carry tabletop coordinates into a later book/cover layout.
-      clearCss("--camera-upper-height");
-      clearCss("--camera-lower-top");
+    const tabletop=horizontal?.kind==="tabletop"&&!quad;
+    if(root.dataset["cameraTabletop"]!==(tabletop?"true":"false"))root.dataset["cameraTabletop"]=tabletop?"true":"false";
+    const horizontalVars:Record<string,number>=horizontal?.kind==="tabletop"&&!quad?{
+      "--camera-upper-top":horizontal.preview.top-cameraTop,
+      "--camera-upper-height":horizontal.preview.height,
+      "--camera-lower-top":horizontal.controls.top-cameraTop,
+      "--camera-lower-height":horizontal.controls.height,
+      "--camera-tabletop-left":horizontal.preview.left-cameraLeft,
+      "--camera-tabletop-width":horizontal.preview.width,
+    }:{};
+    for(const name of ["--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width"]){
+      if(tabletop)writeCss(name,Math.max(0,horizontalVars[name]??0)+"px");else clearCss(name);
     }
   };
   const apply = (state: DisplayTopology) => {
@@ -839,7 +853,7 @@ export function startDisplayAdaptation(): () => void {
     if (activeAdaptation === token) {
       activeAdaptation = null;
       ["foldInfo","foldCount","foldSplit","separatingFold","occludingFold","foldRegions","foldWorkspace","foldSurface","cameraSplit","cameraTabletop","windowClass","windowHeight","tabletLayout"].forEach(key => { delete root.dataset[key]; });
-      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-upper-height","--camera-lower-top","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
+      ["--app-viewport-height","--app-visible-height","--app-visible-width","--tablet-measured-rail-width","--tablet-settings-columns","--tablet-monitor-max-width","--tablet-tools-max-height","--tablet-small-tools-max-height","--app-visible-left","--app-visible-top","--app-dialog-left","--app-dialog-top","--app-dialog-width","--app-dialog-height","--fold-work-left","--fold-work-width","--fold-work-height","--fold-work-top","--fold-work-y-offset","--camera-left-pane-start","--camera-side-nav-left","--camera-left-pane-width","--camera-right-pane-left","--camera-right-pane-width","--camera-control-pane-left","--camera-control-pane-width","--camera-single-top","--camera-single-height","--camera-upper-top","--camera-upper-height","--camera-lower-top","--camera-lower-height","--camera-tabletop-left","--camera-tabletop-width","--camera-quad-preview-left","--camera-quad-preview-top","--camera-quad-preview-width","--camera-quad-preview-height","--camera-quad-hud-left","--camera-quad-hud-top","--camera-quad-hud-width","--camera-quad-hud-height","--camera-quad-settings-left","--camera-quad-settings-top","--camera-quad-settings-width","--camera-quad-settings-height","--camera-quad-controls-left","--camera-quad-controls-top","--camera-quad-controls-width","--camera-quad-controls-height"].forEach(key => clearCss(key));
     }
   };
 }

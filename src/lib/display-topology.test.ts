@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { validFoldRegionGeometry } from "./fold-recording-evidence";
-import { verticalFoldCameraLayout, calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
+import { horizontalFoldCameraLayout, verticalFoldCameraLayout, calculateDisplayRegions, fourPaneCameraLayout, clipFoldPaneToCamera, selectSafeFoldWorkspace, foldVisibleContentBounds, shellRelativeDialogBounds, foldEventDetails, shouldPublishFoldObservation, startDisplayAdaptation, hasPlausibleSeparatingHinge, safeViewportDimension, retainedViewportDimension, windowClass, type DisplayTopology } from "./display-topology";
 
 const topology = (features: DisplayTopology["foldingFeatures"]): DisplayTopology => ({
   widthPx: 1200, heightPx: 900, widthDp: 600, heightDp: 450,
@@ -585,6 +585,13 @@ it("uses the visible intersection, not the full shell, when no fold workspace is
  expect(code).toContain("(workspace?.width??contentBounds.width)");
 });
 
+it("keeps tabletop camera controls inside the actually usable upper and lower panes",()=>{
+ const panes=[{left:0,top:0,width:400,height:350},{left:0,top:370,width:400,height:350}];
+ expect(horizontalFoldCameraLayout(panes,{left:0,top:50,width:400,height:600})).toMatchObject({kind:"tabletop",preview:{left:0,top:50,width:400,height:300},controls:{left:0,top:370,width:400,height:280}});
+ expect(horizontalFoldCameraLayout(panes,{left:0,top:250,width:400,height:400})).toMatchObject({kind:"single",preview:{left:0,top:370,width:400,height:280},controls:{left:0,top:370,width:400,height:280}});
+ expect(horizontalFoldCameraLayout(panes,{left:0,top:0,width:400,height:300})).toMatchObject({kind:"single",controls:{top:0,height:300}});
+ expect(horizontalFoldCameraLayout(panes,{left:0,top:800,width:400,height:300})).toBeNull();
+});
 it("keeps recording controls inside measured tri-fold panes as the third pane becomes too narrow",()=>{
  const camera={left:0,top:60,width:900,height:500};
  const panes=[{left:0,top:0,width:300,height:600},{left:310,top:0,width:300,height:600},{left:620,top:0,width:280,height:600}];

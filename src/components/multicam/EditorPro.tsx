@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { PointerGestureRegistry } from "@/lib/pointer-gesture-registry";
 import { EditorVideoLayer } from "./EditorVideoLayer";
+import { EditorMonitorFrame, EditorMonitorCanvas } from "./EditorMonitorFrame";
 import { ReverseAudioPreview } from "./ReverseAudioPreview";
 import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
 import { planReverseVideo, planReverseTimeline, renderReverseVideo, hasVideoTimelineGap, hasShortVideoInterval, hasAudibleVideoTail, hasVideoTitleTail, requiresWindowedHighRate, requiresWindowedColor, requiresWindowedComposite } from "@/lib/editor-reverse-video";
@@ -1078,7 +1079,6 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   },[items,overlays,transitions,mediaById,hidden,muted]);
   const aspect = useMulticamStore((x) => x.aspect);
   const ratio = ASPECTS.find((a) => a[0] === aspect)?.[2] ?? 16 / 9;
-  const canvasBox = ratio >= 16 / 9 ? { width: "100%", height: `${(16 / 9 / ratio) * 100}%` } : { height: "100%", width: `${(ratio / (16 / 9)) * 100}%` };
   const cropItem = items.find((i) => i.id === cropFor) ?? null;
   const startCrop = () => { if (selItem?.kind !== "video") return; setPlaying(false); setEditing(null); setCropFor(selItem.id); setCropDraft({ ...(selItem.crop ?? FULL_CROP) }); if (!(t >= selItem.start && t < selItem.start + len(selItem))) setT(selItem.start); };
   const applyCrop = () => { if (cropFor && cropDraft) { const full = cropDraft.x <= 0.01 && cropDraft.y <= 0.01 && cropDraft.w >= 99.99 && cropDraft.h >= 99.99; setItems((cur) => cur.map((i) => i.id === cropFor ? { ...i, crop: full ? undefined : { ...cropDraft } } : i)); } setCropFor(null); setCropDraft(null); };
@@ -1189,8 +1189,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
 
   return <section className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
     <div ref={monRef} className={`editor-monitor-block ${pinMon ? "sticky z-20 -mx-4 bg-background px-4 pb-2 pt-1" : "relative"}`} style={pinMon ? { top: headerH } : undefined}>
-    <div className="studio-monitor relative w-full overflow-hidden rounded-lg bg-letterbox" style={{ aspectRatio: "16 / 9" }} onClick={() => { setEditing(null); setAspOpen(false); }}>
-    <div ref={previewRef} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden bg-viewfinder" style={canvasBox}>
+    <EditorMonitorFrame onClick={() => { setEditing(null); setAspOpen(false); }}>
+    <EditorMonitorCanvas ref={previewRef} ratio={ratio}>
       {visibleVideos.filter(i => needsEditorColorFilter(i.color)).map(i=><svg key={i.id} className="absolute size-0" aria-hidden><defs><ColorFilterDef id={`cc-${i.id}`} c={colorOf(i)} /></defs></svg>)}
       {activeAudible.map((i) => i.kind==="audio"&&i.reverse ? (reversePreviewIds.has(i.id)?<ReverseAudioPreview key={i.id} clipId={i.id} mediaId={i.mediaId} sourceKey={mediaById.get(i.mediaId)!.sourceKey} sourceDuration={mediaById.get(i.mediaId)!.duration} start={i.start} inPoint={i.in} outPoint={i.out} speed={i.speed} time={t} playing={playing} onStatus={reportReverseStatus}/>:null) : <audio key={i.id} ref={(el) => { if (el) audioRefs.current[i.id] = el; else delete audioRefs.current[i.id]; }} src={mediaById.get(i.mediaId)?.url} preload="metadata" className="hidden" />)}
       {visibleVideos.length ? visibleVideos.map((i,index)=><EditorVideoLayer key={i.id}
@@ -1216,14 +1216,14 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         {snap.v && <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-warning" />}
         {snap.h && <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-warning" />}
       </div>}
-    </div>
+    </EditorMonitorCanvas>
       <span className="studio-timecode absolute left-2 top-2 rounded bg-background px-1.5 py-0.5 font-mono text-[10px]">{fmt(t)}</span>
       <button aria-label={pinMon ? "Открепить монитор" : "Закрепить монитор"} aria-pressed={pinMon} onClick={(e) => { e.stopPropagation(); setPinMon(!pinMon); }} className={`absolute right-2 top-2 z-10 flex size-7 items-center justify-center rounded-full ${pinMon ? "bg-primary text-primary-foreground" : "bg-background text-foreground"}`}>{pinMon ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}</button>
       {!cropDraft && <button aria-label="Формат кадра" aria-expanded={aspOpen} onClick={(e) => { e.stopPropagation(); setAspOpen(!aspOpen); }} className="absolute bottom-2 right-2 z-30 flex h-7 items-center gap-1 rounded-full bg-background px-2.5 font-mono text-[10px] font-semibold"><RectangleHorizontal className="size-3.5" />{aspect}<ChevronDown className="size-3" /></button>}
       <AnimatePresence>{aspOpen && <motion.div role="menu" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: .15 }} onClick={(e) => e.stopPropagation()} className="glass-panel absolute bottom-11 right-2 z-40 grid w-44 gap-0.5 rounded-xl p-1">
         {ASPECTS.map(([id, label]) => <button key={id} role="menuitemradio" aria-checked={aspect === id} onClick={() => { setStore({ aspect: id }); setAspOpen(false); }} className={`flex items-center justify-between rounded-md px-2 py-1.5 text-start text-[11px] ${aspect === id ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}><span className="font-mono font-semibold">{id}</span><span className="opacity-80">{label}</span></button>)}
       </motion.div>}</AnimatePresence>
-    </div>
+    </EditorMonitorFrame>
     </div>
 
     <div className="editor-transport flex items-center justify-between gap-1">

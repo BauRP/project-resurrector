@@ -13,14 +13,14 @@
 
 Старые оценки 99,450% / 99,9985% были несопоставимыми приблизительными суждениями; **новая шкала заменяет их**, прирост с момента создания базы = 0,00 п.п. Следующее обновление считает дельту от этой базы, а не от исторических цифр.
 
-### Камеры — теперь 40,5/43 = 94,19% (база 39,5/43 = 91,86%)
-Подтверждено: 38; частично: 5; без конкретных проверок: 0.
+### Камеры — теперь 41,5/43 = 96,51% (база 39,5/43 = 91,86%)
+Подтверждено: 40; частично: 3; без конкретных проверок: 0.
 
 | ID | Сценарий | Балл | Кодовая проверка |
 |---|---|---:|---|
 | C-01 | Одна камера | 1.0 | `src/lib/camera-controller.test.ts` |
-| C-02 | Несколько объективов | 0.5 | `src/lib/camera-passport.test.ts` |
-| C-03 | Логическая камера | 0.5 | `src/lib/native-mode-selection.test.ts` |
+| C-02 | Несколько объективов | 1.0 | `src/components/multicam/NativeCaptureSettings.test.tsx` |
+| C-03 | Логическая камера | 1.0 | `src/components/multicam/NativeLensSelect.test.tsx` |
 | C-04 | Фиксированный фокус | 1.0 | `src/lib/camera-controller.test.ts` |
 | C-05 | OIS/EIS | **1.0** | `src/lib/stabilization-policy.test.ts` (нужны ≥3 CaptureResult, точный EIS/OIS, неправильные и отсутствующие измерения) |
 | C-06 | FPS и стабилизация | 1.0 | `src/lib/stabilization-policy.test.ts` |
@@ -230,3 +230,7 @@ CI #1984 1458/1458 unit PASS, strict TypeScript FAIL readonly physical IDs, сб
 
 ### 2026-12-03 — пакет 107, вертикальные панели
 #1985 unit 1460/1460 PASS, TypeScript FAIL, APK/AAB SKIPPED. Пакет 107 исправляет оставшуюся ссылку и реализует измеренный 3/2/1 pane camera layout с ограничением ширины и shell-relative nav, два теста реальных пересечений. F-09/F-10 пока 0,5; C-02/C-03 остаются предварительными до полного зелёного CI. Подтверждённый C/F 87,97%.
+
+
+### 2026-12-03 — подтверждение C-02/C-03
+[CI #1986](https://github.com/BauRP/project-resurrector/actions/runs/47041903599) SUCCESS на 8bda252520c417a9eb1a6dea367eb917b5c82ed6, unit/TS/WebView69/APK/AAB/artifacts PASS. C-02/C-03 1,0 по прямым production React DOM сценариям. C=41,5/43=96,51%, F=29/36=80,56%, общий индекс 70,5/79=89,24%. Не аппаратная приёмка. Пакет 108 добавляет измеренное horizontal tabletop/compact расположение; F-14 остаётся 0,5.
