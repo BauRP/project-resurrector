@@ -135,7 +135,9 @@ it("deduplicates normal declared AVC modes and includes portrait and small real 
  const plan:CameraAuditCheckpoint={...passport,activeCameraIds:["rear"],cameras:{rear:{...c,functionalPlan:[...modes,...modes],codecChecks:modes.map(m=>({width:m.width,height:m.height,fpsRequested:m.fps,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}))}}};
  expect(plannedNormalAuditModes(plan)).toEqual([{cameraId:"rear",width:96,height:96,fps:25},{cameraId:"rear",width:2160,height:3840,fps:30}]);
  const profile={cameraId:"rear",sizes:["96x96","2160x3840"],fpsRanges:["24-30"],videoOutputSizes:modes.map(m=>({width:m.width,height:m.height,theoreticalMaxFps:30}))} as import("./native").NativeCameraProfile;
- expect(nextInitialAuditRecordingMode(plan,{entries:[],maxEntries:24,omittedEarlier:0},[profile],"rear")).toEqual({cameraId:"rear",size:"96x96",fps:25});
+ // Both remain in the sensor declaration plan, but neither is accepted
+ // by the existing Android MediaRecorder entry point.
+ expect(nextInitialAuditRecordingMode(plan,{entries:[],maxEntries:24,omittedEarlier:0},[profile],"rear")).toBeNull();
 });
 
 it("rejects contradictory final states and fold inspection of one capture but preserves independent recordings",()=>{

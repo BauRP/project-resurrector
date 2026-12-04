@@ -2,7 +2,7 @@ import {Capacitor,registerPlugin} from "@capacitor/core";
 import {awaitEditorExportStep} from "./editor-export-deadline";
 import {readChunk} from "./native-diagnostic-download";
 const CHUNK=256*1024,MAX_INPUT=32*1024*1024,MAX_PCM=96*1024*1024;
-type Command={token:string;action:"begin"|"append"|"decode"|"read";bytes?:number;offset?:number;size?:number;data?:string};
+type Command={token:string;action:"begin"|"append"|"decode"|"read";allowVideo?:boolean;bytes?:number;offset?:number;size?:number;data?:string};
 type Reply={accepted?:boolean;written?:number;frames?:number;rate?:number;channels?:number;bytes?:number;offset?:number;data?:string};
 export interface NativePcmSource{size:number;rate:number;channels:number;frames:number;read:(start:number,end:number)=>Promise<ArrayBuffer>}
 interface Bridge{command:(command:Command)=>Promise<Reply>;cancel:(command:{token:string})=>Promise<void>}
@@ -21,7 +21,7 @@ export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,make
   tokens.add(token);opening=true;
   const send=async(command:Omit<Command,"token">,timeout=8000)=>{active();const result=await awaitEditorExportStep(api.command({...command,token}),timeout,signal,"Android не завершил обработку звука.");active();return result;};
   try{
-   const begin=await send({action:"begin",bytes:blob.size});if(begin.accepted!==true)throw Error("Android не принял звук.");
+   const begin=await send({action:"begin",bytes:blob.size,...(/^video\/(mp4|webm)(;|$)/i.test(blob.type)?{allowVideo:true}:{})});if(begin.accepted!==true)throw Error("Android не принял звук.");
    for(let offset=0;offset<blob.size;offset+=CHUNK){
     active();const bytes=new Uint8Array(await awaitEditorExportStep(readChunk(blob.slice(offset,offset+CHUNK)),8000,signal,"Звуковой блок не прочитан."));
     if(bytes.length!==Math.min(CHUNK,blob.size-offset))throw Error("Неполный исходник.");

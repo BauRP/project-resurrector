@@ -2,13 +2,10 @@ import type {NativeCaptureStatus} from "./native-capture";
 import type {NativeAuditHistory} from "./native-audit-report";
 import type {InitialAuditMode} from "./initial-audit-recording-evidence";
 import {confirmedInitialAuditRecordingRow,conflictingAuditCaptureIds} from "./initial-audit-recording-evidence";
+import {nativeRecorderModeAllowed} from "./native-mode-selection";
 
 export function validDiagnosticMode(mode:InitialAuditMode):boolean{
- if(!/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(mode.size))return false;
- const [w,h]=mode.size.split("x").map(Number);
- return typeof mode.cameraId==="string" && !!mode.cameraId && w!==undefined && h!==undefined &&
- Number.isSafeInteger(w)&&Number.isSafeInteger(h)&&w>=160&&h>=120&&w<=3840&&h<=2160&&
- [24,25,30,60].includes(mode.fps);
+ return typeof mode.cameraId==="string"&&!!mode.cameraId&&nativeRecorderModeAllowed(mode.size,mode.fps);
 }
 export function diagnosticClipDisposition(status:NativeCaptureStatus,previousId:number,mode:InitialAuditMode,expectedId?:number):
  "wait"|"foreign"|"failed"|"finished" {

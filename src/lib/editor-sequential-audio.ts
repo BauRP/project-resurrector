@@ -88,6 +88,14 @@ export function streamingAudioCutComplete(part:SequentialAudioPart,timelineTime:
 export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return /^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&(!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES);
 }
+/** Embedded audio in MP4/WebM can use the existing private Android PCM
+ * decoder when whole-file Web Audio decoding would exceed the budget.
+ * It never enters the HTML audio-only streaming path. */
+export function shouldDecodeNativeWindowedAudio(source:SequentialAudioSource,sampleRate:number):boolean{
+ return shouldStreamSequentialAudio(source,sampleRate)||
+  (/^video\/(mp4|webm)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&
+   (!canDecodeWaveformInMemory(source.blob.size,source.duration)||source.duration*sampleRate*8>MAX_SEQUENTIAL_PCM_BYTES));
+}
 export function streamingAudioSourceTime(part:SequentialAudioPart,timelineTime:number):number{
  return Math.min(part.out,Math.max(part.in,part.in+(timelineTime-part.start)*(part.speed??1)));
 }
@@ -219,7 +227,7 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
    const mime=source.blob.type.split(";")[0]?.toLowerCase();
    const wav=mime&&["audio/wav","audio/wave","audio/x-wav","audio/vnd.wave"].includes(mime)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
    if(wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25)cache.set(part.mediaId,{blob:source.blob,wav});
-   else if(native&&shouldStreamSequentialAudio(source,sampleRate)){
+   else if(native&&shouldDecodeNativeWindowedAudio(source,sampleRate)){
     const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
     cache.set(part.mediaId,{blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}});
    }else cache.set(part.mediaId,null);

@@ -21,7 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** App-private, bounded audio-only decode. Never modifies the imported source,
+/** App-private, bounded audio-track decode (no video decoder). Never modifies the imported source,
  * opens a camera, or publishes PCM to shared storage. One serialized worker. */
 @CapacitorPlugin(name="EditorAudioDecode")
 public class EditorAudioDecodePlugin extends Plugin {
@@ -34,8 +34,8 @@ public class EditorAudioDecodePlugin extends Plugin {
  private volatile boolean foreground=true, destroyed=false;
  private volatile long generation=0;
  private static final class Session {
-  final File input,pcm; final long expected; long written,frames; int rate,channels;
-  Session(File input,File pcm,long expected){this.input=input;this.pcm=pcm;this.expected=expected;}
+  final File input,pcm; final long expected; final boolean allowVideo; long written,frames; int rate,channels;
+  Session(File input,File pcm,long expected,boolean allowVideo){this.input=input;this.pcm=pcm;this.expected=expected;this.allowVideo=allowVideo;}
   void close(){input.delete();pcm.delete();}
  }
  @Override public void load(){
@@ -78,7 +78,7 @@ public class EditorAudioDecodePlugin extends Plugin {
       require(dir.isDirectory()||dir.mkdirs(),"Временная папка недоступна");
       require(dir.getUsableSpace()>bytes+PCM_MAX+16L*1024*1024,"Недостаточно места для временного звука");
       File input=File.createTempFile("pcm-input-",".tmp",dir);
-      try{s=new Session(input,File.createTempFile("pcm-output-",".tmp",dir),bytes);}
+      try{s=new Session(input,File.createTempFile("pcm-output-",".tmp",dir),bytes,Boolean.TRUE.equals(call.getBoolean("allowVideo",false)));}
       catch(Exception e){input.delete();throw e;}
       sessions.put(token,s);reply.put("accepted",true);break;
      }
@@ -117,13 +117,14 @@ public class EditorAudioDecodePlugin extends Plugin {
   final long deadline=SystemClock.elapsedRealtime()+90000L;
   try(RandomAccessFile output=new RandomAccessFile(s.pcm,"rw")){
    extractor.setDataSource(s.input.getAbsolutePath());
-   int track=-1;MediaFormat format=null;
+   int track=-1,videoTracks=0;MediaFormat format=null;
    for(int i=0;i<extractor.getTrackCount();i++){
     MediaFormat f=extractor.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);
     if(mime!=null&&mime.startsWith("audio/")){require(track<0,"Несколько звуковых дорожек");track=i;format=f;}
-    else if(mime!=null&&mime.startsWith("video/"))throw new IllegalStateException("Ожидался отдельный аудиофайл");
+    else if(mime!=null&&mime.startsWith("video/")){require(s.allowVideo&&++videoTracks==1,"Неоднозначный видеоконтейнер");}
    }
    require(format!=null,"Нет звуковой дорожки");
+   require(!s.allowVideo||videoTracks==1,"Видеодорожка не подтверждена");
    long declared=format.containsKey(MediaFormat.KEY_DURATION)?format.getLong(MediaFormat.KEY_DURATION):0L;
    require(declared>0&&declared<=600000000L,"Длительность исходника вне предела");
    extractor.selectTrack(track);codec=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
@@ -160,7 +161,7 @@ public class EditorAudioDecodePlugin extends Plugin {
      try{
       if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
        require(s.rate>0&&s.channels>0&&info.size%(s.channels*2)==0&&output.length()+info.size<=PCM_MAX,"Предел PCM");
-       if(firstPts==Long.MIN_VALUE){firstPts=info.presentationTimeUs;require(Math.abs(firstPts)<=250000L,"Начало звука не совпадает");}
+       if(firstPts==Long.MIN_VALUE){firstPts=info.presentationTimeUs;require(Math.abs(firstPts)<=(s.allowVideo?25000L:250000L),"Начало звука не совпадает");}
        double expected=firstPts+s.frames*1000000.0/s.rate;
        require(Math.abs(info.presentationTimeUs-expected)<=25000.0,"Разрыв временной шкалы звука");
        ByteBuffer b=codec.getOutputBuffer(slot);require(b!=null&&info.offset>=0&&info.size<=b.capacity()-info.offset,"Неверный PCM буфер");

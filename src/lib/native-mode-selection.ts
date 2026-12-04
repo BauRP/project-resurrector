@@ -125,6 +125,14 @@ export function declaredPhysicalCameraMembers(profile:CameraCatalogEntry|undefin
 export interface NativeSelectionSnapshot {camera:string;resolution:string;fps:number}
 /** Revalidate after permission/confirmation UI and asynchronous surface changes.
  * Never replace a disappeared camera or silently pick another recording mode. */
+/** Current Android MediaRecorder entry-point bounds, separate from
+ * Camera2 sensor declarations. Never hide the declared modes or imply
+ * that the recorder supports every advertised resolution. */
+export function nativeRecorderModeAllowed(size:string,fps:number):boolean{
+ if(!/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(size)||![24,25,30,60].includes(fps))return false;
+ const [w=0,h=0]=size.split("x").map(Number);
+ return w>=160&&h>=120&&w<=3840&&h<=2160;
+}
 export function nativeCaptureSelectionIsCurrent(
  requested:NativeSelectionSnapshot,current:NativeSelectionSnapshot,
  profiles:readonly (Profile & {cameraId:string})[],recording:boolean,
@@ -132,7 +140,7 @@ export function nativeCaptureSelectionIsCurrent(
  if(typeof requested.camera!=="string"||!requested.camera||requested.camera.length>512||requested.camera!==current.camera||requested.resolution!==current.resolution||requested.fps!==current.fps)return false;
  const selected=uniquePublicCameraProfiles(profiles).find(p=>p.cameraId===requested.camera);
  if(!selected)return false;
- return !recording||(nativeResolutionCandidates(selected).includes(requested.resolution)&&nativeFpsCandidates(selected,requested.resolution).includes(requested.fps));
+ return !recording||(nativeRecorderModeAllowed(requested.resolution,requested.fps)&&nativeResolutionCandidates(selected).includes(requested.resolution)&&nativeFpsCandidates(selected,requested.resolution).includes(requested.fps));
 }
 
 export interface CameraCatalogEntry {

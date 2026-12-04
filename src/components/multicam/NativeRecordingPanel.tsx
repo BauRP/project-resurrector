@@ -5,7 +5,7 @@ import { nativePreviewAckIsCurrent } from "@/lib/native-preview-epoch";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { createSerializedAsyncActions } from "@/lib/serialized-preview-operations";
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
-import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles } from "@/lib/native-mode-selection";
+import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles, nativeRecorderModeAllowed } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
 import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
@@ -450,6 +450,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  const current=uniquePublicCameraProfiles(cameras).find(x=>x.cameraId===camera);
  const physicalMembers=declaredPhysicalCameraMembers(current,cameras);
  const mode=validNativeSelection(current,resolution,fps);
+ const recorderModeAllowed=nativeRecorderModeAllowed(resolution,fps);
  useEffect(()=>{
    if(!isNative()||!camera||!resolution||!fps){setEncoderSupport("unknown");return;}
    const [width,height]=resolution.split("x").map(Number);
@@ -549,7 +550,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      // The user explicitly authorizes this continuation; no camera opens.
      if(recordTrial&&fullPipeline&&eligibleDiagnosticEditorClip(latest)){
        const savedMode=scopedModes.find(m=>m.recorded&&m.cameraId===latest.cameraId&&m.size===latest.width+"x"+latest.height&&m.fps===latest.fps);
-       if(savedMode&&durableDiagnosticClip(history,latest.captureId!,savedMode)&&
+       if(savedMode&&durableDiagnosticClip(history,latest.captureId!,savedMode,latest.savedBytes)&&
          !completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),requireThreePositions)){
          const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
          if(!allowed()||!window.confirm(requireThreePositions?"Проверить начало, середину и конец сохранённого MP4 и нового короткого WebM без повторной съёмки?":"Предыдущая видеопроба уже сохранена, но редактор или экспорт ещё не подтверждены. Продолжить проверку этого MP4 без новой съёмки?"))return;
@@ -712,7 +713,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
   }catch(e){setError(String(e));}finally{setBusy(false);}
  };
  const start=async()=>{
-  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||!current)return;const requested={...currentSelection.current};setBusy(true);setError("");
+  if(busy||planRequest.current||diagnosticCaptureGate.activeOperation()!==null||!current)return;const requested={...currentSelection.current};
+  if(!nativeRecorderModeAllowed(requested.resolution,requested.fps)){setError("Режим заявлен камерой, но недоступен текущему нативному рекордеру.");return;}
+  setBusy(true);setError("");
   try{
    const result=await bridge.requestPermissions({permissions:audio?["camera","microphone"]:["camera"]});
    if(result["camera"]!=="granted")
@@ -982,7 +985,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    </div>
    <div className="native-recording-actions flex flex-wrap gap-2">
     <Button variant="outline" disabled={busy||planBusy||active||!current} onClick={()=>void openPreview()}>Открыть видоискатель</Button>
-    <Button disabled={busy||planBusy||discovering||!current||mode.size!==resolution||!mode.size||!mode.choices.includes(fps)||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
+    <Button disabled={busy||planBusy||discovering||!current||mode.size!==resolution||!mode.size||!mode.choices.includes(fps)||!recorderModeAllowed||(active && status?.state!=="previewing")} onClick={()=>void start()}>Начать нативную запись</Button>
+    {!!resolution&&!!fps&&!recorderModeAllowed&&<p role="status" className="basis-full break-words text-xs">Камера заявляет этот режим, но текущий нативный рекордер его не принимает. Выберите другой режим для записи.</p>}
     <Button disabled={busy||status?.diagnosticClip===true||!["recording","paused"].includes(status?.state??"")} variant="outline" onClick={()=>void changePause()}>{status?.state==="paused"?"Продолжить":"Пауза"}</Button>
     <Button disabled={busy||!active} variant="outline" onClick={()=>void stop()}>{status?.state==="previewing"?"Закрыть камеру":"Остановить"}</Button>
    </div>
@@ -1040,7 +1044,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {planNotice&&<p role="status" className="break-words">{planNotice}</p>}
    {planModes!==null&&<details className="rounded border border-border p-2">
      <summary className="cursor-pointer break-words">Последняя сверка: MP4 {planModes.filter(m=>m.recorded).length}/{planModes.length} · редактор {planModes.filter(m=>m.editorVerified).length} · экспорт {planModes.filter(m=>m.exportVerified).length} · 3 позиции в обоих файлах {planModes.filter(m=>m.chainThreePositions).length} · Downloads {planModes.filter(m=>m.downloadsPublished).length} (обычные AVC-режимы, не вся диагностика)</summary>
-     <div className="diagnostic-plan-grid">{planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.exportVerified?"MP4, редактор и короткий экспорт подтверждены":m.editorVerified?"редактор подтверждён, ожидает экспорт":m.recorded?"MP4 подтверждён, ожидает редактор и экспорт":"ожидает видеопробы"}{m.editorVerified&&<span className="block text-xs text-muted-foreground">{m.chainThreePositions?"Начало, середина и конец обоих файлов прочитаны":m.editorThreePositions?"Три позиции MP4 прочитаны; три позиции экспорта не подтверждены":"Первый кадр прочитан; три позиции MP4 не подтверждены"}. Не проверка каждого кадра. {m.downloadsPublished?"Ранее опубликован в Downloads.":"Публикация в Downloads не подтверждена."}</span>}<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(false,1,false,false,false,m)}>Выбрать этот режим без записи</Button>{!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m)}>Завершить выборочную диагностику этого режима</Button>}{m.exportVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m)}>Завершить полное декодирование сохранённых файлов</Button>}</p>)}</div>
+     <div className="diagnostic-plan-grid">{planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.exportVerified?"MP4, редактор и короткий экспорт подтверждены":m.editorVerified?"редактор подтверждён, ожидает экспорт":m.recorded?"MP4 подтверждён, ожидает редактор и экспорт":validDiagnosticMode(m)?"ожидает видеопробы":"заявлен камерой, недоступен текущему рекордеру"}{m.editorVerified&&<span className="block text-xs text-muted-foreground">{m.chainThreePositions?"Начало, середина и конец обоих файлов прочитаны":m.editorThreePositions?"Три позиции MP4 прочитаны; три позиции экспорта не подтверждены":"Первый кадр прочитан; три позиции MP4 не подтверждены"}. Не проверка каждого кадра. {m.downloadsPublished?"Ранее опубликован в Downloads.":"Публикация в Downloads не подтверждена."}</span>}<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!validDiagnosticMode(m)} onClick={()=>void prepareNextDiagnosticMode(false,1,false,false,false,m)}>Выбрать этот режим без записи</Button>{!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||(!m.recorded&&!validDiagnosticMode(m))} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m)}>Завершить выборочную диагностику этого режима</Button>}{m.exportVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m)}>Завершить полное декодирование сохранённых файлов</Button>}</p>)}</div>
    </details>}
    {canRestoreMode&&<div role="status" className="rounded-md border border-border bg-secondary p-2">
      После смены камеры или пересоздания экрана прежний режим не подтверждён.

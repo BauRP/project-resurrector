@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {nativeResolutionCandidates} from "./native-mode-selection";
+import {nativeResolutionCandidates,nativeRecorderModeAllowed} from "./native-mode-selection";
 import {nativeFpsCandidates,validNativeSelection,declaredAvcRecordingSupport,declaredHighSpeedCandidates,highSpeedRecordingOptions,retainNativeCameraSelection,declaredPhysicalCameraMembers,nativeCaptureSelectionIsCurrent,uniquePublicCameraProfiles,cameraCatalogSummary} from "./native-mode-selection";
 const camera={sizes:["1280x720","1920x1080"],fpsRanges:["15-30","30-60"],
  videoOutputSizes:[{width:1280,height:720,theoreticalMaxFps:60},{width:1920,height:1080,theoreticalMaxFps:30}]};
@@ -209,4 +209,16 @@ it("stops checking vendor output timing once sixty unique selectable sizes have 
  expect(nativeResolutionCandidates(profile)).toEqual(sizes.slice(0,60));
  // nativeFpsCandidates reads the output array twice per accepted size.
  expect(reads).toBe(120);
+});
+
+it("keeps declared sensor sizes visible but rejects unsupported native recorder starts",()=>{
+ const p={cameraId:"rear",sizes:["96x96","2160x3840","1920x1080"],fpsRanges:["24-30"],videoOutputSizes:[{width:96,height:96},{width:2160,height:3840},{width:1920,height:1080}]};
+ expect(nativeResolutionCandidates(p)).toEqual(p.sizes);
+ for(const resolution of p.sizes){
+  const selection={camera:"rear",resolution,fps:30};
+  expect(nativeCaptureSelectionIsCurrent(selection,selection,[p],true)).toBe(resolution==="1920x1080");
+  expect(nativeCaptureSelectionIsCurrent(selection,selection,[p],false)).toBe(true);
+ }
+ expect(nativeRecorderModeAllowed("3840x2160",60)).toBe(true);
+ expect(nativeRecorderModeAllowed("3840x2160",120)).toBe(false);
 });

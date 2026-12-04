@@ -3,7 +3,7 @@ import type { NativeCaptureStatus } from "./native-capture";
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
 import type { NativeAuditHistory } from "./native-audit-report";
 import type { NativeCameraProfile } from "./native";
-import { nativeFpsCandidates,nativeResolutionCandidates,uniquePublicCameraProfiles } from "./native-mode-selection";
+import { nativeFpsCandidates,nativeResolutionCandidates,uniquePublicCameraProfiles,nativeRecorderModeAllowed } from "./native-mode-selection";
 
 export interface InitialAuditRecordingObservation {
   cameraId:string; width:number; height:number; fps:number;
@@ -221,6 +221,6 @@ export function nextInitialAuditRecordingMode(
   passport:CameraAuditCheckpoint|null|undefined,history:NativeAuditHistory,
   profiles:readonly NativeCameraProfile[],preferredCameraId:string,
 ):{cameraId:string;size:string;fps:number}|null {
-  const next=initialAuditRecordingModes(passport,history,profiles,preferredCameraId).find(m=>!m.recorded);
+  const next=initialAuditRecordingModes(passport,history,profiles,preferredCameraId).find(m=>!m.recorded&&nativeRecorderModeAllowed(m.size,m.fps));
   return next?{cameraId:next.cameraId,size:next.size,fps:next.fps}:null;
 }

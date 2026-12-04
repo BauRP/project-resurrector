@@ -1,6 +1,6 @@
 import {expect,it,vi} from "vitest";
 import {nativeEditorAudioLease} from "./editor-native-audio";
-import {prepareWindowedWavSources,readWindowedWavAudio} from "./editor-sequential-audio";
+import {prepareWindowedWavSources,readWindowedWavAudio,shouldStreamSequentialAudio,shouldDecodeNativeWindowedAudio} from "./editor-sequential-audio";
 it("uploads only bounded source chunks and reads actual selected PCM bytes through the native lease",async()=>{
  const rate=8000,frames=rate*100,raw=new Uint8Array(frames*2),view=new DataView(raw.buffer);
  for(let i=0;i<frames;i++)view.setInt16(i*2,Math.floor(i/rate)*128,true);
@@ -31,4 +31,22 @@ it("cancels a partial native transfer instead of accepting inconsistent decoded 
  const cancel=vi.fn(async()=>{}),lease=nativeEditorAudioLease(new AbortController().signal,{command,cancel},()=>"b".repeat(32));
  await expect(lease.open(new Blob(["abcd"],{type:"audio/mpeg"}),100)).rejects.toThrow();
  expect(cancel).toHaveBeenCalledTimes(1);lease.close();
+});
+
+it("uses private native audio decoding for a long video original without treating it as an audio-only stream",async()=>{
+ const command=vi.fn(async(c:Parameters<NonNullable<Parameters<typeof nativeEditorAudioLease>[1]>["command"]>[0])=>{
+  if(c.action==="begin")return {accepted:true};
+  if(c.action==="append")return {written:c.offset!+atob(c.data!).length};
+  if(c.action==="decode")return {frames:800000,rate:8000,channels:1,bytes:1600000};
+  return {};
+ });
+ const lease=nativeEditorAudioLease(new AbortController().signal,{command,cancel:async()=>{}},()=>"c".repeat(32));
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"}),duration:100};
+ expect(shouldStreamSequentialAudio(source,48000)).toBe(false);
+ expect(shouldDecodeNativeWindowedAudio(source,48000)).toBe(true);
+ const part={mediaId:"video",start:0,in:10,out:20,reverse:true};
+ const rows=await prepareWindowedWavSources([part],async()=>source,async<T>(task:Promise<T>)=>task,lease,48000);
+ expect(rows.remaining).toEqual([]);expect(rows.windowed[0]?.wav.frames).toBe(800000);
+ expect(command.mock.calls[0]?.[0]).toMatchObject({action:"begin",allowVideo:true});
+ lease.close();
 });
