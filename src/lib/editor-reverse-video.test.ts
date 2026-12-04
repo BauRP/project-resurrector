@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,windowFrameStorage,windowExportDeadline} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,needsWindowed2kSources,windowFrameStorage,windowExportDeadline} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -325,4 +325,23 @@ it("routes forward and reverse 2K at 48–60 FPS to the bounded frame path",()=>
   expect(planReverseVideo([{...clip,reverse:true}],[],0,true,false,config).count).toBe(plan.count);
   expect(()=>planReverseVideo([{...clip,reverse:true,out:10.01}],[],0,true,false,config)).toThrow();
  }
+});
+
+it("routes only overlapping large originals to bounded 2K composition and retains ordinary longer Full HD export",async()=>{
+ const lower={...item,track:1,in:0,out:2,speed:1,reverse:false};
+ const upper={...lower,track:2,mediaId:"b"};
+ const config={...cfg,resolution:"2K",fps:"30"};
+ const signal=new AbortController().signal;
+ const inspect=vi.fn(async(id:string)=>id==="a"?{width:1920,height:1080}:{width:2560,height:1440});
+ expect(await needsWindowed2kSources([lower,upper],config,inspect,signal)).toBe(true);
+ expect(inspect.mock.calls).toEqual([["a"],["b"]]);
+ const plan=planReverseTimeline([lower,upper],[],[],{v1:true,v2:true},{},config,true);
+ expect(plan.sourcePixelLimit).toBe(2560*1440);
+ expect(plan.parts[0]?.layer?.segment.mediaId).toBe("b");
+ expect(plan.windows.every(w=>(w.end-w.first+1)*plan.output.width*plan.output.height*4<=REVERSE_FRAME_BUDGET)).toBe(true);
+ expect(await needsWindowed2kSources([lower,{...upper,start:2}],config,inspect,signal)).toBe(false);
+ expect(await needsWindowed2kSources([lower,upper],config,async()=>({width:1920,height:1080}),signal)).toBe(false);
+ expect(()=>planReverseTimeline([{...lower,out:21},{...upper,out:21}],[],[],{v1:true,v2:true},{},config,true)).toThrow();
+ const controller=new AbortController();controller.abort();
+ await expect(needsWindowed2kSources([lower,upper],config,inspect,controller.signal)).rejects.toThrow("отменён");
 });

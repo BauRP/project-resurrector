@@ -93,6 +93,9 @@ WindowedWavSource now retains a ready WAV entry or deferred native PCM resolver.
 ### Пакет 146 — exact cut boundaries and immutable output evidence
 Simple/sequential render seeks every positive trim start and verifies actual source position within 20ms source/output time. Independent layer EOF checks require each source to reach its own trim end, not just similar playback clocks; the PCM clock is also checked at finalization. Both layers pause at final completion. Diagnostic export identity includes the measured duration alongside file ID, dimensions, size and timestamp, so conflicting same-file rows cannot certify sampling, full decode or Downloads. #2024 SUCCESS, new CI PENDING; no new format or limit.
 
+### Пакет 147 — large 2K source routing and short WebM recovery
+EditorPro checks decoded dimensions of distinct overlapping originals only when normal 2K rendering would otherwise be selected; a source above Full HD routes to the existing bounded window plan with 2K source pixel cap, 48MiB frame budget and 20s/30fps limit. Existing continuous Full HD source overlap is not rerouted. Diagnostic sampled playback handles .4s trimmed exports and tries a bounded seek for Infinity-duration WebM, accepting only finite decoder metadata, then distinct seek positions. Pipeline completion uses exact output identity conflicts consistently with coverage. #2025 SUCCESS; new CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

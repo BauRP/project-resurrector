@@ -1,7 +1,7 @@
 import type {NativeCaptureStatus} from "./native-capture";
 import type {DiagnosticEditorObservation} from "./native-diagnostic-editor";
 import type {DiagnosticExportObservation} from "./native-diagnostic-export";
-import {validObservation,validExportObservation,diagnosticExportDurationMatches} from "./diagnostic-media-observations";
+import {validObservation,validExportObservation,diagnosticExportDurationMatches,sameDiagnosticExportFile} from "./diagnostic-media-observations";
 export type DiagnosticPipelineStage="editor"|"export";
 function sameCapture(status:NativeCaptureStatus,row:DiagnosticEditorObservation):boolean{
  return validObservation(row)&&row.captureId===status.captureId&&row.cameraId===status.cameraId&&
@@ -20,7 +20,8 @@ export function completedDiagnosticPipeline(status:NativeCaptureStatus,editors:r
  const sourceRows=editors.slice(-64).filter(validObservation).filter(row=>row.captureId===status.captureId);
  const outputRows=exports.slice(-64).filter(validExportObservation).filter(row=>row.captureId===status.captureId);
  if(sourceRows.some(row=>!sameCapture(status,row))||outputRows.some(row=>row.cameraId!==status.cameraId||
-   row.width!==status.width||row.height!==status.height||row.fps!==status.fps))return false;
+   row.width!==status.width||row.height!==status.height||row.fps!==status.fps||
+   (!!row.outputClipId&&outputRows.some(other=>other!==row&&other.outputClipId===row.outputClipId&&!sameDiagnosticExportFile(row,other)))))return false;
  return sourceRows.some(row=>(!requireThreePositions||row.verifiedSeekFrames===2)&&outputRows.some(result=>matchesExport(row,result)&&(!requireThreePositions||result.verifiedSeekFrames===2)));
 }
 export async function runDiagnosticPipeline(

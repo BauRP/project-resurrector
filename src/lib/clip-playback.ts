@@ -22,7 +22,8 @@ export function isDecodedFirstFrame(readyState: number, width: number, height: n
 
 /** Only short explicitly authorized diagnostic media is sampled this way. */
 export function diagnosticSeekTargets(duration: number): number[] {
-  if (!Number.isFinite(duration) || duration < .5 || duration > 10) return [];
+  // A .5s recorded diagnostic clip produces a .4s trimmed render.
+  if (!Number.isFinite(duration) || duration < .4 || duration > 10) return [];
   return [duration / 2, duration - Math.min(.15, duration / 5)];
 }
 export async function verifyDecodedVideoBlob(
@@ -58,6 +59,7 @@ export async function verifyDecodedVideoBlob(
       signal?.removeEventListener("abort", aborted);
       video.onloadeddata = null;
       video.onseeked = null;
+      video.ondurationchange = null;
       video.onerror = null;
       try { video.pause(); video.removeAttribute("src"); video.load(); }
       catch { /* A detached OEM decoder must not strand the result. */ }
@@ -91,8 +93,6 @@ export async function verifyDecodedVideoBlob(
         source: "html-video-loadeddata",
       };
       if (!sampleDiagnosticPositions) { finish(undefined, first); return; }
-      targets = diagnosticSeekTargets(video.duration);
-      if (!targets.length) { finishSamples(); return; }
       const seekNext = () => {
         const target = targets[verified];
         if (target === undefined) { finishSamples(); return; }
@@ -109,8 +109,29 @@ export async function verifyDecodedVideoBlob(
         verified++;
         seekNext();
       };
-      try { video.pause(); seekNext(); }
-      catch { finishSamples(); }
+      const startSamples = () => {
+        if (completed || !first || targets.length) return;
+        const duration=video.duration;
+        if (!Number.isFinite(duration) || duration <= 0) return;
+        first={...first,durationSeconds:duration};
+        targets=diagnosticSeekTargets(duration);
+        video.ondurationchange=null;
+        if (!targets.length) { finishSamples(); return; }
+        seekNext();
+      };
+      try {
+        video.pause();
+        if (Number.isFinite(video.duration)) {
+          if(video.duration<=0){finishSamples();return;}
+          startSamples();
+        } else if (video.duration===Infinity && blob.type==="video/webm") {
+          // A bounded seek may cause Chromium to discover the end of a
+          // MediaRecorder WebM. Only finite decoder metadata is evidence.
+          video.ondurationchange=startSamples;
+          video.currentTime=11;
+          startSamples();
+        } else finishSamples();
+      } catch { finishSamples(); }
     };
     video.onerror = () => finish(new Error("WebView не смог декодировать сохранённый видеоклип"));
     try {

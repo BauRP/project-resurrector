@@ -113,20 +113,41 @@ export function requiresWindowedColor(items:readonly Pick<SimpleVideoSegment,"ki
 }
 /** 4K overlapping tracks cannot use two simultaneous full-size decoders.
  * Route to the single-decoder, single-frame composition path. */
-export function requiresWindowedComposite(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[],config:EditorExportConfig):boolean{
- if(config.resolution!=="4K")return false;
+export function requiresWindowedComposite(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[],config:EditorExportConfig,large2kSource=false):boolean{
+ if(config.resolution!=="4K"&&!(config.resolution==="2K"&&large2kSource))return false;
  const videos=items.filter(i=>i.kind==="video");
  if(videos.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.speed<=0||i.out<=i.in))return false;
  return videos.some((a,i)=>videos.slice(i+1).some(b=>a.start<b.start+(b.out-b.in)/b.speed-1e-6&&b.start<a.start+(a.out-a.in)/a.speed-1e-6));
+}
+/** For 2K output, inspect actual originals of overlapping video tracks,
+ * one at a time. Full HD originals retain the longer continuous contract. */
+export async function needsWindowed2kSources(items:readonly (Pick<SimpleVideoSegment,"kind"|"mediaId"|"start"|"in"|"out"|"speed">&{track:number})[],config:EditorExportConfig,
+ inspect:(id:string)=>Promise<{width:number;height:number}>,signal:AbortSignal):Promise<boolean>{
+ if(config.resolution!=="2K"||!requiresWindowedComposite(items,config,true))return false;
+ const video=items.filter(i=>i.kind==="video");
+ const ids=new Set<string>();
+ for(const [i,a] of video.entries())for(const b of video.slice(i+1)){
+  if(a.track!==b.track&&a.start<b.start+(b.out-b.in)/b.speed-1e-6&&b.start<a.start+(a.out-a.in)/a.speed-1e-6){
+   ids.add(a.mediaId);ids.add(b.mediaId);
+  }
+ }
+ for(const id of ids){
+  if(signal.aborted)throw Error("Экспорт отменён.");
+  const {width,height}=await inspect(id);
+  if(signal.aborted)throw Error("Экспорт отменён.");
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0)throw Error("Размер исходного видео не подтверждён.");
+  if(width*height>1920*1080)return true;
+ }
+ return false;
 }
 export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  return ["1080p","2K"].includes(config.resolution)&&["48","50","60"].includes(config.fps);
 }
 /** A bounded timeline with gaps, short intersections, audio/title tails or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
-export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig):ReverseVideoPlan{
+export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig,large2kSource=false):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)&&!requiresWindowedComposite(items,config)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)&&!requiresWindowedComposite(items,config,large2kSource)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(base.duration*encoding.fps);

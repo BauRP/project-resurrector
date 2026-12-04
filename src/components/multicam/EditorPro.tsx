@@ -4,7 +4,7 @@ import { EditorVideoLayer } from "./EditorVideoLayer";
 import { EditorMonitorFrame, EditorMonitorCanvas } from "./EditorMonitorFrame";
 import { ReverseAudioPreview } from "./ReverseAudioPreview";
 import { MAX_REVERSE_PREVIEW_CLIPS } from "@/lib/editor-reverse-preview";
-import { planReverseVideo, planReverseTimeline, renderReverseVideo, hasVideoTimelineGap, hasShortVideoInterval, hasAudibleVideoTail, hasVideoTitleTail, requiresWindowedHighRate, requiresWindowedColor, requiresWindowedComposite } from "@/lib/editor-reverse-video";
+import { planReverseVideo, planReverseTimeline, renderReverseVideo, hasVideoTimelineGap, hasShortVideoInterval, hasAudibleVideoTail, hasVideoTitleTail, requiresWindowedHighRate, requiresWindowedColor, requiresWindowedComposite, needsWindowed2kSources } from "@/lib/editor-reverse-video";
 import { planSequentialVideoRender, renderSequentialVideoWebm } from "@/lib/editor-sequential-render";
 import { planSimpleVideoRender, renderSimpleVideoWebm, webmOutputSize } from "@/lib/editor-webm-render";
 import { loadEditorProject, saveEditorProject, queueEditorProjectSave } from "@/lib/editor-project-recovery";
@@ -36,6 +36,8 @@ import { bounded, retry } from "@/lib/async";
 import { registerEditorRender } from "@/lib/editor-render-bridge";
 import { canExportOriginalClip } from "@/lib/editor-original-export";
 import { readPersistedClip } from "@/lib/clip-persistence";
+import { verifyDecodedVideoBlob } from "@/lib/clip-playback";
+import { awaitEditorExportStep } from "@/lib/editor-export-deadline";
 import { analysisCache, thumbCache } from "@/lib/media-cache";
 import { generateProxy } from "@/lib/video-proxy";
 import { shouldAutoEncodeFullProxy } from "@/lib/editor-longform-policy";
@@ -1039,8 +1041,13 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const videoItems=items.filter(i=>i.kind==="video");
       const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
       const audioTail=hasAudibleVideoTail(renderItems,muted),titleTail=hasVideoTitleTail(renderItems,overlays);
-      if(renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||hasShortVideoInterval(videoItems)||audioTail||titleTail||requiresWindowedHighRate(config)||requiresWindowedColor(renderItems,config)||requiresWindowedComposite(videoItems,config))){
-        const plan=reverseEntry?.reverse&&reverseEntry.start===0&&!audioTail&&!titleTail?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config);
+      const windowed=renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||hasShortVideoInterval(videoItems)||audioTail||titleTail||requiresWindowedHighRate(config)||requiresWindowedColor(renderItems,config)||requiresWindowedComposite(videoItems,config));
+      const large2kSource=renderRequested&&!windowed&&await needsWindowed2kSources(videoItems,config,async id=>{
+        const original=await awaitEditorExportStep(readPersistedClip(id),13500,signal,"Исходное видео не загрузилось.");
+        return verifyDecodedVideoBlob(original.blob,signal,8500);
+      },signal);
+      if(windowed||large2kSource){
+        const plan=reverseEntry?.reverse&&reverseEntry.start===0&&!audioTail&&!titleTail?planReverseVideo(renderItems,overlays,transitions.length,!!muted[`v${reverseEntry.track}`],!!hidden[`v${reverseEntry.track}`],config,muted):planReverseTimeline(renderItems,overlays,transitions,muted,hidden,config,large2kSource);
         const file=await readPersistedClip(plan.part.segment.mediaId);
         if(signal.aborted)throw Error("Экспорт отменён");
         return renderReverseVideo(plan,file.blob,file.duration??mediaById.get(plan.part.segment.mediaId)?.duration,signal,progress,async mediaId=>{

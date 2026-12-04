@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-04. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 146 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-04. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 147 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `2c32889f69e1187f3583c4980006e756d2619300`, [CI #2024](https://github.com/BauRP/project-resurrector/actions/runs/47328128625) SUCCESS, пакеты 144–145 подтверждены. Пакет 146: точная обрезка даже короткого начала и независимый конец двух видеослоёв с учётом скорости, PCM clock на EOF; exact saved export identity включает measured duration, поэтому конфликтующие копии не засчитываются. Local full suite NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Исходное ТЗ обнаружения камер найдено, отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `cdab63199ec361ccb119442b540f9f51a9ba31b9`, [CI #2025](https://github.com/BauRP/project-resurrector/actions/runs/47373668464) SUCCESS, пакет 146 подтверждён. Пакет 147: реальный выбор оконного рендера для перекрывающихся крупных 2K источников вместо отказа непрерывного двухслойного пути; прежний Full HD путь и лимиты сохранены. Короткий диагностический WebM .4s получает три позиции, неизвестная длительность WebM может быть уточнена декодером ограниченным seek без подстановки ожидаемого времени. Конфликт одного output ID блокирует автоматическое продвижение. Local full suite NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2024: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакеты 144–145 подтверждены, 146 PENDING. №3/5 остаются инженерными оценками без измеримой новой дельты.
+Дельта после #2025: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 146 подтверждён, 147 PENDING. №3/5 инженерные оценки; новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 146
+### Последний кодовый пакет — 147
+2026-12-04: #2025 SUCCESS. В: EditorPro preflight only overlapping 2K originals, one decoder at a time, routes larger-than-Full-HD sources to existing bounded 2K renderer; short 2K composite up to existing 20s/30fps limit, no downgrade, longer Full HD overlap keeps existing continuous path. А: .4s trimmed diagnostic output supported in sampling; for Infinity duration WebM bounded 11s seek allows decoder duration discovery, unknown remains unknown if decoder does not establish it. Automatic pipeline completion now rejects same-output identity conflict, including duration; independent renders remain independent. Targeted tests added; local full suite NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue exact remaining A/B.
+
+### Предыдущий кодовый пакет — 146
 2026-12-04: #2024 SUCCESS, strict TS и предыдущий long PCM LRU подтверждены. В: simple/sequential render больше не пропускают короткий positive trim; фактическая позиция seek ограничена 20ms source/output time. Два слоя независимо достигают своих trim out с прежним EOF tolerance, premature layer ended отклоняется, PCM clock сверяется также на EOF, оба видео при финализации останавливаются. А: durationSeconds включена в exact WebM identity для sampled/full decoder/Downloads и duplicate coverage, в том числе явный конфликт вне допустимого duration. Целевые regression tests; local full suite NOT RUN, CI PENDING. №3/5 без новой дельты. Main/Astra/AGENTS2/лимиты и форматы неизменны. Следующее: А/В, затем Г.
 
 ### Предыдущий кодовый пакет — 145

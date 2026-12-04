@@ -71,5 +71,7 @@ describe("malformed playback frame samples", () => {
 it("plans distinct middle and near-end positions only for bounded diagnostic clips",()=>{
  expect(diagnosticSeekTargets(4)).toEqual([2,3.85]);
  expect(diagnosticSeekTargets(.5)).toEqual([.25,.4]);
+ expect(diagnosticSeekTargets(.4)[0]).toBeCloseTo(.2);
+ expect(diagnosticSeekTargets(.4)[1]).toBeCloseTo(.32);
  for(const duration of [0,.1,11,NaN,Infinity])expect(diagnosticSeekTargets(duration)).toEqual([]);
 });

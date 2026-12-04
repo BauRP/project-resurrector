@@ -59,3 +59,11 @@ it("does not complete an archived chain with a truncated export or contradictory
  await expect(runDiagnosticPipeline(status,new AbortController().signal,stage,d)).rejects.toThrow("недостоверен");
  expect(stage).not.toHaveBeenCalledWith("export",100);
 });
+
+it("never advances a saved capture on contradictory copies of the same output",()=>{
+ const output={...result,outputClipId:"native-diagnostic-export-7-2"};
+ expect(completedDiagnosticPipeline(status,[row],[output])).toBe(true);
+ expect(completedDiagnosticPipeline(status,[row],[output,{...output,durationSeconds:1.9}])).toBe(false);
+ expect(completedDiagnosticPipeline(status,[row],[output,{...output,durationSeconds:1}])).toBe(false);
+ expect(completedDiagnosticPipeline(status,[row],[output,{...output,verifiedSeekFrames:2}])).toBe(true);
+});
