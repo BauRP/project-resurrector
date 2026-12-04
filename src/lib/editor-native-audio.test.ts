@@ -63,7 +63,8 @@ it("renders four sequential long sources using three private slots, reusing adja
   if(!active.has(c.token))throw Error("released token");
   if(c.action==="append")return {written:c.offset!+atob(c.data!).length};
   if(c.action==="decode")return {frames:800000,rate:8000,channels:1,bytes:1600000};
-  return {offset:c.offset,data:btoa("\0".repeat(c.size!))};
+  if(c.action!=="read"||c.offset===undefined||c.size===undefined)throw Error("invalid PCM read command");
+  return {offset:c.offset,data:btoa("\0".repeat(c.size))};
  });
  const cancel=vi.fn(async({token}:{token:string})=>{active.delete(token);});
  const lease=nativeEditorAudioLease(new AbortController().signal,{command,cancel},()=>String(++token).padStart(32,"0"));

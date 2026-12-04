@@ -267,4 +267,19 @@ it("cross-checks full decoder count against the complete durable MP4 timeline",(
  const webm={output,frames:60,checkedAt:140};
  expect(auditFullDecodeCoverage(passport,history,[editor],[output],[proof],[webm]).fullChain).toBe(1);
  expect(auditFullDecodeCoverage(passport,history,[editor],[output],[{...proof,submitted:119,decoded:119}],[webm]).fullChain).toBe(0);
+ // Older partial evidence is intentionally valid as historical recording
+ // evidence, but must never bypass the independently known full count.
+ const partial={...row,diagnosticClip:true};
+ const short={...proof,submitted:119,decoded:119};
+ for(const journal of [
+  {...h,modeEntries:[partial],entries:[original]},
+  {...h,modeEntries:[original],entries:[partial]},
+  {...h,entries:[partial,original]},
+  {...h,entries:[original,partial]},
+ ]){
+  expect(auditFullMp4Modes(passport,journal,[proof])).toBe(1);
+  expect(auditFullMp4Modes(passport,journal,[short])).toBe(0);
+  expect(auditFullDecodeCoverage(passport,journal,[editor],[output],[short],[webm])).toEqual({fullMp4:0,fullWebm:1,fullChain:0});
+  expect(auditFullDecodeCoverage(passport,journal,[editor],[output],[proof],[webm]).fullChain).toBe(1);
+ }
 });
