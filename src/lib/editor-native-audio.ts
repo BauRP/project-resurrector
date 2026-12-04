@@ -4,7 +4,7 @@ import {readChunk} from "./native-diagnostic-download";
 const CHUNK=256*1024,MAX_INPUT=32*1024*1024,MAX_PCM=96*1024*1024;
 type Command={token:string;action:"begin"|"append"|"decode"|"read";allowVideo?:boolean;bytes?:number;offset?:number;size?:number;data?:string};
 type Reply={accepted?:boolean;written?:number;frames?:number;rate?:number;channels?:number;bytes?:number;offset?:number;data?:string};
-export interface NativePcmSource{size:number;rate:number;channels:number;frames:number;read:(start:number,end:number)=>Promise<ArrayBuffer>}
+export interface NativePcmSource{size:number;rate:number;channels:number;frames:number;read:(start:number,end:number)=>Promise<ArrayBuffer>;release?:()=>Promise<void>}
 interface Bridge{command:(command:Command)=>Promise<Reply>;cancel:(command:{token:string})=>Promise<void>}
 const bridge=registerPlugin<Bridge>("EditorAudioDecode");
 export interface NativeAudioLease{open:(blob:Blob,duration:number)=>Promise<NativePcmSource>;close:()=>void}
@@ -30,9 +30,15 @@ export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,make
    }
    const decoded=await send({action:"decode"},95000),{frames,rate,channels,bytes}=decoded;
    if(typeof frames!=="number"||!Number.isSafeInteger(frames)||frames<=0||typeof rate!=="number"||!Number.isSafeInteger(rate)||rate<8000||rate>192000||(channels!==1&&channels!==2)||bytes!==frames*channels*2||bytes>MAX_PCM||Math.abs(frames/rate-duration)>.25)throw Error("Декодированный звук не совпадает с исходником.");
-   return {size:bytes,frames,rate,channels,async read(start,end){
+   return {size:bytes,frames,rate,channels,async release(){
+    if(!tokens.has(token))return;
+    // Wait until Android has accepted cleanup before reusing the lease slot.
+    await awaitEditorExportStep(api.cancel({token}),8000,signal,"Android не освободил временный звук.");
+    tokens.delete(token);
+   },async read(start,end){
     active();if(!tokens.has(token)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>bytes||end-start>CHUNK)throw Error("Неверный диапазон звука.");
     const row=await send({action:"read",offset:start,size:end-start});
+    if(!tokens.has(token))throw Error("Звуковой источник освобождён.");
     if(row.offset!==start||typeof row.data!=="string"||row.data.length>Math.ceil((end-start)/3)*4)throw Error("Неверный ответ аудиодекодера.");
     const data=atob(row.data);if(data.length!==end-start)throw Error("Неполный PCM.");
     const buffer=new Uint8Array(data.length);for(let i=0;i<data.length;i++)buffer[i]=data.charCodeAt(i);

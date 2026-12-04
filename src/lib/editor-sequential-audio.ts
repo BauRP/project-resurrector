@@ -211,14 +211,35 @@ export function windowedWavPart(part:SequentialAudioPart,start:number,end:number
  const offset=(a-part.start)*speed,finish=(b-part.start)*speed;
  return {...part,start:a,in:Math.max(part.in,part.reverse?part.out-finish:part.in+offset),out:Math.min(part.out,part.reverse?part.out-offset:part.in+finish)};
 }
-export interface WindowedWavSource{part:SequentialAudioPart;blob:Blob|NativePcmSource;wav:PcmWav}
+type ReadyWindowedAudio={blob:Blob|NativePcmSource;wav:PcmWav};
+type DeferredWindowedAudio={resolve:()=>Promise<ReadyWindowedAudio>;duration:number};
+type WindowedAudioEntry=ReadyWindowedAudio|DeferredWindowedAudio;
+export type WindowedWavSource={part:SequentialAudioPart}&WindowedAudioEntry;
 export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):number{
  return [...new Set(rows.map(row=>row.buffer))].reduce((n,b)=>n+b.length*b.numberOfChannels*4,0);
 }
 export async function prepareWindowedWavSources(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease,sampleRate=48000):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
  const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
- const cache=new Map<string,{blob:Blob|NativePcmSource;wav:PcmWav}|null>();
+ const cache=new Map<string,WindowedAudioEntry|null>();
+ // Three private native decoder slots are a concurrent resource limit,
+ // not a limit on the number of sequential source files in a project.
+ // Resolve only the source intersecting a render block. Reuse hot PCM;
+ // release the least recently used private file before opening a fourth.
+ const resident=new Map<string,{blob:NativePcmSource;wav:PcmWav}>();
+ const openNative=async(id:string,source:SequentialAudioSource,lease:NativeAudioLease):Promise<ReadyWindowedAudio>=>{
+  const existing=resident.get(id);
+  if(existing){resident.delete(id);resident.set(id,existing);return existing;}
+  if(resident.size>=3){
+   const oldest=resident.entries().next().value;
+   if(!oldest||!oldest[1].blob.release)throw Error("Не удалось освободить временный звук.");
+   await guarded(oldest[1].blob.release(),8000,"Android не освободил временный звук.");
+   resident.delete(oldest[0]);
+  }
+  const pcm=await guarded(lease.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
+  const entry={blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}};
+  resident.set(id,entry);return entry;
+ };
  for(const part of parts){
   const speed=part.speed??1;
   if(!Number.isFinite(speed)||speed<.25||speed>4||(!native&&part.out-part.in<8)){remaining.push(part);continue;}
@@ -228,13 +249,14 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
    const wav=mime&&["audio/wav","audio/wave","audio/x-wav","audio/vnd.wave"].includes(mime)?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
    if(wav&&Number.isFinite(source.duration)&&Math.abs(wav.frames/wav.rate-source.duration)<=.25)cache.set(part.mediaId,{blob:source.blob,wav});
    else if(native&&shouldDecodeNativeWindowedAudio(source,sampleRate)){
-    const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
-    cache.set(part.mediaId,{blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}});
+    const lease=native,id=part.mediaId;
+    cache.set(id,{duration:source.duration,resolve:()=>openNative(id,source,lease)});
    }else cache.set(part.mediaId,null);
   }
   const entry=cache.get(part.mediaId);
   if(!entry){remaining.push(part);continue;}
-  if(part.in<0||part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
+  const duration="resolve" in entry?entry.duration:entry.wav.frames/entry.wav.rate;
+  if(!Number.isFinite(part.in)||!Number.isFinite(part.out)||part.in<0||part.out<=part.in||part.out>duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   windowed.push({part,...entry});
  }
  return {windowed,remaining};
@@ -244,8 +266,10 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
  const rows:PreparedSequentialAudio[]=[];
  for(const source of sources){
   const part=windowedWavPart(source.part,start,end);if(!part)continue;
+  const entry="resolve" in source?await source.resolve():source;
+  if(part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   const speed=part.speed??1;
-  if(speed===1){rows.push(await readPcmWavTrim(source.blob,source.wav,part,audio,available-preparedAudioBytes(rows),guarded));continue;}
+  if(speed===1){rows.push(await readPcmWavTrim(entry.blob,entry.wav,part,audio,available-preparedAudioBytes(rows),guarded));continue;}
   // Keep transient source + stretched output + already prepared output in
   // the same budget. One-second tempo chunks also bound CPU work at 4x.
   const finish=part.start+(part.out-part.in)/speed;
@@ -255,7 +279,7 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
    const a=part.start+index,b=Math.min(finish,a+1);
    const slice=windowedWavPart(source.part,a,b);if(!slice)continue;
    const remaining=available-preparedAudioBytes(rows);
-   const row=await readPcmWavTrim(source.blob,source.wav,slice,audio,remaining,guarded);
+   const row=await readPcmWavTrim(entry.blob,entry.wav,slice,audio,remaining,guarded);
    const seconds=row.part.out-row.part.in,duration=seconds/speed;
    const range=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
    if(!range)throw Error("Звуковой интервал недоступен.");

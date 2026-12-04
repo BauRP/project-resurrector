@@ -254,3 +254,17 @@ it("excludes historical short output from every export coverage stage and saved-
  expect(auditMediaCoverage(passport,history,[editor],[{...output,durationSeconds:2}]).exported).toBe(1);
  expect(auditMediaCoverage(passport,history,[editor,{...editor,bytes:200000}],[output]).editor).toBe(0);
 });
+
+it("cross-checks full decoder count against the complete durable MP4 timeline",()=>{
+ const original={...row,diagnosticClip:true,mp4TimelineCompleted:true,mp4TimelineSamples:120,mp4TimelineSampledFps:30};
+ const history={...h,entries:[original]};
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ expect(auditFullMp4Modes(passport,history,[proof])).toBe(1);
+ expect(auditFullMp4Modes(passport,history,[{...proof,submitted:119,decoded:119}])).toBe(0);
+ expect(auditFullMp4Modes(passport,{...history,modeEntries:[{...original,mp4TimelineSamples:119}]},[proof])).toBe(0);
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const webm={output,frames:60,checkedAt:140};
+ expect(auditFullDecodeCoverage(passport,history,[editor],[output],[proof],[webm]).fullChain).toBe(1);
+ expect(auditFullDecodeCoverage(passport,history,[editor],[output],[{...proof,submitted:119,decoded:119}],[webm]).fullChain).toBe(0);
+});

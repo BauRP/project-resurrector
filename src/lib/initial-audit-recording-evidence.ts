@@ -54,7 +54,7 @@ export function conflictingAuditCaptureIds(rows:readonly Record<string,unknown>[
    // cannot prove it valid. Missing legacy fields remain unknown.
    if(row["evidenceVersion"]===2){
     const known=measurements.get(id)??new Map<string,number|boolean>();
-    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4SampledFps","mp4TailSampledFps","mp4TailFrameDecodable","mp4TimelineCompleted","mp4TimelineSampledFps","mp4AudioTimelineCompleted","mp4AudioPtsAnomalies","mp4HasAudioTrack","mp4TailAudioNearEnd","mp4AvDriftMeasured","mp4AvDriftMs",
+    for(const field of ["mp4TracksInspected","mp4HasVideoTrack","mp4FirstFrameDecodable","mp4TailNearEnd","mp4VideoWidth","mp4VideoHeight","mp4VideoSamples","mp4VideoTimestampRollbacks","mp4VideoTimestampDuplicates","mp4SampledFps","mp4TailSampledFps","mp4TailFrameDecodable","mp4TimelineCompleted","mp4TimelineSamples","mp4TimelineRollbacks","mp4TimelineDuplicates","mp4TimelineLargeGaps","mp4TimelineMaxGapMs","mp4TimelineSampledFps","mp4AudioTimelineCompleted","mp4AudioTimelineSamples","mp4AudioTimelineRollbacks","mp4AudioTimelineDuplicates","mp4AudioTimelineLargeGaps","mp4AudioTimelineMaxGapMs","mp4AudioPtsAnomalies","mp4HasAudioTrack","mp4TailAudioNearEnd","mp4AvDriftMeasured","mp4AvDriftMs",
      "mp4CheckpointAuditCompleted","mp4MiddleProbes","mp4MiddleMatched","mp4FoldProbes","mp4FoldMatched",
      "mp4FoldPointsSkipped","mp4FoldPtsSpanChecks","mp4FoldPtsLargeGaps","mp4MaxFoldPtsGapMs",
      "mp4FoldAudioPtsSpanChecks","mp4FoldAudioPtsLargeGaps","mp4MaxFoldAudioPtsGapMs",

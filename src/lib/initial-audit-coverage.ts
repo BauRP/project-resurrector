@@ -1,5 +1,5 @@
 import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnostic-full-decode-evidence";
-import {validDiagnosticFrameDecodeProof,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
+import {validDiagnosticFrameDecodeProof,matchesCompleteMp4Timeline,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
 import {validObservation,validExportObservation,diagnosticExportDurationMatches,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
@@ -169,7 +169,7 @@ export function auditFullMp4Modes(passport:CameraAuditCheckpoint,history:NativeA
   const id=row?.["captureId"];
   if(typeof id!=="number"||conflicts.has(id)||!planned.has(k)||row["diagnosticClip"]!==true||row["audioRequested"]!==false||!confirmedInitialAuditRecordingRow(row))continue;
   const matches=valid.filter(x=>x.captureId===id);
-  if(matches.length&&matches.every(x=>x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"]&&x.bytes===row["savedBytes"]&&typeof row["savedAt"]==="number"&&x.checkedAt>=row["savedAt"]&&x.submitted===matches[0]!.submitted))modes.add(k);
+  if(matches.length&&matches.every(x=>x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"]&&x.bytes===row["savedBytes"]&&typeof row["savedAt"]==="number"&&x.checkedAt>=row["savedAt"]&&x.submitted===matches[0]!.submitted&&matchesCompleteMp4Timeline(row["mp4TimelineCompleted"],row["mp4TimelineSamples"],x.submitted)))modes.add(k);
  }
  return modes.size;
 }
@@ -192,7 +192,7 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   const output=outputs[0];
   if(!output||outputs.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
   const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
-  const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted);
+  const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&matchesCompleteMp4Timeline(original["mp4TimelineCompleted"],original["mp4TimelineSamples"],x.submitted));
   result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
  }
  // Prioritize a chain with one stage already completed: resume its

@@ -19,12 +19,19 @@ const bridge=registerPlugin<{
  cancelDiagnosticFrameDecode(options:{token:string}):Promise<void>;
 }>("NativeCapture");
 const positive=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0;
+/** A complete MP4 timeline traversal is an independent count of encoded
+ * samples. Missing legacy totals are not fabricated; an explicit complete
+ * count must agree with the full decoder's input/output count. */
+export function matchesCompleteMp4Timeline(completed:unknown,samples:unknown,submitted:number):boolean{
+ return completed!==true||(typeof samples==="number"&&Number.isSafeInteger(samples)&&samples>=2&&samples===submitted);
+}
 export function confirmedFrameDecode(result:DiagnosticFrameDecodeResult,status:NativeCaptureStatus):boolean{
  return !!result&&status.state==="saved"&&status.diagnosticClip===true&&status.captureServiceActive===false&&
  positive(status.captureId)&&positive(status.savedBytes)&&positive(status.width)&&positive(status.height)&&
  result.captureId===status.captureId&&result.bytes===status.savedBytes&&result.width===status.width&&result.height===status.height&&
  result.complete===true&&result.inputEnded===true&&result.outputEnded===true&&result.reason==="completed"&&
- positive(result.submitted)&&result.submitted>=2&&result.submitted<=600&&result.decoded===result.submitted;
+ positive(result.submitted)&&result.submitted>=2&&result.submitted<=600&&result.decoded===result.submitted&&
+ matchesCompleteMp4Timeline(status.mp4TimelineCompleted,status.mp4TimelineSamples,result.submitted);
 }
 export function validDiagnosticFrameDecodeProof(x:unknown):x is DiagnosticFrameDecodeProof{
  if(!x||typeof x!=="object")return false;
@@ -46,7 +53,7 @@ export function readDiagnosticFrameDecodeProofs():DiagnosticFrameDecodeProof[]{
 export function currentDiagnosticFrameDecodeProof(status:NativeCaptureStatus|null,rows=readDiagnosticFrameDecodeProofs()):DiagnosticFrameDecodeProof|null{
  if(!status)return null;
  const matching=rows.filter(p=>p.captureId===status.captureId);
- if(matching.some(p=>!confirmedFrameDecode(p,status)||p.cameraId!==status.cameraId||p.fps!==status.fps))return null;
+ if(matching.some(p=>!validDiagnosticFrameDecodeProof(p)||!confirmedFrameDecode(p,status)||p.cameraId!==status.cameraId||p.fps!==status.fps||p.submitted!==matching[0]?.submitted))return null;
  return matching.sort((a,b)=>b.checkedAt-a.checkedAt)[0]??null;
 }
 export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal:AbortSignal,

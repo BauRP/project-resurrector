@@ -46,7 +46,39 @@ it("uses private native audio decoding for a long video original without treatin
  expect(shouldDecodeNativeWindowedAudio(source,48000)).toBe(true);
  const part={mediaId:"video",start:0,in:10,out:20,reverse:true};
  const rows=await prepareWindowedWavSources([part],async()=>source,async<T>(task:Promise<T>)=>task,lease,48000);
- expect(rows.remaining).toEqual([]);expect(rows.windowed[0]?.wav.frames).toBe(800000);
+ expect(rows.remaining).toEqual([]);expect(rows.windowed).toHaveLength(1);
+ expect(command).not.toHaveBeenCalled();
+ const deferred=rows.windowed[0]!;
+ if(!("resolve" in deferred))throw Error("Native source must be deferred");
+ const resolved=await deferred.resolve();
+ expect(resolved.wav.frames).toBe(800000);
  expect(command.mock.calls[0]?.[0]).toMatchObject({action:"begin",allowVideo:true});
  lease.close();
+});
+
+it("renders four sequential long sources using three private slots, reusing adjacent windows and releasing on close",async()=>{
+ const active=new Set<string>();let peak=0,token=0;
+ const command=vi.fn(async(c:Parameters<NonNullable<Parameters<typeof nativeEditorAudioLease>[1]>["command"]>[0])=>{
+  if(c.action==="begin"){active.add(c.token);peak=Math.max(peak,active.size);if(active.size>3)throw Error("too many native files");return {accepted:true};}
+  if(!active.has(c.token))throw Error("released token");
+  if(c.action==="append")return {written:c.offset!+atob(c.data!).length};
+  if(c.action==="decode")return {frames:800000,rate:8000,channels:1,bytes:1600000};
+  return {offset:c.offset,data:btoa("\0".repeat(c.size!))};
+ });
+ const cancel=vi.fn(async({token}:{token:string})=>{active.delete(token);});
+ const lease=nativeEditorAudioLease(new AbortController().signal,{command,cancel},()=>String(++token).padStart(32,"0"));
+ const parts=Array.from({length:4},(_,i)=>({mediaId:"long-"+i,start:i*2,in:10,out:12}));
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:100};
+ const guard=async<T>(task:Promise<T>)=>task;
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const plan=await prepareWindowedWavSources(parts,async()=>source,guard,lease);
+ expect(command).not.toHaveBeenCalled();
+ for(let i=0;i<8;i++){
+  const rows=await readWindowedWavAudio(plan.windowed,i,i+1,audio,1024*1024,guard);
+  expect(rows).toHaveLength(1);expect(rows[0]?.part.mediaId).toBe("long-"+Math.floor(i/2));
+  expect(rows[0]?.buffer.length).toBe(8000);
+ }
+ expect(command.mock.calls.filter(([c])=>c.action==="decode")).toHaveLength(4);
+ expect(peak).toBe(3);expect(cancel).toHaveBeenCalledTimes(1);
+ lease.close();expect(active.size).toBe(0);
 });

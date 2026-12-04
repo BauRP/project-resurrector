@@ -39,3 +39,11 @@ describe("explicit native full-frame diagnostic MP4",()=>{
   expect(plugin).toContain("frameDecodeToken.set(null);frameDecodeWorker.shutdownNow()");
  });
 });
+
+it("matches the independently measured complete MP4 timeline, not the short sampled prefix",()=>{
+ expect(confirmedFrameDecode(result,{...status,mp4VideoSamples:30,mp4TimelineCompleted:true,mp4TimelineSamples:120})).toBe(true);
+ expect(confirmedFrameDecode(result,{...status,mp4TimelineCompleted:true,mp4TimelineSamples:119})).toBe(false);
+ expect(confirmedFrameDecode(result,{...status,mp4TimelineCompleted:true})).toBe(false);
+ const proof={...result,cameraId:"rear",fps:30,checkedAt:100};
+ expect(currentDiagnosticFrameDecodeProof(status,[proof,{...proof,submitted:119,decoded:119}])).toBeNull();
+});
