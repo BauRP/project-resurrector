@@ -24,3 +24,15 @@ export function reachedExportTrimEnd(currentTime:number, sourceOut:number,speed=
     Number.isFinite(speed)&&speed>=.25&&speed<=4&&
     currentTime+Math.min(.12,.12*speed)>=sourceOut;
 }
+
+/** Verify actual seek position in source AND output time. */
+export function exportTrimStartAligned(currentTime:number,sourceIn:number,speed:number):boolean{
+ return [currentTime,sourceIn,speed].every(Number.isFinite)&&currentTime>=0&&sourceIn>=0&&speed>=.25&&speed<=4&&
+   Math.abs(currentTime-sourceIn)<=Math.min(.02,.02*speed)+1e-6;
+}
+/** Both layers must independently reach their selected ends. Similar
+ * clocks alone could hide two premature endings or a truncated layer. */
+export function exportLayersComplete(baseTime:number,baseOut:number,baseSpeed:number,layerTime:number,layerOut:number,layerSpeed:number):boolean{
+ return reachedExportTrimEnd(baseTime,baseOut,baseSpeed)&&reachedExportTrimEnd(layerTime,layerOut,layerSpeed)&&
+   Math.abs((baseTime-baseOut)/baseSpeed-(layerTime-layerOut)/layerSpeed)<=.25;
+}

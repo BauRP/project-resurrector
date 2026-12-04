@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
-import {canExportSegmentThrough,reachedExportTrimEnd} from "./editor-export-source-duration";
+import {canExportSegmentThrough,reachedExportTrimEnd,exportTrimStartAligned,exportLayersComplete} from "./editor-export-source-duration";
 describe("Android WebView Infinity-duration WebM and natural end event",()=>{
  it("uses actual reported time first then finite original capture metadata",()=>{
    expect(canExportSegmentThrough(20,15,20)).toBe(true);
@@ -39,4 +39,15 @@ it("does not lose nearly half a second of output at a quarter-speed source EOF",
  expect(reachedExportTrimEnd(9.9,10,1)).toBe(true);
  expect(reachedExportTrimEnd(9.8,10,4)).toBe(false);
  expect(reachedExportTrimEnd(10,10,NaN)).toBe(false);
+});
+
+it("respects short trims and independent slow layer endpoints instead of accepting matching clocks",()=>{
+ expect(exportTrimStartAligned(0,.025,.25)).toBe(false);
+ expect(exportTrimStartAligned(.024,.025,.25)).toBe(true);
+ expect(exportTrimStartAligned(.03,0,1)).toBe(false);
+ expect(exportTrimStartAligned(0,0,1)).toBe(true);
+ expect(exportLayersComplete(4,4,1,9.9,10,.25)).toBe(false);
+ expect(exportLayersComplete(4,4,1,9.98,10,.25)).toBe(true);
+ expect(exportLayersComplete(3.8,4,1,9.95,10,.25)).toBe(false);
+ expect(exportLayersComplete(4,4,1,Infinity,10,1)).toBe(false);
 });

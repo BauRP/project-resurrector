@@ -2,7 +2,7 @@ import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnost
 import {validDiagnosticFrameDecodeProof,matchesCompleteMp4Timeline,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import {validObservation,validExportObservation,diagnosticExportDurationMatches,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {validObservation,validExportObservation,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
@@ -51,7 +51,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
   editorModes.add(k);
   if(matchingEditors.some(editor=>editor.verifiedSeekFrames===2))sampledEditorModes.add(k);
   for(const editor of matchingEditors){
-   if(outputRows.some(x=>!same(x)))continue;
+   if(outputRows.some(x=>!same(x)||(x.outputClipId&&outputRows.some(y=>y!==x&&y.outputClipId===x.outputClipId&&!sameDiagnosticExportFile(x,y)))))continue;
    const linked=outputRows.filter(x=>x.checkedAt>=editor.checkedAt&&
      diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds));
    if(linked.length)exportModes.add(k);
@@ -151,7 +151,7 @@ export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,mod
   const output=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds))
    .sort((a,b)=>b.checkedAt-a.checkedAt)[0];
-  if(!output||matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
+  if(!output||matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
   if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
   result.push({editor,output});
  }
@@ -201,7 +201,7 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)).sort((a,b)=>b.checkedAt-a.checkedAt);
   const output=outputs[0];
-  if(!output||outputs.some(x=>x!==output&&x.outputClipId===output.outputClipId&&(x.outputBytes!==output.outputBytes||x.checkedAt!==output.checkedAt)))continue;
+  if(!output||related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
   const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&agreesWithCaptureTimeline(rows,editor.captureId,x.submitted));
   result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});

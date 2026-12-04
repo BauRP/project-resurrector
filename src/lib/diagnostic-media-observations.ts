@@ -60,7 +60,7 @@ export function validExportObservation(v:unknown):v is DiagnosticExportObservati
 export function readDiagnosticExportObservations():DiagnosticExportObservation[]{
  return readUniqueRows(EXPORT_OBSERVATION_KEY,validExportObservation,(a,b)=>
   a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps,
-  ()=>true,row=>row.outputClipId?[row.outputClipId,JSON.stringify([row.outputBytes,row.outputWidth,row.outputHeight,row.checkedAt])]:null);
+  ()=>true,row=>row.outputClipId?[row.outputClipId,JSON.stringify([row.outputBytes,row.outputWidth,row.outputHeight,row.checkedAt,row.durationSeconds])]:null);
 }
 
 /** One native capture contributes at most one row to each coverage stage.
@@ -110,7 +110,7 @@ export function diagnosticExportCandidate(captureId:number|undefined):Diagnostic
 export function sameDiagnosticExportFile(a:DiagnosticExportObservation,b:DiagnosticExportObservation):boolean{
  return validExportObservation(a)&&validExportObservation(b)&&!!a.outputClipId&&a.outputClipId===b.outputClipId&&
  a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps&&
- a.outputWidth===b.outputWidth&&a.outputHeight===b.outputHeight&&a.outputBytes===b.outputBytes&&a.checkedAt===b.checkedAt;
+ a.outputWidth===b.outputWidth&&a.outputHeight===b.outputHeight&&a.outputBytes===b.outputBytes&&a.checkedAt===b.checkedAt&&a.durationSeconds===b.durationSeconds;
 }
 /** Upgrade sampled evidence for the existing output, never its original export
  * timestamp or historical Downloads receipt. Refuse a replaced observation. */
@@ -130,9 +130,7 @@ export function recordDiagnosticDownloadVerification(row:DiagnosticExportObserva
  if(!validExportObservation(row)||!row.outputClipId||!positive(verifiedAt)||verifiedAt<row.checkedAt)return false;
  try{
   const rows=readDiagnosticExportObservations();
-  const index=rows.findIndex(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&
-   x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.outputClipId===row.outputClipId&&
-   x.outputBytes===row.outputBytes&&x.checkedAt===row.checkedAt);
+  const index=rows.findIndex(x=>sameDiagnosticExportFile(x,row));
   if(index<0)return false;
   rows[index]={...rows[index]!,downloadsVerifiedAt:Math.max(verifiedAt,rows[index]!.downloadsVerifiedAt??0)};
   localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify(rows));

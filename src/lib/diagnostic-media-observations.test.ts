@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {
  EDITOR_OBSERVATION_KEY,EXPORT_OBSERVATION_KEY,
- readDiagnosticEditorObservations,readDiagnosticExportObservations,diagnosticExportCandidate,recordDiagnosticExportSampling,
+ readDiagnosticEditorObservations,readDiagnosticExportObservations,diagnosticExportCandidate,recordDiagnosticExportSampling,recordDiagnosticDownloadVerification,sameDiagnosticExportFile,
  type DiagnosticEditorObservation,type DiagnosticExportObservation,
 } from "./diagnostic-media-observations";
 const editor=(overrides:Partial<DiagnosticEditorObservation>={}):DiagnosticEditorObservation=>({
@@ -76,4 +76,16 @@ it("accepts display rotation of the exact MP4 but excludes unrelated decoded dim
  installStorage({[EDITOR_OBSERVATION_KEY]:[rotated,editor({captureId:8,decodedWidth:640,decodedHeight:480})]});
  expect(readDiagnosticEditorObservations()).toEqual([rotated]);
  expect(diagnosticExportCandidate(8)).toBeNull();
+});
+
+it("binds full decode, sampling and Downloads proof to the same measured output duration",()=>{
+ const original=exported({outputClipId:"native-diagnostic-export-7-110"});
+ const changed={...original,durationSeconds:1.9};
+ installStorage({[EXPORT_OBSERVATION_KEY]:[original]});
+ expect(sameDiagnosticExportFile(original,changed)).toBe(false);
+ expect(recordDiagnosticExportSampling(changed)).toBeNull();
+ expect(recordDiagnosticDownloadVerification(changed,130)).toBe(false);
+ expect(recordDiagnosticDownloadVerification(original,130)).toBe(true);
+ installStorage({[EXPORT_OBSERVATION_KEY]:[original,changed,exported({captureId:8})]});
+ expect(readDiagnosticExportObservations()).toEqual([exported({captureId:8})]);
 });

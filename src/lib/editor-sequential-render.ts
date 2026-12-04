@@ -11,7 +11,7 @@ import { webmOutputSize, webmEncodingOptions, highResolutionExportLimit, planSim
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
-import { canExportSegmentThrough, reachedExportTrimEnd } from "./editor-export-source-duration";
+import { canExportSegmentThrough, reachedExportTrimEnd, exportTrimStartAligned, exportLayersComplete } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
 import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
@@ -390,7 +390,7 @@ export async function renderSequentialVideoWebm(
     if(video.videoWidth<=0||video.videoHeight<=0 ||
        !canExportSegmentThrough(video.duration,original.duration,current.segment.out))
       throw Error("Сохранённый клип слишком короткий или не содержит декодируемого видео.");
-    if(current.segment.in>.03){
+    if(current.segment.in>0){
       await bounded(new Promise<void>((resolve,reject)=>{
         video.onseeked=()=>resolve();
         video.onerror=()=>reject(Error("Ошибка перемотки клипа"));
@@ -410,6 +410,7 @@ export async function renderSequentialVideoWebm(
     }
     video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
+    if(!exportTrimStartAligned(video.currentTime,current.segment.in,current.segment.speed))throw Error("Начало обрезки клипа не подтверждено.");
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
     if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
@@ -433,7 +434,7 @@ export async function renderSequentialVideoWebm(
            video.videoWidth*video.videoHeight>1920*1080||
            !canExportSegmentThrough(layerVideo.duration,originalLayer.duration,layer.segment.out))
           throw Error("Два видеослоя поддерживаются до 1080p каждый с точной длительностью.");
-        if(layer.segment.in>.03)await bounded(new Promise<void>((resolve,reject)=>{
+        if(layer.segment.in>0)await bounded(new Promise<void>((resolve,reject)=>{
           layerVideo.onseeked=()=>resolve();layerVideo.onerror=()=>reject(Error("Ошибка перемотки второго слоя"));
           layerVideo.currentTime=layer.segment.in;
         }),5500,"Не удалось перемотать второй слой.");
@@ -443,6 +444,7 @@ export async function renderSequentialVideoWebm(
         }),6500,"Не получен кадр второго слоя.");
         layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;
         if(!isEditorDecodedFrameReady(layerVideo))throw Error("Второй видеослой не декодирован.");
+        if(!exportTrimStartAligned(layerVideo.currentTime,layer.segment.in,layer.segment.speed))throw Error("Начало обрезки второго слоя не подтверждено.");
         layerVideo.playbackRate=layer.segment.speed;
         if(Math.abs(layerVideo.playbackRate-layer.segment.speed)>.001)throw Error("Скорость второго слоя не поддерживается.");
         if(layerGain)layerGain.gain.value=layer.muteSource?0:1;
@@ -493,12 +495,14 @@ export async function renderSequentialVideoWebm(
     if(stopped||completed||switching)return;
     stopSequentialAudio(scheduled);scheduled=[];
     const current=plan.parts[partIndex]!;
-    if(current.layer&&(!layerVideo||layerVideo.error||Math.abs((video.currentTime-current.segment.in)/current.segment.speed-(layerVideo.currentTime-current.layer.segment.in)/current.layer.segment.speed)>.25)){stop("Второй видеослой не завершился синхронно.");return;}
+    if(current.layer&&(!layerVideo||layerVideo.error||!exportLayersComplete(video.currentTime,current.segment.out,current.segment.speed,layerVideo.currentTime,current.layer.segment.out,current.layer.segment.speed))){stop("Второй видеослой не завершился синхронно.");return;}
+    if((preparedAudio.length||blockAudio.length)&&audio&&Math.abs(audio.currentTime-audioClock-(current.timelineStart+(video.currentTime-current.segment.in)/current.segment.speed-videoClock))>.25){stop("Звук и видео потеряли синхронизацию при завершении клипа.");return;}
     for(const {element,part} of activeSoundtracks(current)){
       if(element.error||!streamingAudioCutComplete(part,current.timelineEnd,element.currentTime,element.ended)){stop("Звуковая дорожка не завершилась синхронно.");return;}
       element.pause();
     }
     if(partIndex===plan.parts.length-1){
+      video.pause();layerVideo?.pause();
       completed=true;
       try {recorder!.stop();}catch{stop("Не удалось завершить запись WebM");}
       return;
@@ -528,7 +532,7 @@ export async function renderSequentialVideoWebm(
     const position=(video.currentTime-part.segment.in)/part.segment.speed;
     if(part.layer&&layerVideo){
       const layerPosition=(layerVideo.currentTime-part.layer.segment.in)/part.layer.segment.speed;
-      if(Math.abs(position-layerPosition)>.25||layerVideo.error){stop("Видеослои потеряли синхронизацию.");return;}
+      if(Math.abs(position-layerPosition)>.25||layerVideo.error||(layerVideo.ended&&!reachedExportTrimEnd(layerVideo.currentTime,part.layer.segment.out,part.layer.segment.speed))){stop("Видеослои потеряли синхронизацию.");return;}
     }
     if((preparedAudio.length||blockAudio.length)&&audio&&Math.abs(audio.currentTime-audioClock-(part.timelineStart+position-videoClock))>.25){
       stop("Звук и видео потеряли синхронизацию; экспорт остановлен.");return;

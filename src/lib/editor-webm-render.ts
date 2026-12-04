@@ -4,7 +4,7 @@ import type { EditorExportConfig } from "./editor-render-bridge";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
-import { reachedExportTrimEnd } from "./editor-export-source-duration";
+import { reachedExportTrimEnd, exportTrimStartAligned } from "./editor-export-source-duration";
 /** Offline WebM video render of ONE source clip using the local Canvas/MediaRecorder
  * encoder and a real WebAudio track. Not a fake timer and not a full NLE.
  * Avoids silent loss of multi-layer video/audio, transitions and unsupported FX.
@@ -162,12 +162,13 @@ export async function renderSimpleVideoWebm(
     if(halted)throw Error("Экспорт прерван при открытии видео");
     if(!video.videoWidth||!video.videoHeight)throw Error("Видеодорожка не декодируется");
     if(plan.segment.out>video.duration+.12)throw Error("Монтаж выходит за пределы исходного файла");
-    if(plan.segment.in>.05)
+    if(plan.segment.in>0)
       await guarded(new Promise<void>((resolve,reject)=>{
         video.onseeked=()=>resolve();
         video.onerror=()=>reject(Error("Ошибка перемотки источника"));
         video.currentTime=plan.segment.in;
       }),4500,"Не удалось перемотать исходное видео");
+    if(!exportTrimStartAligned(video.currentTime,plan.segment.in,plan.segment.speed))throw Error("Начало обрезки исходного видео не подтверждено.");
     const w=output.width,h=output.height;
     const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
     const ctx=canvas.getContext("2d",{alpha:false});

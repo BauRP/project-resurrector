@@ -283,3 +283,15 @@ it("cross-checks full decoder count against the complete durable MP4 timeline",(
   expect(auditFullDecodeCoverage(passport,journal,[editor],[output],[proof],[webm]).fullChain).toBe(1);
  }
 });
+
+it("does not grant export stages when one saved output ID has inconsistent measured duration",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110,verifiedSeekFrames:2};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120",verifiedSeekFrames:2,downloadsVerifiedAt:130};
+ for(const changed of [1.9,1]){
+  const outputs=[output,{...output,durationSeconds:changed}];
+  expect(auditSampledCoverage(passport,history,[editor],outputs)).toMatchObject({recorded:1,editor:1,exported:0,chainThreePositions:0,downloadsPublished:0});
+  const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],outputs);
+  expect(fullDecodeCandidates(history,modes,[editor],outputs,[],[])).toEqual([]);
+ }
+});

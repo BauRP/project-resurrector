@@ -90,6 +90,9 @@ WindowedWavSource now retains a ready WAV entry or deferred native PCM resolver.
 ### Пакет 145 — strict mock repair and capture-wide timeline reconciliation
 #2023 stopped at strict TypeScript TS2322 in the new long-audio regression, not at a production runtime failure. Validate mock read offsets and size before building its reply; strict settings unchanged. Full decoder coverage checks every versioned finalized row of the same capture ID for an independently completed timeline count. A partial legacy archive row cannot bypass a known complete count in another journal row. Tests cover archive/recent order and same-journal duplicates. No native limits, media formats or UI changes. New CI PENDING.
 
+### Пакет 146 — exact cut boundaries and immutable output evidence
+Simple/sequential render seeks every positive trim start and verifies actual source position within 20ms source/output time. Independent layer EOF checks require each source to reach its own trim end, not just similar playback clocks; the PCM clock is also checked at finalization. Both layers pause at final completion. Diagnostic export identity includes the measured duration alongside file ID, dimensions, size and timestamp, so conflicting same-file rows cannot certify sampling, full decode or Downloads. #2024 SUCCESS, new CI PENDING; no new format or limit.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 
