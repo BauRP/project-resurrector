@@ -67,3 +67,11 @@ it("never advances a saved capture on contradictory copies of the same output",(
  expect(completedDiagnosticPipeline(status,[row],[output,{...output,durationSeconds:1}])).toBe(false);
  expect(completedDiagnosticPipeline(status,[row],[output,{...output,verifiedSeekFrames:2}])).toBe(true);
 });
+
+it("refuses contradictory decoded dimensions even if the source byte count matches",()=>{
+ const rotated={...row,width:720,height:1280,decodedWidth:720,decodedHeight:1280};
+ const s={...status,width:720,height:1280};
+ const output={...result,width:720,height:1280};
+ expect(completedDiagnosticPipeline(s,[rotated],[output])).toBe(true);
+ expect(completedDiagnosticPipeline(s,[rotated,{...rotated,decodedWidth:1280,decodedHeight:720}],[output])).toBe(false);
+});

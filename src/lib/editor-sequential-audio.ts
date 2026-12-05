@@ -222,6 +222,7 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease,sampleRate=48000):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
  const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
  const cache=new Map<string,WindowedAudioEntry|null>();
+ const pendingSources=new Map<string,SequentialAudioSource>();
  // Three private native decoder slots are a concurrent resource limit,
  // not a limit on the number of sequential source files in a project.
  // Resolve only the source intersecting a render block. Reuse hot PCM;
@@ -254,13 +255,51 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
    else if(native&&shouldDecodeNativeWindowedAudio(source,sampleRate)){
     const lease=native,id=part.mediaId;
     cache.set(id,{duration:source.duration,resolve:()=>openNative(id,source,lease)});
-   }else cache.set(part.mediaId,null);
+   }else{
+    cache.set(part.mediaId,null);
+    if(native)pendingSources.set(part.mediaId,source);
+   }
   }
   const entry=cache.get(part.mediaId);
   if(!entry){remaining.push(part);continue;}
   const duration="resolve" in entry?entry.duration:entry.wav.frames/entry.wav.rate;
   if(!Number.isFinite(part.in)||!Number.isFinite(part.out)||part.in<0||part.out<=part.in||part.out>duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   windowed.push({part,...entry});
+ }
+ // Individually small compressed sources may still exhaust the shared
+ // PCM budget together. Include one full decode per original and possible
+ // reverse copies / tempo output, then use the existing bounded native
+ // windows for eligible originals instead of increasing the budget.
+ if(native&&pendingSources.size){
+  let estimate=0;
+  for(const source of pendingSources.values())estimate+=source.duration*sampleRate*8;
+  const copies=new Set<string>();
+  for(const part of remaining){
+   if(!pendingSources.has(part.mediaId))continue;
+   const speed=part.speed??1,seconds=part.out-part.in;
+   if(part.reverse){
+    const key=JSON.stringify([part.mediaId,part.in,part.out,"reverse"]);
+    if(!copies.has(key)){estimate+=seconds*sampleRate*8;copies.add(key);}
+   }
+   if(speed!==1){
+    const key=JSON.stringify([part.mediaId,part.in,part.out,!!part.reverse,speed]);
+    if(!copies.has(key)){estimate+=seconds/speed*sampleRate*8;copies.add(key);}
+   }
+  }
+  if(estimate>MAX_SEQUENTIAL_PCM_BYTES){
+   const lease=native;
+   for(const [id,source] of pendingSources){
+    if(!/^(audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)|video\/(mp4|webm))(;|$)/i.test(source.blob.type)||
+      !Number.isFinite(source.duration)||source.duration<=0||source.duration>600||source.blob.size<=0||source.blob.size>32*1024*1024)continue;
+    const affected=remaining.filter(part=>part.mediaId===id);
+    if(affected.some(part=>![part.in,part.out,part.speed??1].every(Number.isFinite)||part.in<0||part.out<=part.in||part.out>source.duration+.001||(part.speed??1)<.25||(part.speed??1)>4))continue;
+    const entry:DeferredWindowedAudio={duration:source.duration,resolve:()=>openNative(id,source,lease)};
+    for(const part of affected)windowed.push({part,...entry});
+    for(let i=remaining.length-1;i>=0;i--)if(remaining[i]!.mediaId===id)remaining.splice(i,1);
+   }
+   // Preserve the original mixer ordering for interleaved sources.
+   windowed.sort((a,b)=>parts.indexOf(a.part)-parts.indexOf(b.part));
+  }
  }
  return {windowed,remaining};
 }

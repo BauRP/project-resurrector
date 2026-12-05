@@ -295,3 +295,19 @@ it("does not grant export stages when one saved output ID has inconsistent measu
   expect(fullDecodeCandidates(history,modes,[editor],outputs,[],[])).toEqual([]);
  }
 });
+
+it("does not resume a conflicting editor identity or hide an older output conflict behind a fresh render",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110,verifiedSeekFrames:2};
+ const first={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const newer={...first,checkedAt:140,outputClipId:"native-diagnostic-export-1-140"};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[]);
+ const editors=[editor,{...editor,bytes:200000}];
+ expect(archivedDiagnosticExportCandidates(history,modes,editors)).toEqual([]);
+ expect(linkedDiagnosticRecheckCandidates(history,modes,editors,[first])).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,editors,[first],[],[])).toEqual([]);
+ const outputs=[first,newer,{...first,durationSeconds:1.9}];
+ expect(linkedDiagnosticRecheckCandidates(history,modes,[editor],outputs)).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,[editor],outputs,[],[])).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,[editor],[first,newer],[],[])).toHaveLength(1);
+});

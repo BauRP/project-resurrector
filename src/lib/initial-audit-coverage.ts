@@ -2,7 +2,7 @@ import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnost
 import {validDiagnosticFrameDecodeProof,matchesCompleteMp4Timeline,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import {validObservation,validExportObservation,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {consistentDiagnosticEditors,consistentDiagnosticExports,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
@@ -30,8 +30,8 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
  const sampledEditorModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>();
- const validEditors=editors.slice(-64).filter(validObservation);
- const validExports=exports.slice(-64).filter(validExportObservation);
+ const validEditors=consistentDiagnosticEditors(editors);
+ const validExports=consistentDiagnosticExports(exports);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  for(const row of rows){
@@ -109,7 +109,7 @@ export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,mo
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicts=conflictingAuditCaptureIds(rows);
  const result:DiagnosticEditorObservation[]=[];
- for(const editor of editors.slice(-64).filter(validObservation)){
+ for(const editor of consistentDiagnosticEditors(editors)){
   if(conflicts.has(editor.captureId))continue;
   if(editor.durationSeconds===null||editor.durationSeconds<.5||editor.durationSeconds>10||
     (requireThreePositions&&!allowEditorRefresh&&editor.verifiedSeekFrames!==2))continue;
@@ -143,7 +143,7 @@ export function auditPipelineScope(modes:readonly AuditPipelineMode[],requested:
 export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
  const candidates=archivedDiagnosticExportCandidates(history,modes,editors,true,true);
- const valid=exports.slice(-64).filter(validExportObservation);
+ const valid=consistentDiagnosticExports(exports);
  const result:{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]=[];
  for(const editor of candidates){
   const matching=valid.filter(x=>x.captureId===editor.captureId);
@@ -191,12 +191,12 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  const result:AuditFullDecodeCandidate[]=[];
- for(const editor of editors.slice(-64).filter(validObservation)){
+ for(const editor of consistentDiagnosticEditors(editors)){
   if(conflicted.has(editor.captureId)||!modes.some(m=>m.recorded&&m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
   const same=(x:{captureId:number;cameraId:string;width:number;height:number;fps:number})=>x.captureId===editor.captureId&&x.cameraId===editor.cameraId&&x.width===editor.width&&x.height===editor.height&&x.fps===editor.fps;
   const original=rows.find(row=>row?.["captureId"]===editor.captureId&&row["cameraId"]===editor.cameraId&&row["width"]===editor.width&&row["height"]===editor.height&&row["fps"]===editor.fps&&row["diagnosticClip"]===true&&row["state"]==="saved"&&row["audioRequested"]===false&&row["savedBytes"]===editor.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row));
   if(!original)continue;
-  const related=exports.slice(-64).filter(validExportObservation).filter(x=>x.captureId===editor.captureId);
+  const related=consistentDiagnosticExports(exports).filter(x=>x.captureId===editor.captureId);
   if(related.some(x=>!same(x)))continue;
   const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)).sort((a,b)=>b.checkedAt-a.checkedAt);

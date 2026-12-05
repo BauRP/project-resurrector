@@ -27,6 +27,12 @@ function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObse
  return a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&
   a.fps===b.fps&&a.bytes===b.bytes&&a.decodedWidth===b.decodedWidth&&a.decodedHeight===b.decodedHeight;
 }
+/** Raw in-memory histories must obey the same identity constraints as
+ * persisted histories. Keep compatible historical rows for chronology. */
+export function consistentDiagnosticEditors(rows:readonly DiagnosticEditorObservation[]):DiagnosticEditorObservation[]{
+ const valid=rows.slice(-64).filter(validObservation);
+ return valid.filter(row=>!valid.some(other=>other.captureId===row.captureId&&!sameEditorIdentity(row,other)));
+}
 export interface DiagnosticExportObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;
  outputWidth:number;outputHeight:number;outputBytes:number;durationSeconds:number|null;checkedAt:number;
@@ -111,6 +117,15 @@ export function sameDiagnosticExportFile(a:DiagnosticExportObservation,b:Diagnos
  return validExportObservation(a)&&validExportObservation(b)&&!!a.outputClipId&&a.outputClipId===b.outputClipId&&
  a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&a.fps===b.fps&&
  a.outputWidth===b.outputWidth&&a.outputHeight===b.outputHeight&&a.outputBytes===b.outputBytes&&a.checkedAt===b.checkedAt&&a.durationSeconds===b.durationSeconds;
+}
+/** A conflicting older output may not be hidden by a newer independent
+ * render of the same capture. Compatible distinct output IDs remain valid. */
+export function consistentDiagnosticExports(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation[]{
+ const valid=rows.slice(-64).filter(validExportObservation);
+ return valid.filter(row=>!valid.some(other=>other.captureId===row.captureId&&(
+   row.cameraId!==other.cameraId||row.width!==other.width||row.height!==other.height||row.fps!==other.fps||
+   (!!other.outputClipId&&valid.some(copy=>copy.captureId===other.captureId&&copy.outputClipId===other.outputClipId&&!sameDiagnosticExportFile(other,copy)))
+ )));
 }
 /** Upgrade sampled evidence for the existing output, never its original export
  * timestamp or historical Downloads receipt. Refuse a replaced observation. */

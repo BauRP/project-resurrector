@@ -113,3 +113,28 @@ it("recovers a short silent video after WebAudio rejects it but does not hide a 
  await expect(prepareSequentialAudio([part],load,audio,guard,{open:async()=>{throw Error("damaged audio");},close:()=>{}})).rejects.toThrow("damaged audio");
  await expect(prepareSequentialAudio([part],async()=>({blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:2}),audio,guard,{open,close:()=>{}})).rejects.toThrow("unsupported audio");
 });
+
+it("uses bounded PCM windows when individually small compressed originals exceed the aggregate budget",async()=>{
+ const parts=Array.from({length:6},(_,i)=>({mediaId:"medium-"+i,start:i*2,in:4,out:6}));
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:12};
+ const guard=async<T>(task:Promise<T>)=>task;
+ const release=vi.fn(async()=>{}),open=vi.fn(async()=>({
+  size:192000,frames:96000,rate:8000,channels:1,release,
+  read:async(start:number,end:number)=>{const bytes=new ArrayBuffer(end-start),v=new DataView(bytes);for(let i=0;i<bytes.byteLength;i+=2)v.setInt16(i,8192,true);return bytes;},
+ }));
+ const lease={open,close:()=>{}},load=vi.fn(async()=>source);
+ expect(shouldDecodeNativeWindowedAudio(source,48000)).toBe(false);
+ const small=await prepareWindowedWavSources(parts.slice(0,2),load,guard,lease);
+ expect(small.remaining).toEqual(parts.slice(0,2));
+ expect(small.windowed).toEqual([]);
+ const plan=await prepareWindowedWavSources(parts,load,guard,lease);
+ expect(plan.remaining).toEqual([]);expect(plan.windowed.map(row=>row.part)).toEqual(parts);
+ expect(open).not.toHaveBeenCalled();
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ for(let i=0;i<12;i++){
+  const rows=await readWindowedWavAudio(plan.windowed,i,i+1,audio,1024*1024,guard);
+  expect(rows).toHaveLength(1);expect(rows[0]?.part.mediaId).toBe("medium-"+Math.floor(i/2));
+  expect(rows[0]?.buffer.getChannelData(0)[0]).toBe(.25);
+ }
+ expect(open).toHaveBeenCalledTimes(6);expect(release).toHaveBeenCalledTimes(3);
+});
