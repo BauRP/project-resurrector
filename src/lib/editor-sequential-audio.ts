@@ -338,14 +338,23 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
   for(let index=0;index<Math.max(1,count);index++){
    const a=part.start+index,b=Math.min(finish,a+1);
    const slice=windowedWavPart(source.part,a,b);if(!slice)continue;
-   const remaining=available-preparedAudioBytes(rows);
-   const row=await readPcmWavTrim(entry.blob,entry.wav,slice,audio,remaining,guarded);
-   const seconds=row.part.out-row.part.in,duration=seconds/speed;
-   const range=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
-   if(!range)throw Error("Звуковой интервал недоступен.");
-   const buffer=await stretchEditorAudio(audio,row.buffer,range.offset,seconds,speed,remaining-row.buffer.length*row.buffer.numberOfChannels*4,yieldWork);
+   const trim=reverseAudioTrimWindow(slice,{length:entry.wav.frames,sampleRate:entry.wav.rate});
+   const seconds=trim.part.out-trim.part.in,duration=seconds/speed;
+   // Fractional trim, geometry, direction and tempo are part of identity;
+   // different timeline starts alone do not require another stretched copy.
+   const key=JSON.stringify(["tempo",entry.wav.offset,entry.wav.block,entry.wav.bits,entry.wav.floating,entry.wav.rate,entry.wav.channels,trim.first,trim.end,trim.part.in,trim.part.out,!!slice.reverse,speed]);
+   const cache=decoded.get(entry.blob)??new Map<string,AudioBuffer>();
+   let buffer=cache.get(key);
+   if(!buffer){
+    const remaining=available-preparedAudioBytes(rows);
+    const row=await readPcmWavTrim(entry.blob,entry.wav,slice,audio,remaining,guarded);
+    const range=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
+    if(!range)throw Error("Звуковой интервал недоступен.");
+    buffer=await stretchEditorAudio(audio,row.buffer,range.offset,seconds,speed,remaining-row.buffer.length*row.buffer.numberOfChannels*4,yieldWork);
+    cache.set(key,buffer);decoded.set(entry.blob,cache);
+   }
    // Direction and tempo are baked into PCM; schedule at normal speed.
-   rows.push({part:{mediaId:row.part.mediaId,start:row.part.start,in:0,out:Math.min(duration,buffer.duration)},buffer});
+   rows.push({part:{mediaId:slice.mediaId,start:slice.start,in:0,out:Math.min(duration,buffer.duration)},buffer});
   }
  }
  return rows;

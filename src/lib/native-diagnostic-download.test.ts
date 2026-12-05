@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {it,expect,vi} from "vitest";
+import {it,expect,vi,beforeEach,afterEach} from "vitest";
 import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload} from "./native-diagnostic-download";
 import {EXPORT_OBSERVATION_KEY,readDiagnosticExportObservations,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import type {RecordedClip} from "./clip-persistence";
@@ -8,6 +8,8 @@ const row:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,he
 const blob=new Blob([new Uint8Array(2048)],{type:"video/webm"});
 Object.defineProperty(blob,"slice",{value:()=>({arrayBuffer:async()=>new Uint8Array(2048).buffer})});
 const clip:RecordedClip={id,createdAt:100,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob};
+beforeEach(()=>{localStorage.clear();localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([row]));});
+afterEach(()=>localStorage.clear());
 it("requires native byte readback and transfers only the linked diagnostic export",async()=>{
  const send=vi.fn(async(c:{action:string})=>c.action==="begin"?{accepted:true}:c.action==="append"?{written:2048}:{verified:true,bytes:2048,filename:"MULTICAM-diagnostic-"+token+".webm"});
  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([row]));
@@ -45,4 +47,30 @@ it("offers every linked export and prioritizes unpublished clips without substit
  expect(selectedDiagnosticDownload([published,older],id)).toEqual(published);
  expect(selectedDiagnosticDownload([older],id)).toBeNull();
  expect(selectedDiagnosticDownload([row,row],id)).toBeNull();
+});
+
+it("does not publish a superseded diagnostic export or a conflicting selection",async()=>{
+ const replacement={...row,checkedAt:102,outputClipId:"native-diagnostic-export-7-102"};
+ expect(downloadableDiagnosticExports([row,{...row,outputBytes:3000}])).toEqual([]);
+ const send=vi.fn(async(c:{action:string})=>{
+  if(c.action==="begin")return {accepted:true};
+  if(c.action==="append"){localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([replacement]));return {written:2048};}
+  return {};
+ });
+ await expect(publishDiagnosticDownload(row,new AbortController().signal,{read:async()=>clip,send,token:()=>token})).rejects.toThrow("изменён");
+ expect(send.mock.calls.map(([c])=>c.action)).toEqual(["begin","append","abort"]);
+ expect(readDiagnosticExportObservations()).toEqual([replacement]);
+});
+it("cancels a pending staging command without starting public publication",async()=>{
+ const controller=new AbortController();let started!:()=>void;
+ const beginning=new Promise<void>(resolve=>{started=resolve;});
+ const send=vi.fn(async(c:{action:string})=>{
+  if(c.action==="begin"){started();return new Promise<{accepted:boolean}>(()=>{});}
+  return {};
+ });
+ const pending=publishDiagnosticDownload(row,controller.signal,{read:async()=>clip,send,token:()=>token});
+ await beginning;controller.abort();
+ await expect(pending).rejects.toThrow("отменён");
+ expect(send.mock.calls.map(([c])=>c.action)).toEqual(["begin","abort"]);
+ expect(readDiagnosticExportObservations()).toEqual([row]);
 });

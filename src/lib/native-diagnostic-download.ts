@@ -1,7 +1,8 @@
 import {registerPlugin} from "@capacitor/core";
 import {bounded} from "./async";
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import {readPersistedClip,type RecordedClip} from "./clip-persistence";
-import {MAX_DIAGNOSTIC_EXPORT_BYTES,validExportObservation,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {MAX_DIAGNOSTIC_EXPORT_BYTES,validExportObservation,consistentDiagnosticExports,readDiagnosticExportObservations,sameDiagnosticExportFile,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 type Reply={accepted?:boolean;written?:number;verified?:boolean;bytes?:number;filename?:string};
 type Command={action:"begin"|"append"|"finish"|"abort";token:string;bytes?:number;offset?:number;data?:string};
 const bridge=registerPlugin<{diagnosticDownload(command:Command):Promise<Reply>}>("NativeCapture");
@@ -21,7 +22,7 @@ export function latestDownloadableDiagnosticExport(rows:readonly DiagnosticExpor
 /** Prefer unfinished publications, then the most recent confirmed export.
  * An explicit selection never silently falls back to another capture. */
 export function downloadableDiagnosticExports(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation[]{
- return rows.filter(row=>validExportObservation(row)&&!!row.outputClipId)
+ return consistentDiagnosticExports(rows).filter(row=>!!row.outputClipId)
   .sort((a,b)=>Number(!!a.downloadsVerifiedAt)-Number(!!b.downloadsVerifiedAt)||b.checkedAt-a.checkedAt);
 }
 export function selectedDiagnosticDownload(rows:readonly DiagnosticExportObservation[],id:string):DiagnosticExportObservation|null{
@@ -37,14 +38,19 @@ export async function publishDiagnosticDownload(row:DiagnosticExportObservation,
  const active=()=>{if(signal.aborted)throw Error("Передача отменена");};
  active();
  if(!validExportObservation(row)||!row.outputClipId)throw Error("Нет связанного файла экспорта");
- const clip=await deps.read(row.outputClipId);
+ const current=()=>readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row));
+ if(!current())throw Error("Сохранённый экспорт изменён");
+ const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Сохранённый WebM не загружен");
  active();
  if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||
-    clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes||clip.blob.size>MAX_DIAGNOSTIC_EXPORT_BYTES)
+    clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes||clip.blob.size>MAX_DIAGNOSTIC_EXPORT_BYTES||!current())
    throw Error("Сохранённый WebM изменён");
  const token=deps.token();
  if(!/^[a-f0-9]{32}$/.test(token))throw Error("Некорректный ID передачи");
- const send=(command:Command)=>bounded(deps.send(command),command.action==="finish"||command.action==="begin"?30000:8000,"Android не подтвердил передачу");
+ const send=(command:Command)=>{
+  active();
+  return awaitEditorExportStep(deps.send(command),command.action==="begin"?30000:8000,signal,"Android не подтвердил передачу");
+ };
  let started=false,finished=false;
  try{
    started=true;
@@ -53,21 +59,26 @@ export async function publishDiagnosticDownload(row:DiagnosticExportObservation,
    if(begin.accepted!==true)throw Error("Android не принял файл");
    for(let offset=0;offset<clip.blob.size;offset+=CHUNK){
      active();
-     const bytes=new Uint8Array(await bounded(readChunk(clip.blob.slice(offset,offset+CHUNK)),8000,"Чтение блока"));
+     const bytes=new Uint8Array(await awaitEditorExportStep(readChunk(clip.blob.slice(offset,offset+CHUNK)),8000,signal,"Чтение блока"));
      active();
+     if(bytes.length!==Math.min(CHUNK,clip.blob.size-offset))throw Error("Неполное чтение блока");
      let text="";
      for(let i=0;i<bytes.length;i++)text+=String.fromCharCode(bytes[i]!);
      const ack=await send({action:"append",token,offset,data:btoa(text)});
      active();
      if(ack.written!==offset+bytes.length)throw Error("Android не подтвердил блок");
    }
-   const result=await send({action:"finish",token});
+   // The public write is a commit boundary: don't start it for an obsolete
+   // selection. Once issued, await its native acknowledgement as before.
+   active();
+   if(!current())throw Error("Сохранённый экспорт изменён");
+   const result=await bounded(deps.send({action:"finish",token}),30000,"Android не подтвердил передачу");
    active();
    if(result.verified!==true||result.bytes!==clip.blob.size||result.filename!=="MULTICAM-diagnostic-"+token+".webm")
       throw Error("Downloads не подтвердил файл");
    finished=true;
    return {filename:result.filename,bytes:result.bytes,journalSaved:recordDiagnosticDownloadVerification(row,Date.now())};
  }finally{
-   if(started&&!finished)void send({action:"abort",token}).catch(()=>undefined);
+   if(started&&!finished)void bounded(deps.send({action:"abort",token}),8000,"Освобождение передачи").catch(()=>undefined);
  }
 }

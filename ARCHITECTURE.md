@@ -114,6 +114,9 @@ Shared source-duration compatibility covers repeat decoding, bounded persisted h
 ### Пакет 153 — отмена полного декодирования и общий PCM блока
 Archived MP4/WebM full decoding uses existing cancellation-aware wait deadlines for storage read, chunks and native commands; private abort cleanup is independent of the cancelled signal. Exact chunk length is required before transfer and the archived MP4's known duration/dimensions must remain current at native staging and proof commit. Unit-speed window audio reuses identical PCM sample ranges keyed by original blob and sample geometry/direction within one output block, preserving separate timeline positions and existing budget. #2031 SUCCESS, new CI PENDING; no format or limit changes.
 
+### Пакет 154 — точная публикация и повторное использование изменённого темпа
+Downloads candidates exclude capture-wide conflicting output history. Publication requires the exact current output before staging and before native finish; private transfer waits are cancellation-aware and verify exact chunk length. Abort cleanup remains independent; public commit still waits for native acknowledgement, not a rollback guarantee. Windowed tempo audio reuses identical pitch-preserved output within the current block, keyed by source/sample geometry, exact fractional trim, direction and speed; independent timeline positions and existing budget remain intact. #2032 SUCCESS, new CI PENDING; no format or limit changes.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

@@ -182,3 +182,24 @@ it("shares identical native PCM ranges within a render block but retains separat
  const distinct=await readWindowedWavAudio(reverse.windowed,0,2,audio,200000,guard);
  expect(distinct[0]?.buffer).not.toBe(distinct[1]?.buffer);
 });
+
+it("reuses identical tempo-adjusted native windows without allocating a second stretched copy",async()=>{
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:100};
+ const guard=async<T>(task:Promise<T>)=>task;
+ const read=vi.fn(async(start:number,end:number)=>{
+  const bytes=new ArrayBuffer(end-start),view=new DataView(bytes);
+  for(let i=0;i<bytes.byteLength;i+=2)view.setInt16(i,Math.round(16000*Math.sin(2*Math.PI*440*(start+i)/16000)),true);
+  return bytes;
+ });
+ const open=vi.fn(async()=>({size:1600000,frames:800000,rate:8000,channels:1,read,release:async()=>{}}));
+ const createBuffer=vi.fn((channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;});
+ const audio={createBuffer} as unknown as AudioContext;
+ const part={mediaId:"music",start:0,in:10,out:12,speed:2,reverse:true};
+ const plan=await prepareWindowedWavSources([part,{...part,start:.25}],async()=>source,guard,{open,close:()=>{}});
+ const rows=await readWindowedWavAudio(plan.windowed,0,1.25,audio,100000,guard);
+ expect(rows).toHaveLength(2);expect(rows.map(r=>r.part.start)).toEqual([0,.25]);
+ expect(rows[0]?.buffer).toBe(rows[1]?.buffer);
+ expect(rows[0]?.buffer.length).toBe(8000);
+ expect(rows[0]?.part.out).toBe(1);
+ expect(createBuffer).toHaveBeenCalledTimes(2);expect(read).toHaveBeenCalledTimes(1);
+});
