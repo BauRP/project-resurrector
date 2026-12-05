@@ -379,9 +379,12 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    catch(error){
     // Web Audio does not distinguish a silent video from an unsupported
     // soundtrack. Only explicit native track inspection can make it silent.
-    if(!native||!/^video\/(mp4|webm)(;|$)/i.test(source.blob.type))throw error;
+    const video=/^video\/(mp4|webm)(;|$)/i.test(source.blob.type);
+    const compressed=/^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type);
+    if(!native||(!video&&!compressed)||source.blob.size<=0||source.blob.size>32*1024*1024||
+      !Number.isFinite(source.duration)||source.duration<=0||source.duration>600)throw error;
     const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил звук.");
-    if(!pcm)break;
+    if(!pcm){if(video)break;throw error;}
     try{
      const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
      const cached=new Map<string,AudioBuffer>();

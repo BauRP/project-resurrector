@@ -78,3 +78,19 @@ it("retains the original linked import timestamp and stronger seek evidence on r
  await expect(importDiagnosticEditorClip(status,new AbortController().signal,{...deps,read:async()=>({...stored!,mode:"normal"})})).rejects.toThrow("байты");
  expect(readDiagnosticEditorObservations()).toEqual([first]);
 });
+
+it("preserves known source duration across repeat decoding and rejects a contradictory duration",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ let stored:RecordedClip|undefined;
+ const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const}));
+ const deps={source:async()=>source,load:async()=>blob,save:async(clip:RecordedClip)=>{stored??=clip;},read:async()=>stored!,decode};
+ const signal=new AbortController().signal;
+ const first=await importDiagnosticEditorClip(status,signal,deps);
+ decode.mockResolvedValueOnce({width:1280,height:720,durationSeconds:2.1,verifiedFirstFrame:true,verifiedSeekFrames:2,source:"html-video-loadeddata"});
+ expect(await importDiagnosticEditorClip(status,signal,deps)).toEqual(first);
+ decode.mockResolvedValueOnce({width:1280,height:720,durationSeconds:3,verifiedFirstFrame:true,verifiedSeekFrames:2,source:"html-video-loadeddata"});
+ await expect(importDiagnosticEditorClip(status,signal,deps)).rejects.toThrow("другому исходному клипу");
+ const archivedDeps={read:async()=>stored!,decode:async()=>({width:1280,height:720,durationSeconds:3,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const})};
+ await expect(refreshArchivedDiagnosticEditor(first,signal,archivedDeps)).rejects.toThrow("не подтверждены");
+ expect(readDiagnosticEditorObservations()).toEqual([first]);
+});

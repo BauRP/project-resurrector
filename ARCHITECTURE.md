@@ -102,6 +102,9 @@ Native EditorAudioDecode reports a separate noAudio result only for an inspected
 ### Пакет 149 — aggregate PCM planning and consistent diagnostic continuation
 The windowed preparation stage estimates full decode PCM of each pending original plus unique reverse/tempo allocations. When the combined estimate exceeds the existing 24 MiB budget, eligible compressed or embedded sources enter the already bounded native window route, preserving small-job behavior, original order, source limits and three-slot LRU. Diagnostic coverage and continuation share bounded in-memory identity filtering: incompatible editor dimensions/bytes/modes or contradictory copies of any exact output ID invalidate that capture's evidence, not independent valid outputs. #2027 SUCCESS, new CI PENDING.
 
+### Пакет 150 — короткий сжатый звук и неизменность исходной длительности
+WebAudio failure for bounded supported compressed audio uses the existing private Android PCM fallback, copying selected ranges and releasing the lease. Only explicitly inspected video can be silent; standalone audio requires real PCM. Re-import and archived MP4 sampling preserve the first known source duration (unknown can be refined), reject contradictory fresh measurements beyond .25s and preserve linked trim chronology. No format, limit or ownership changes. #2028 SUCCESS, new CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

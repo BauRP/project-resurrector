@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 149 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 150 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `b08bc074424296fbcebb1840b03fda63da1c5d5f`, [CI #2027](https://github.com/BauRP/project-resurrector/actions/runs/47520385845) SUCCESS, пакет 148 подтверждён. Пакет 149: aggregate PCM planning across multiple individually small compressed sources routes eligible originals to existing bounded native windows when combined decode/copy/tempo estimate exceeds 24 MiB. А: unified in-memory editor/output identity filtering for coverage, saved continuation, full decoder and pipeline, including older conflicting output hidden by newer render. Local full suite NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `c1a532a3353a565665514ebe46d3b06b09f4a5b3`, [CI #2028](https://github.com/BauRP/project-resurrector/actions/runs/47522070782) SUCCESS, пакет 149 подтверждён. Пакет 150: В — bounded native fallback for short compressed audio when WebAudio fails; selected PCM, explicit failure for unverified silence, release after copy. А — re-import/archived recheck preserve known source duration and reject contradictory measurements using existing .25s tolerance. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2027: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 148 подтверждён, 149 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
+Дельта после #2028: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 149 подтверждён, 150 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 149
+### Последний кодовый пакет — 150
+2026-12-05: #2028 SUCCESS. В: short supported compressed audio falls back to existing bounded Android PCM on WebAudio failure, actual selected/reversed trim and release; standalone audio never treated as silence. А: repeat source decode retains prior known duration, refines unknown and rejects contradictory measurements beyond .25s on re-import/archived recheck. Two targeted regressions. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 no unmeasured increase. Next: confirm CI, continue A/В.
+
+### Предыдущий кодовый пакет — 149
 2026-12-05: #2027 SUCCESS. В: shared PCM estimate includes all distinct pending source decodes, unique reverse copies and tempo outputs. If aggregate exceeds 24 MiB, eligible compressed/embedded originals use deferred bounded native PCM, existing LRU slots and windows; small jobs retain prior route. Test six 12s compressed originals with 12 real selected sample windows, reuse and three evictions. А: common bounded consistentDiagnosticEditors/Exports checks in-memory evidence before coverage, continuation and full decode; conflicting older rows cannot be hidden behind a new render, valid separate renders retained. Targeted regressions added; local full suite NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. Next: confirm CI; continue only actual remaining A/В gaps.
 
 ### Предыдущий кодовый пакет — 148

@@ -16,18 +16,22 @@ export function validDiagnosticEditorSource(s:NativeCaptureStatus,source:NativeD
  typeof source.path==="string"&&/^\/[^\r\n]+\/native-video\/[^/\r\n]+\.mp4$/.test(source.path)&&
  !source.path.split("/").some(p=>p===".."||p===".");
 }
+// Preserve the known source trim across repeat decoding; unknown may be refined.
+function compatibleDuration(a:number|null,b:number|null):boolean{
+ return a===null||b===null||(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.25);
+}
 function persistObservation(row:DiagnosticEditorObservation):DiagnosticEditorObservation{
  if(!validObservation(row))throw Error("Некорректные результаты редактора");
  const rows=readDiagnosticEditorObservations();
  const prior=rows.find(r=>r.captureId===row.captureId);
  if(prior&&(prior.cameraId!==row.cameraId||prior.width!==row.width||prior.height!==row.height||
    prior.fps!==row.fps||prior.bytes!==row.bytes||prior.decodedWidth!==row.decodedWidth||
-   prior.decodedHeight!==row.decodedHeight))throw Error("Сохранённая диагностика относится к другому исходному клипу");
+   prior.decodedHeight!==row.decodedHeight||!compatibleDuration(prior.durationSeconds,row.durationSeconds)))throw Error("Сохранённая диагностика относится к другому исходному клипу");
  // Re-import of the same confirmed original must preserve its original
  // chronology. A later first-frame check cannot erase earlier seek proof.
  const merged:DiagnosticEditorObservation=prior?{...row,
    checkedAt:Math.min(prior.checkedAt,row.checkedAt),
-   durationSeconds:row.durationSeconds??prior.durationSeconds,
+   durationSeconds:prior.durationSeconds??row.durationSeconds,
    ...((prior.verifiedSeekFrames!==undefined||row.verifiedSeekFrames!==undefined)?
      {verifiedSeekFrames:Math.max(prior.verifiedSeekFrames??0,row.verifiedSeekFrames??0)}:{})
  }:row;
@@ -111,9 +115,10 @@ export async function refreshArchivedDiagnosticEditor(
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||
    decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||
    decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
-   decoded.durationSeconds<.5||decoded.durationSeconds>10)
+   decoded.durationSeconds<.5||decoded.durationSeconds>10||
+    !compatibleDuration(prior.durationSeconds,decoded.durationSeconds))
    throw Error("Три позиции сохранённого MP4 не подтверждены");
- const row:DiagnosticEditorObservation={...prior,durationSeconds:decoded.durationSeconds,
+ const row:DiagnosticEditorObservation={...prior,durationSeconds:prior.durationSeconds??decoded.durationSeconds,
    verifiedSeekFrames:2};
  // checkedAt identifies the original import; sampling the same persisted
  // file must not invalidate an export linked to that earlier import.

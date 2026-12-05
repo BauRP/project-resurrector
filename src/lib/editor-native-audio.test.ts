@@ -138,3 +138,24 @@ it("uses bounded PCM windows when individually small compressed originals exceed
  }
  expect(open).toHaveBeenCalledTimes(6);expect(release).toHaveBeenCalledTimes(3);
 });
+
+it("recovers short compressed audio through bounded native PCM without treating failure as silence",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"audio/mpeg"});
+ const guard=async<T>(task:Promise<T>)=>task;
+ const audio={sampleRate:48000,decodeAudioData:vi.fn(async()=>{throw Error("browser decoder unavailable");}),
+  createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const release=vi.fn(async()=>{}),read=vi.fn(async(start:number,end:number)=>{
+  const bytes=new ArrayBuffer(end-start),view=new DataView(bytes);
+  for(let i=0;i<bytes.byteLength;i+=2)view.setInt16(i,8192,true);
+  return bytes;
+ });
+ const open=vi.fn(async()=>({size:32000,frames:16000,rate:8000,channels:1,read,release}));
+ const part={mediaId:"audio",start:0,in:.5,out:1.5,reverse:true};
+ const rows=await prepareSequentialAudio([part],async()=>({blob,duration:2}),audio,guard,{open,close:()=>{}});
+ expect(open).toHaveBeenCalledWith(blob,2);
+ expect(read).toHaveBeenCalledWith(8000,24000);
+ expect(rows).toHaveLength(1);expect(rows[0]?.buffer.length).toBe(8000);
+ expect(rows[0]?.buffer.getChannelData(0)[0]).toBe(.25);
+ expect(release).toHaveBeenCalledTimes(1);
+ await expect(prepareSequentialAudio([part],async()=>({blob,duration:2}),audio,guard,{open:async()=>null,close:()=>{}})).rejects.toThrow("browser decoder unavailable");
+});
