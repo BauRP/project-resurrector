@@ -1,5 +1,5 @@
 import {registerPlugin} from "@capacitor/core";
-import {bounded} from "./async";
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import type {NativeCaptureStatus} from "./native-capture";
 export interface DiagnosticFrameDecodeResult {
  captureId:number;bytes:number;width:number;height:number;submitted:number;decoded:number;
@@ -68,7 +68,7 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
  const cancel=()=>{void deps.cancel({token}).catch(()=>undefined);};
  signal.addEventListener("abort",cancel,{once:true});
  try{
-  const result=await bounded(deps.decode({captureId:status.captureId,token}),20000,"Android не подтвердил декодирование");
+  const result=await awaitEditorExportStep(deps.decode({captureId:status.captureId,token}),20000,signal,"Android не подтвердил декодирование");
   if(signal.aborted||!confirmedFrameDecode(result,status))throw Error("Полное декодирование не подтверждено");
   const proof:DiagnosticFrameDecodeProof={...result,cameraId:status.cameraId,fps:status.fps,checkedAt:Date.now()};
   if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");

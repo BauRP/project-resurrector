@@ -126,6 +126,9 @@ NativeRecordingPanel reuses retained linked pairs and archived editor sources in
 ### Пакет 157 — пакетная публикация и короткие WAV-фрагменты
 pendingDiagnosticDownloadBatch selects distinct modes with no historical publication from consistent uniquely identified outputs, max three. NativeRecordingPanel acquires one lease, asks explicit consent listing the modes, revalidates exact selected file and safety per transfer, retains separate existing 90s deadlines and verifies durable journal before proceeding. Previously published files are not automatically deleted; single explicit publication remains. WAV planning classifies short trims even without native decoder; actual sample windows, source identity/direction and shared PCM budget are unchanged. #2035 SUCCESS, new CI PENDING.
 
+### Пакет 158 — независимое полное декодирование архивного MP4
+pendingArchivedMp4Modes correlates the current planned mode with the durable original and retained editor observation, independently of WebM export. Existing full MP4 proof coverage excludes already complete modes. NativeRecordingPanel offers explicit single-mode and up-to-three-mode read-only continuation, exact selected identity, one ownership lease, cancellation and per-file deadline; no new recording/render/publication, no increased resource limits. Native current MP4 wait uses existing cancellation-aware deadline. #2036 SUCCESS, new CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

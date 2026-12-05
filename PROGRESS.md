@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 157 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 158 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `70a3ff2b4675f8c1776f50047be03dd74f730bf0`, [CI #2035](https://github.com/BauRP/project-resurrector/actions/runs/47553443186) SUCCESS, пакет 156 подтверждён. Пакет 157: А — explicit batch publication of up to three unpublished distinct diagnostic modes in Downloads, exact selected file identity, per-file safety/cancel/deadline and durable confirmation; single-file action retained. В — short WAV trims use bounded windows also without native decoder, same source classified once, exact direction, unchanged memory budget. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Исходные 37 разделов не идентифицированы; инженерная оценка сразу по правилу владельца.
+**Последняя подтверждённая кодовая база:** `48ef080711028a183ff8c48e7ea3f03d3b98a010`, [CI #2036](https://github.com/BauRP/project-resurrector/actions/runs/47560736511) SUCCESS, пакет 157 подтверждён. Пакет 158: А — independent complete archived MP4 decode before WebM exists, single-mode or up to three distinct modes, exact durable source/plan, skip already complete, per-file cancellation, verify durable proof. Current native MP4 decode uses cancellation-aware existing deadline. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Исходные 37 разделов не идентифицированы; инженерная оценка сразу по правилу владельца.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -11,11 +11,11 @@
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 3 | Баги и оптимизация | 99,98% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 89,50% | Инженерная оценка; остаток практической диагностики |
+| 5 | Полная диагностика камер | 90,00% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта пакета 157: №3 +0,01 п.п. (short WAV trims in bounded windows without native decoder), №5 +0,50 п.п. (batch Downloads publication of distinct unpublished modes with explicit consent). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 156 SUCCESS, 157 PENDING.
+Дельта пакета 158: №3 +0,00 п.п.; №5 +0,50 п.п. (independent retained MP4 full-decode continuation, single and batch, no WebM prerequisite). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 157 SUCCESS, 158 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 157
+### Последний кодовый пакет — 158
+2026-12-06: #2036 SUCCESS. А: pendingArchivedMp4Modes uses planned durable exact originals and existing completed-MP4 mode keys independently of exports; explicit single or bounded three-mode continuation with no capture/render/publication, skip completed, validate actual proof, same private decoder bounds, per-file deadline and cancellation. Current native MP4 wait immediately responds to abort using existing deadline helper. Targeted regression. Local NOT RUN, CI PENDING. №3 99.98% (+0.00), №5 90.00% (+0.50). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue remaining A/В.
+
+### Предыдущий кодовый пакет — 157
 2026-12-06: #2035 SUCCESS. А: pendingDiagnosticDownloadBatch chooses up to three distinct unpublished modes, no duplicate ambiguous output ID; explicit consent lists exact modes, single lease, per-file safety and deadline, exact identity and journal confirmation; partial progress retained, public file may already exist on cancellation, never automatically delete. Single-file action retained. В: remove short-trim bypass of WAV classification without native decoder; use the existing windowed source range reader for valid WAV cuts, original sample order/reverse and fixed memory budget. Two targeted regressions. Local NOT RUN, CI PENDING. №3 99.98% (+0.01), №5 89.50% (+0.50); Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue remaining A/В.
 
 ### Предыдущий кодовый пакет — 156
