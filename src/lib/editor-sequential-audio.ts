@@ -212,7 +212,7 @@ export function windowedWavPart(part:SequentialAudioPart,start:number,end:number
  return {...part,start:a,in:Math.max(part.in,part.reverse?part.out-finish:part.in+offset),out:Math.min(part.out,part.reverse?part.out-offset:part.in+finish)};
 }
 type ReadyWindowedAudio={blob:Blob|NativePcmSource;wav:PcmWav};
-type DeferredWindowedAudio={resolve:()=>Promise<ReadyWindowedAudio>;duration:number};
+type DeferredWindowedAudio={resolve:()=>Promise<ReadyWindowedAudio|null>;duration:number};
 type WindowedAudioEntry=ReadyWindowedAudio|DeferredWindowedAudio;
 export type WindowedWavSource={part:SequentialAudioPart}&WindowedAudioEntry;
 export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):number{
@@ -227,7 +227,9 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
  // Resolve only the source intersecting a render block. Reuse hot PCM;
  // release the least recently used private file before opening a fourth.
  const resident=new Map<string,{blob:NativePcmSource;wav:PcmWav}>();
- const openNative=async(id:string,source:SequentialAudioSource,lease:NativeAudioLease):Promise<ReadyWindowedAudio>=>{
+ const silentSources=new Set<string>();
+ const openNative=async(id:string,source:SequentialAudioSource,lease:NativeAudioLease):Promise<ReadyWindowedAudio|null>=>{
+  if(silentSources.has(id))return null;
   const existing=resident.get(id);
   if(existing){resident.delete(id);resident.set(id,existing);return existing;}
   if(resident.size>=3){
@@ -237,6 +239,7 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
    resident.delete(oldest[0]);
   }
   const pcm=await guarded(lease.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
+  if(!pcm){silentSources.add(id);return null;}
   const entry={blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}};
   resident.set(id,entry);return entry;
  };
@@ -267,6 +270,7 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
  for(const source of sources){
   const part=windowedWavPart(source.part,start,end);if(!part)continue;
   const entry="resolve" in source?await source.resolve():source;
+  if(!entry)continue; // Native extractor explicitly confirmed video without audio.
   if(part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   const speed=part.speed??1;
   if(speed===1){rows.push(await readPcmWavTrim(entry.blob,entry.wav,part,audio,available-preparedAudioBytes(rows),guarded));continue;}
@@ -293,7 +297,7 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */
 export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,audio:AudioContext,
- guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease):Promise<PreparedSequentialAudio[]>{
  const buffers=new Map<string,AudioBuffer>(),reversed=new Map<string,AudioBuffer>();let used=0;
  const prepared:PreparedSequentialAudio[]=[];
  // Group by source while retaining output order. A reverse-only source
@@ -332,7 +336,29 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
     const reader=new FileReader();reader.onload=()=>reader.result instanceof ArrayBuffer?resolve(reader.result):reject(Error("Звук не прочитан"));
     reader.onerror=()=>reject(Error("Звук не прочитан"));reader.onabort=()=>reject(Error("Чтение звука отменено"));reader.readAsArrayBuffer(source.blob);
    }),8000,"Чтение звука не завершено");
-   buffer=await guarded(audio.decodeAudioData(bytes),12000,"Не удалось декодировать звук");
+   try{buffer=await guarded(audio.decodeAudioData(bytes),12000,"Не удалось декодировать звук");}
+   catch(error){
+    // Web Audio does not distinguish a silent video from an unsupported
+    // soundtrack. Only explicit native track inspection can make it silent.
+    if(!native||!/^video\/(mp4|webm)(;|$)/i.test(source.blob.type))throw error;
+    const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил звук.");
+    if(!pcm)break;
+    try{
+     const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
+     const cached=new Map<string,AudioBuffer>();
+     for(const row of group){
+      const trim=reverseAudioTrimWindow(row.part,{length:wav.frames,sampleRate:wav.rate});
+      const key=JSON.stringify([trim.first,trim.end,!!row.part.reverse]);
+      let compact=cached.get(key);
+      if(!compact){
+       compact=(await readPcmWavTrim(pcm,wav,row.part,audio,MAX_SEQUENTIAL_PCM_BYTES-used,guarded)).buffer;
+       used+=compact.length*compact.numberOfChannels*4;cached.set(key,compact);
+      }
+      prepared[row.index]={part:trim.part,buffer:compact};
+     }
+    }finally{await pcm.release?.();}
+    break;
+   }
    const size=buffer.length*buffer.numberOfChannels*4;
    if(buffer.numberOfChannels<1||buffer.numberOfChannels>2||!Number.isFinite(size)||size<=0||used+size>MAX_SEQUENTIAL_PCM_BYTES||
       !Number.isFinite(buffer.duration)||buffer.duration>source.duration+.25)
@@ -366,7 +392,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  }
  }
  buffers.clear();reversed.clear();
- return preservePreparedAudioPitch(prepared,audio,guarded);
+ return preservePreparedAudioPitch(prepared.filter(Boolean),audio,guarded);
 }
 /** Stretch the already trimmed/direction-correct PCM before scheduling.
  * Count unique buffers and release their references when the last user

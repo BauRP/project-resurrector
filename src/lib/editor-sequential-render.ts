@@ -614,7 +614,7 @@ export async function renderSequentialVideoWebm(
       if(wavSources.length){const split=splitSequentialForWav(plan,wavSources.map(row=>row.part));sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;}
       // Preserve the caller's original clip index contract after internal cuts.
       sources=async index=>loadSequentialSourceInfo(originalSources,sourceIndices[index]!,originalCount,pendingWork.signal);
-      preparedAudio=await prepareSequentialAudio(wav.remaining,cachedLoad,audio,bounded);
+      preparedAudio=await prepareSequentialAudio(wav.remaining,cachedLoad,audio,bounded,nativeAudio);
       loaded.clear();
       await prepareCurrentWav();
     }

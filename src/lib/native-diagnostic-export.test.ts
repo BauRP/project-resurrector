@@ -72,3 +72,14 @@ it("rejects truncated or excessive encoded duration before crediting the diagnos
  })).rejects.toThrow("не подтверждены");
  expect(readDiagnosticExportObservations()).toEqual([original]);
 });
+
+it("does not certify an ordinary clip substituted for the saved diagnostic output",async()=>{
+ const d=deps(),read=d.read;
+ let wrong:RecordedClip|undefined;
+ const save=async(clip:RecordedClip)=>{await d.save(clip);wrong={...clip,mode:"normal"};};
+ const progress=vi.fn();
+ await expect(runDiagnosticExport(row,new AbortController().signal,progress,{...d,save,read:async id=>id===source.id?read(id):wrong!})).rejects.toThrow("отличается");
+ expect(d.decode).not.toHaveBeenCalled();
+ expect(readDiagnosticExportObservations()).toEqual([]);
+ expect(progress).not.toHaveBeenCalledWith(100);
+});

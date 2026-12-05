@@ -330,7 +330,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    return {...original,duration:decodedDurations.get(mediaId)??original.duration};
   };
   const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard,nativeAudio,audio.sampleRate);
-  const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard);
+  const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard,nativeAudio);
   const availablePcm=MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(prepared);
   await guard(audio.resume(),3500,"Аудиомикшер не запущен.");
   if(audio.state!=="running")throw Error("Аудиомикшер недоступен.");

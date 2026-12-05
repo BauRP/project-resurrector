@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-04. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 147 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 148 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `cdab63199ec361ccb119442b540f9f51a9ba31b9`, [CI #2025](https://github.com/BauRP/project-resurrector/actions/runs/47373668464) SUCCESS, пакет 146 подтверждён. Пакет 147: реальный выбор оконного рендера для перекрывающихся крупных 2K источников вместо отказа непрерывного двухслойного пути; прежний Full HD путь и лимиты сохранены. Короткий диагностический WebM .4s получает три позиции, неизвестная длительность WebM может быть уточнена декодером ограниченным seek без подстановки ожидаемого времени. Конфликт одного output ID блокирует автоматическое продвижение. Local full suite NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `241943c18df53cdb81cb67494cb0a1286c162df9`, [CI #2026](https://github.com/BauRP/project-resurrector/actions/runs/47386431477) SUCCESS, пакет 147 подтверждён. Пакет 148: native extractor distinguishes verified video without audio from decode failure; bounded windowed PCM skips only verified silent sources, short WebAudio failures use native track inspection/actual PCM fallback without losing audible tracks. Saved diagnostic output readback checks mode/profile as well as bytes. Local full suite NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2025: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 146 подтверждён, 147 PENDING. №3/5 инженерные оценки; новый прирост без измеримой матрицы не выдумывать.
+Дельта после #2026: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 147 подтверждён, 148 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 147
+### Последний кодовый пакет — 148
+2026-12-05: #2026 SUCCESS. В: existing native PCM bridge now explicitly recognizes one valid video track with samples and no audio track, verifies duration, releases private staging immediately. Long silent video windows skip actual PCM only on that proof; short embedded audio WebAudio decode failure falls back to native inspection or actual bounded PCM trim, preserving reverse/tempo and existing memory limits; audio-only corruption is not converted to silence. A: persisted diagnostic export mode/profile verified before decoding or coverage. Regression tests added, local full suite NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue A/В.
+
+### Предыдущий кодовый пакет — 147
 2026-12-04: #2025 SUCCESS. В: EditorPro preflight only overlapping 2K originals, one decoder at a time, routes larger-than-Full-HD sources to existing bounded 2K renderer; short 2K composite up to existing 20s/30fps limit, no downgrade, longer Full HD overlap keeps existing continuous path. А: .4s trimmed diagnostic output supported in sampling; for Infinity duration WebM bounded 11s seek allows decoder duration discovery, unknown remains unknown if decoder does not establish it. Automatic pipeline completion now rejects same-output identity conflict, including duration; independent renders remain independent. Targeted tests added; local full suite NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue exact remaining A/B.
 
 ### Предыдущий кодовый пакет — 146

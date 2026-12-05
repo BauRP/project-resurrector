@@ -92,9 +92,15 @@ public class EditorAudioDecodePlugin extends Plugin {
      }
      case "decode":{
       require(s!=null&&s.frames==0&&s.written==s.expected&&s.input.length()==s.expected,"Неполный исходник");
-      decode(s,token,epoch);
-      s.input.delete();
-      reply.put("frames",s.frames);reply.put("rate",s.rate);reply.put("channels",s.channels);reply.put("bytes",s.pcm.length());break;
+      long silentDuration=decode(s,token,epoch);
+      if(silentDuration>0){
+       // No audio is a distinct inspected result, not a decode failure.
+       sessions.remove(token);s.close();
+       reply.put("noAudio",true);reply.put("videoDurationUs",silentDuration);
+      }else{
+       s.input.delete();
+       reply.put("frames",s.frames);reply.put("rate",s.rate);reply.put("channels",s.channels);reply.put("bytes",s.pcm.length());
+      }break;
      }
      case "read":{
       long offset=call.getLong("offset",-1L);int size=call.getInt("size",0);
@@ -112,19 +118,27 @@ public class EditorAudioDecodePlugin extends Plugin {
    }
   });}catch(RejectedExecutionException e){pending.set(false);call.reject("Activity закрыта");}
  }
- private void decode(Session s,String token,long epoch) throws Exception {
+ private long decode(Session s,String token,long epoch) throws Exception {
   MediaExtractor extractor=new MediaExtractor();MediaCodec codec=null;boolean started=false;
   final long deadline=SystemClock.elapsedRealtime()+90000L;
   try(RandomAccessFile output=new RandomAccessFile(s.pcm,"rw")){
    extractor.setDataSource(s.input.getAbsolutePath());
-   int track=-1,videoTracks=0;MediaFormat format=null;
+   int track=-1,videoTracks=0,videoTrack=-1;MediaFormat format=null,videoFormat=null;
    for(int i=0;i<extractor.getTrackCount();i++){
     MediaFormat f=extractor.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);
     if(mime!=null&&mime.startsWith("audio/")){require(track<0,"Несколько звуковых дорожек");track=i;format=f;}
-    else if(mime!=null&&mime.startsWith("video/")){require(s.allowVideo&&++videoTracks==1,"Неоднозначный видеоконтейнер");}
+    else if(mime!=null&&mime.startsWith("video/")){require(s.allowVideo&&++videoTracks==1,"Неоднозначный видеоконтейнер");videoTrack=i;videoFormat=f;}
+    else require(mime!=null&&!mime.isEmpty(),"Неизвестный тип дорожки");
+   }
+   require(!s.allowVideo||videoTracks==1,"Видеодорожка не подтверждена");
+   if(format==null&&s.allowVideo&&videoFormat!=null){
+    long duration=videoFormat.containsKey(MediaFormat.KEY_DURATION)?videoFormat.getLong(MediaFormat.KEY_DURATION):0L;
+    require(duration>0&&duration<=600000000L&&videoFormat.containsKey(MediaFormat.KEY_WIDTH)&&videoFormat.getInteger(MediaFormat.KEY_WIDTH)>0&&videoFormat.containsKey(MediaFormat.KEY_HEIGHT)&&videoFormat.getInteger(MediaFormat.KEY_HEIGHT)>0,"Пустой видеоконтейнер");
+    extractor.selectTrack(videoTrack);
+    require(extractor.getSampleTrackIndex()==videoTrack&&extractor.getSampleTime()>=0&&active(token,epoch),"Нет видеопакетов");
+    return duration;
    }
    require(format!=null,"Нет звуковой дорожки");
-   require(!s.allowVideo||videoTracks==1,"Видеодорожка не подтверждена");
    long declared=format.containsKey(MediaFormat.KEY_DURATION)?format.getLong(MediaFormat.KEY_DURATION):0L;
    require(declared>0&&declared<=600000000L,"Длительность исходника вне предела");
    extractor.selectTrack(track);codec=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
@@ -174,6 +188,7 @@ public class EditorAudioDecodePlugin extends Plugin {
     }
    }
    require(inEnd&&s.frames>0&&s.rate>0&&Math.abs(s.frames*1000000.0/s.rate-declared)<=250000.0&&output.length()==s.frames*s.channels*2L&&active(token,epoch),"Неполный или несогласованный звук");
+   return 0L;
   }finally{
    if(codec!=null){if(started)try{codec.stop();}catch(Exception ignored){}try{codec.release();}catch(Exception ignored){}}
    extractor.release();

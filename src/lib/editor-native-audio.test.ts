@@ -1,6 +1,6 @@
 import {expect,it,vi} from "vitest";
 import {nativeEditorAudioLease} from "./editor-native-audio";
-import {prepareWindowedWavSources,readWindowedWavAudio,shouldStreamSequentialAudio,shouldDecodeNativeWindowedAudio} from "./editor-sequential-audio";
+import {prepareWindowedWavSources,readWindowedWavAudio,shouldStreamSequentialAudio,shouldDecodeNativeWindowedAudio,prepareSequentialAudio} from "./editor-sequential-audio";
 it("uploads only bounded source chunks and reads actual selected PCM bytes through the native lease",async()=>{
  const rate=8000,frames=rate*100,raw=new Uint8Array(frames*2),view=new DataView(raw.buffer);
  for(let i=0;i<frames;i++)view.setInt16(i*2,Math.floor(i/rate)*128,true);
@@ -51,7 +51,7 @@ it("uses private native audio decoding for a long video original without treatin
  const deferred=rows.windowed[0]!;
  if(!("resolve" in deferred))throw Error("Native source must be deferred");
  const resolved=await deferred.resolve();
- expect(resolved.wav.frames).toBe(800000);
+ expect(resolved?.wav.frames).toBe(800000);
  expect(command.mock.calls[0]?.[0]).toMatchObject({action:"begin",allowVideo:true});
  lease.close();
 });
@@ -82,4 +82,34 @@ it("renders four sequential long sources using three private slots, reusing adja
  expect(command.mock.calls.filter(([c])=>c.action==="decode")).toHaveLength(4);
  expect(peak).toBe(3);expect(cancel).toHaveBeenCalledTimes(1);
  lease.close();expect(active.size).toBe(0);
+});
+
+it("accepts only explicit inspected silent video and avoids PCM allocation across repeated windows",async()=>{
+ const command=vi.fn(async(c:Parameters<NonNullable<Parameters<typeof nativeEditorAudioLease>[1]>["command"]>[0])=>{
+  if(c.action==="begin")return {accepted:true};
+  if(c.action==="append")return {written:c.offset!+atob(c.data!).length};
+  if(c.action==="decode")return {noAudio:true,videoDurationUs:100000000};
+  throw Error("unexpected PCM read");
+ });
+ const cancel=vi.fn(async()=>{}),lease=nativeEditorAudioLease(new AbortController().signal,{command,cancel},()=>"d".repeat(32));
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"}),guard=async<T>(task:Promise<T>)=>task;
+ const plan=await prepareWindowedWavSources([{mediaId:"silent",start:0,in:10,out:14,reverse:true}],async()=>({blob,duration:100}),guard,lease);
+ const createBuffer=vi.fn(),audio={createBuffer} as unknown as AudioContext;
+ for(let i=0;i<4;i++)expect(await readWindowedWavAudio(plan.windowed,i,i+1,audio,1024*1024,guard)).toEqual([]);
+ expect(command.mock.calls.filter(([c])=>c.action==="decode")).toHaveLength(1);
+ expect(createBuffer).not.toHaveBeenCalled();
+ await expect(lease.open(new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),100)).rejects.toThrow("не подтверждено");
+ await expect(lease.open(blob,99)).rejects.toThrow("не подтверждено");
+ lease.close();
+});
+it("recovers a short silent video after WebAudio rejects it but does not hide a corrupt soundtrack",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ const load=async()=>({blob,duration:2}),guard=async<T>(task:Promise<T>)=>task;
+ const part={mediaId:"video",start:0,in:0,out:2,reverse:true};
+ const audio={sampleRate:48000,decodeAudioData:vi.fn(async()=>{throw Error("unsupported audio");})} as unknown as AudioContext;
+ const open=vi.fn(async()=>null);
+ expect(await prepareSequentialAudio([part],load,audio,guard,{open,close:()=>{}})).toEqual([]);
+ expect(open).toHaveBeenCalledWith(blob,2);
+ await expect(prepareSequentialAudio([part],load,audio,guard,{open:async()=>{throw Error("damaged audio");},close:()=>{}})).rejects.toThrow("damaged audio");
+ await expect(prepareSequentialAudio([part],async()=>({blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:2}),audio,guard,{open,close:()=>{}})).rejects.toThrow("unsupported audio");
 });

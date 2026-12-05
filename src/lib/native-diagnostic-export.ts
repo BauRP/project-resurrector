@@ -39,7 +39,7 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  await deps.save(output);
  active(signal);
  const saved=await deps.read(id);
- if(saved.id!==id||!await sampledClipBytesMatch(rendered.blob,saved.blob))throw Error("Сохранённый результат экспорта отличается");
+ if(saved.id!==id||saved.mode!=="diagnostic-export"||saved.profile!=="VP8"||!await sampledClipBytesMatch(rendered.blob,saved.blob))throw Error("Сохранённый результат экспорта отличается");
  active(signal);
  const decoded=await deps.decode(saved.blob,signal);
  active(signal);

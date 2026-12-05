@@ -3,11 +3,11 @@ import {awaitEditorExportStep} from "./editor-export-deadline";
 import {readChunk} from "./native-diagnostic-download";
 const CHUNK=256*1024,MAX_INPUT=32*1024*1024,MAX_PCM=96*1024*1024;
 type Command={token:string;action:"begin"|"append"|"decode"|"read";allowVideo?:boolean;bytes?:number;offset?:number;size?:number;data?:string};
-type Reply={accepted?:boolean;written?:number;frames?:number;rate?:number;channels?:number;bytes?:number;offset?:number;data?:string};
+type Reply={accepted?:boolean;written?:number;noAudio?:boolean;videoDurationUs?:number;frames?:number;rate?:number;channels?:number;bytes?:number;offset?:number;data?:string};
 export interface NativePcmSource{size:number;rate:number;channels:number;frames:number;read:(start:number,end:number)=>Promise<ArrayBuffer>;release?:()=>Promise<void>}
 interface Bridge{command:(command:Command)=>Promise<Reply>;cancel:(command:{token:string})=>Promise<void>}
 const bridge=registerPlugin<Bridge>("EditorAudioDecode");
-export interface NativeAudioLease{open:(blob:Blob,duration:number)=>Promise<NativePcmSource>;close:()=>void}
+export interface NativeAudioLease{open:(blob:Blob,duration:number)=>Promise<NativePcmSource|null>;close:()=>void}
 export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,makeToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("")):NativeAudioLease{
  const tokens=new Set<string>();let closed=false;let opening=false;
  const active=()=>{if(closed||signal.aborted)throw Error("Экспорт звука отменён.");};
@@ -29,6 +29,13 @@ export function nativeEditorAudioLease(signal:AbortSignal,api:Bridge=bridge,make
     const ack=await send({action:"append",offset,data:btoa(data)});if(ack.written!==offset+bytes.length)throw Error("Неполная передача звука.");
    }
    const decoded=await send({action:"decode"},95000),{frames,rate,channels,bytes}=decoded;
+   if(decoded.noAudio===true){
+    const videoDuration=decoded.videoDurationUs;
+    if(!/^video\/(mp4|webm)(;|$)/i.test(blob.type)||typeof videoDuration!=="number"||!Number.isSafeInteger(videoDuration)||videoDuration<=0||
+     Math.abs(videoDuration/1e6-duration)>.25||frames!==undefined||rate!==undefined||channels!==undefined||bytes!==undefined)
+      throw Error("Отсутствие звука не подтверждено.");
+    tokens.delete(token);return null;
+   }
    if(typeof frames!=="number"||!Number.isSafeInteger(frames)||frames<=0||typeof rate!=="number"||!Number.isSafeInteger(rate)||rate<8000||rate>192000||(channels!==1&&channels!==2)||bytes!==frames*channels*2||bytes>MAX_PCM||Math.abs(frames/rate-duration)>.25)throw Error("Декодированный звук не совпадает с исходником.");
    return {size:bytes,frames,rate,channels,async release(){
     if(!tokens.has(token))return;
