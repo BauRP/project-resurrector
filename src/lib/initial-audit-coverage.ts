@@ -138,6 +138,20 @@ export function auditPipelineScope(modes:readonly AuditPipelineMode[],requested:
  return selected?pendingAuditPipelineModes([selected],fullPipeline,requireThreePositions):[];
 }
 
+/** Keep the existing continuation priority, but take distinct modes rather
+ * than repeated captures of one mode. This is a queue, not coverage proof. */
+export function distinctSavedDiagnosticModes<T>(rows:readonly T[],editor:(row:T)=>DiagnosticEditorObservation,limit:number):T[]{
+ const count=Math.max(0,Math.min(3,Number.isFinite(limit)?Math.floor(limit):0));
+ const seen=new Set<string>(),result:T[]=[];
+ for(const row of rows){
+  if(result.length>=count)break;
+  const x=editor(row),id=key(x.cameraId,x.width,x.height,x.fps);
+  if(seen.has(id))continue;
+  seen.add(id);result.push(row);
+ }
+ return result;
+}
+
 /** Prefer two already saved files for the unfinished sampled chain. Exact
  * capture, mode, chronology and durable MP4 evidence must match. */
 export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],

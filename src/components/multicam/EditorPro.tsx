@@ -1041,7 +1041,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const videoItems=items.filter(i=>i.kind==="video");
       const reverseEntry=videoItems.length===1?videoItems[0]:undefined;
       const audioTail=hasAudibleVideoTail(renderItems,muted),titleTail=hasVideoTitleTail(renderItems,overlays);
-      const windowed=renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||hasShortVideoInterval(videoItems)||audioTail||titleTail||requiresWindowedHighRate(config)||requiresWindowedColor(renderItems,config)||requiresWindowedComposite(videoItems,config));
+      const windowed=renderRequested&&(videoItems.some(i=>i.reverse)||hasVideoTimelineGap(videoItems)||(hasShortVideoInterval(videoItems)&&(items.length>=2||!!muted[`v${reverseEntry?.track}`]||!!hidden[`v${reverseEntry?.track}`]))||audioTail||titleTail||requiresWindowedHighRate(config)||requiresWindowedColor(renderItems,config)||requiresWindowedComposite(videoItems,config));
       const large2kSource=renderRequested&&!windowed&&await needsWindowed2kSources(videoItems,config,async id=>{
         const original=await awaitEditorExportStep(readPersistedClip(id),13500,signal,"Исходное видео не загрузилось.");
         return verifyDecodedVideoBlob(original.blob,signal,8500);

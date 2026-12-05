@@ -82,7 +82,7 @@ export function hasVideoTimelineGap(items:readonly Pick<SimpleVideoSegment,"kind
  * validation and all frame/output budgets still apply. */
 export function hasShortVideoInterval(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[]):boolean{
  const video=items.filter(i=>i.kind==="video");
- if(video.length<2||video.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||i.speed<=0))return false;
+ if(!video.length||video.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||i.speed<=0))return false;
  const ranges=video.map(i=>({start:i.start,end:i.start+(i.out-i.in)/i.speed}));
  if(video.some(i=>{const duration=(i.out-i.in)/i.speed;return duration>=.2&&duration<.25;}))return true;
  if(!ranges.some((a,i)=>ranges.slice(i+1).some(b=>a.start<b.end-1e-6&&b.start<a.end-1e-6)))return false;

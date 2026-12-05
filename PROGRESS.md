@@ -1,21 +1,21 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 155 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 156 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `bdc7ed0e71ea8c28cf599dd27143244cc8cfe201`, [CI #2033](https://github.com/BauRP/project-resurrector/actions/runs/47528801565) SUCCESS, пакет 154 подтверждён. Пакет 155 (единый push): А — batch full decode up to three distinct saved modes, one consent for exact pairs, skip complete, resume missing stages, safety and cancellation; В — montage of valid .2–.25s clips routed to existing bounded window renderer (including 2K/4K), exact cuts, original audio, existing duration/memory/file limits. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `4e055ea5606881a84a8ed2bd8466c20b2caca0cb`, [CI #2034](https://github.com/BauRP/project-resurrector/actions/runs/47530382271) SUCCESS, пакет 155 подтверждён. Пакет 156: А — batch continuation of up to three distinct retained MP4/WebM sampled pairs and up to three archived exports, exact consent, skip completed stages, no new capture; В — single valid short clip with audio or hidden/muted source uses existing bounded renderer. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Исходные 37 разделов не идентифицированы; инженерная оценка начисляется сразу по правилу владельца.
 
-### Подтверждённые показатели (внутренние ID)
+### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
 |---|---|---:|---|
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 3 | Баги и оптимизация | 99,95% | Инженерная оценка; остаток сложного монтажа/экспорта |
+| 3 | Баги и оптимизация | 99,97% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 88,00% | Инженерная оценка; остаток 37 разделов |
+| 5 | Полная диагностика камер | 89,00% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2033: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 154 подтверждён, 155 PENDING. Измеримый функциональный результат: №5 +1 сценарий пакетного полного декодирования; №3 +1 сценарий монтажа коротких клипов (2K/4K). Подтверждение после CI; не выдавать за долю исходной матрицы. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
+Дельта к прошлому отчёту: №3 +0,02 п.п. (короткие многоклиповый монтаж и одиночный клип с отдельным звуком/выключенным слоем); №5 +1,00 п.п. (полное декодирование и две новые пакетные ветви сохранённых файлов). Включён ранее не начисленный пакет 155: №3 +0,01, №5 +0,40; собственно 156: №3 +0,01, №5 +0,60. Это консервативная инженерная оценка владельческого режима отчётности, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 155 SUCCESS, 156 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 155
+### Последний кодовый пакет — 156
+2026-12-05: #2034 SUCCESS. А: implemented two bounded batch continuation branches for sampled retained pairs and archived exports, each up to three distinct modes; explicit exact selection, skip complete stages, existing per-mode deadlines and consent, retain completed results on cancellation; no new capture. В: valid .2–.25s single clip with separate audio/mute/hide uses existing frame-window path, ordinary visible single clip unchanged. Two targeted regressions. AGENTS2 updated to owner rule: engineering progress immediately, CI separately. Local NOT RUN, CI PENDING. №3 99.97%, №5 89.00% (including previously uncredited 155). Main/Astra/limits unchanged. Next: confirm CI, continue remaining A/В.
+
+### Предыдущий кодовый пакет — 155
 2026-12-05: #2033 SUCCESS; prepared diagnostic code combined with independent editor function in one push from verified package 154. А: implemented user-consented full decode continuation up to three distinct saved modes, prioritizing partially completed pairs, excluding any mode with an existing completed pair, exact planned identity, per-stage safety and cancel, final proof reconciliation and actual completed count. Existing single-mode action retained, no recording, new render or Downloads, same 180s overall deadline. В: valid clips .2–.25s in multi-clip montage use the existing frame-window path, retain exact cuts and original audio, support 2K/4K within unchanged budgets; continuous .25s minimum and single-clip .2s minimum retained. Two targeted functional regressions. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 each one functional scenario implemented, formal percentage unchanged without original matrix. Next: confirm CI, continue A/В functional completion.
 
 ### Предыдущий кодовый пакет — 154

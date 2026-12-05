@@ -1,7 +1,7 @@
 import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch} from "./initial-audit-coverage";
 import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -322,4 +322,13 @@ it("queues at most three distinct unfinished retained modes and skips any mode w
  expect(pendingFullDecodeBatch(pairs,1)).toEqual([half]);
  expect(pendingFullDecodeBatch(pairs,0)).toEqual([]);
  expect(pendingFullDecodeBatch([old,done])).toEqual([]);
+});
+
+it("limits saved continuation to distinct modes without replacing the selected capture",()=>{
+ const row={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:4096,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const second={...row,captureId:3,fps:60},third={...row,captureId:4,cameraId:"front"},fourth={...row,captureId:5,width:1920};
+ const candidates=[row,{...row,captureId:2},second,third,fourth];
+ expect(distinctSavedDiagnosticModes(candidates,x=>x,3)).toEqual([row,second,third]);
+ expect(distinctSavedDiagnosticModes(candidates,x=>x,1)).toEqual([row]);
+ expect(distinctSavedDiagnosticModes(candidates,x=>x,10)).toEqual([row,second,third]);
 });

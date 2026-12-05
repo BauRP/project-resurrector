@@ -365,3 +365,16 @@ it("exports valid sub-quarter-second cuts in 2K and 4K without changing the cont
  }
  expect(()=>planReverseTimeline([{...a,out:.1},b],[],[],{}, {},cfg)).toThrow();
 });
+
+it("renders an individually valid short clip with independent audio or disabled original audio in the bounded path",()=>{
+ const a={...item,id:"a",track:1,start:0,in:0,out:.21875,speed:1,reverse:false};
+ const music={...a,id:"m",mediaId:"music",kind:"audio" as const,in:0,out:.21875};
+ expect(hasShortVideoInterval([a])).toBe(true);
+ const plan=planReverseTimeline([a,music],[],[],{v1:true},{},cfg);
+ expect(plan.duration).toBe(.21875);
+ expect(plan.audioParts).toEqual([{mediaId:"music",start:0,in:0,out:.21875}]);
+ expect(plan.part.muteSource).toBe(true);
+ const hidden=planReverseTimeline([a],[],[],{}, {v1:true},cfg);
+ expect(hidden.part.hideSource).toBe(true);
+ expect(hidden.audioParts[0]?.mediaId).toBe("a");
+});

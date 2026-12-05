@@ -7,11 +7,11 @@ import { createSerializedAsyncActions } from "@/lib/serialized-preview-operation
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
 import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles, nativeRecorderModeAllowed } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
-import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
+import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations, sameDiagnosticExportFile } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
 import { readDiagnosticWebmDecodeProofs,matchingWebmDecodeProof } from "@/lib/diagnostic-full-decode-evidence";
 import { currentDiagnosticFrameDecodeProof,runDiagnosticFrameDecode,readDiagnosticFrameDecodeProofs } from "@/lib/native-diagnostic-frame-decode";
-import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, fullDecodeCandidates, pendingFullDecodeBatch, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
+import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, distinctSavedDiagnosticModes, fullDecodeCandidates, pendingFullDecodeBatch, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
 import { checkDiagnosticSafety, nativeDiagnosticAvailability } from "@/lib/diagnostic-safety";
@@ -511,12 +511,13 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      // both retained files if possible. The selection is explicit and scoped.
      if(recordTrial&&fullPipeline&&requireThreePositions){
        const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
-       const pair=linkedDiagnosticRecheckCandidates(history,scopedModes,readDiagnosticEditorObservations(),readDiagnosticExportObservations())[0];
-       if(pair&&allowed()){
-         if(!window.confirm("Проверить три позиции уже сохранённых MP4 и WebM камеры "+pair.editor.cameraId+" ("+pair.editor.width+"×"+pair.editor.height+", "+pair.editor.fps+" FPS) без новой съёмки или рендеринга?"))return;
+       const readPairs=()=>linkedDiagnosticRecheckCandidates(history,readModes(history,selection.camera),readDiagnosticEditorObservations(),readDiagnosticExportObservations());
+       const queue=distinctSavedDiagnosticModes(linkedDiagnosticRecheckCandidates(history,scopedModes,readDiagnosticEditorObservations(),readDiagnosticExportObservations()),p=>p.editor,requestedCount);
+       if(queue.length&&allowed()){
+         const description=queue.map(p=>"CAM "+p.editor.cameraId+" · "+p.editor.width+"×"+p.editor.height+" · "+p.editor.fps+" FPS").join("\n");
+         if(!window.confirm("Проверить три позиции сохранённых MP4 и WebM ("+queue.length+" режимов)?\n"+description+"\nБез новой съёмки или рендеринга. Подтверждённые стадии пропускаются."))return;
          if(!allowed())return;
          const controller=new AbortController();editorTrial.current=controller;
-         const timer=window.setTimeout(()=>controller.abort(),45000);
          const check=async()=>{
            if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
            const safety=await checkDiagnosticSafety(true);
@@ -524,24 +525,39 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||
              current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
          };
+         let completed=0;
          try{
-           await check();
            const [{refreshArchivedDiagnosticEditor},{refreshDiagnosticExportSampling}]=await Promise.all([
              import("@/lib/native-diagnostic-editor"),import("@/lib/native-diagnostic-export")]);
-           await check();
-           if(mounted.current)setEditorTrialNotice("Проверяем сохранённый MP4…");
-           await refreshArchivedDiagnosticEditor(pair.editor,controller.signal);
-           await check();
-           if(mounted.current)setEditorTrialNotice("Проверяем сохранённый WebM…");
-           await refreshDiagnosticExportSampling(pair.output,controller.signal);
-           if(allowed()){
-             const updated=readModes(history,selection.camera);
-             setPlanModes(updated);
-             const complete=selectAuditPipelineMode(updated,{cameraId:pair.editor.cameraId,size:pair.editor.width+"x"+pair.editor.height,fps:pair.editor.fps})?.chainThreePositions===true;
-             setPlanNotice(complete?"Три позиции обоих сохранённых файлов подтверждены. Новая съёмка и рендеринг не потребовались.":"Связанные результаты не подтверждены полностью. Новая съёмка не началась.");
+           for(const planned of queue){
+             const timer=window.setTimeout(()=>controller.abort(),45000);
+             try{
+               await check();
+               const requested={cameraId:planned.editor.cameraId,size:planned.editor.width+"x"+planned.editor.height,fps:planned.editor.fps};
+               if(selectAuditPipelineMode(readModes(history,selection.camera),requested)?.chainThreePositions){completed++;continue;}
+               const pair=readPairs().find(p=>p.editor.captureId===planned.editor.captureId&&p.editor.checkedAt===planned.editor.checkedAt&&p.editor.bytes===planned.editor.bytes&&p.editor.durationSeconds===planned.editor.durationSeconds&&sameDiagnosticExportFile(p.output,planned.output));
+               if(!pair)throw Error("Сохранённая пара изменилась");
+               const prefix="Режим "+(completed+1)+"/"+queue.length+": ";
+               if(pair.editor.verifiedSeekFrames!==2){
+                 if(mounted.current)setEditorTrialNotice(prefix+"проверяем сохранённый MP4…");
+                 await refreshArchivedDiagnosticEditor(pair.editor,controller.signal);
+               }
+               await check();
+               if(pair.output.verifiedSeekFrames!==2){
+                 if(mounted.current)setEditorTrialNotice(prefix+"проверяем сохранённый WebM…");
+                 await refreshDiagnosticExportSampling(pair.output,controller.signal);
+               }
+               if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
+               const updated=readModes(history,selection.camera);
+               if(mounted.current)setPlanModes(updated);
+               if(!selectAuditPipelineMode(updated,requested)?.chainThreePositions)throw Error("Связанные результаты не подтверждены");
+               completed++;
+               window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
+             }finally{window.clearTimeout(timer);}
            }
-         }catch{if(mounted.current)setPlanNotice("Проверка сохранённых файлов не завершена. Новая съёмка и рендеринг не запускались.");}
-         finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+           if(mounted.current)setPlanNotice("Три позиции подтверждены: "+completed+"/"+queue.length+" режимов. Новая съёмка и рендеринг не потребовались.");
+         }catch{if(mounted.current)setPlanNotice("Подтверждено "+completed+"/"+queue.length+" режимов. Готовые стадии сохранены. Новая съёмка и рендеринг не запускались.");}
+         finally{editorTrial.current=null;window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
          return;
        }
      }
@@ -571,43 +587,65 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      // export from that verified copy before asking to record again.
      if(recordTrial&&fullPipeline){
        const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
-       const archived=archivedDiagnosticExportCandidates(history,scopedModes,readDiagnosticEditorObservations(),requireThreePositions,true).slice(0,3);
+       const readArchived=()=>archivedDiagnosticExportCandidates(history,readModes(history,selection.camera),readDiagnosticEditorObservations(),requireThreePositions,true);
+       const archived=distinctSavedDiagnosticModes(archivedDiagnosticExportCandidates(history,scopedModes,readDiagnosticEditorObservations(),requireThreePositions,true),row=>row,3);
        if(archived.length&&allowed()){
          const [{readPersistedClip},{matchesImportedDiagnosticClip,runDiagnosticExport}]=await Promise.all([
            import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
+         const queue:typeof archived=[];
          for(const row of archived){
            if(!allowed())return;
            let available=false;
            try{available=matchesImportedDiagnosticClip(await readPersistedClip("native-diagnostic-"+row.captureId),row);}
            catch{/* A deleted or inaccessible clip is not a confirmed source. */}
            if(!allowed())return;
-           if(!available)continue;
-           if(!window.confirm((requireThreePositions&&row.verifiedSeekFrames!==2?"Проверить три позиции и продолжить экспорт ранее сохранённого клипа CAM ":"Продолжить экспорт ранее сохранённого клипа CAM ")+row.cameraId+" ("+row.width+"×"+row.height+", "+row.fps+" FPS) из медиатеки без новой съёмки?"))return;
+           if(available)queue.push(row);
+           if(queue.length>=Math.max(1,Math.min(3,requestedCount)))break;
+         }
+         if(queue.length){
+           const description=queue.map(row=>"CAM "+row.cameraId+" · "+row.width+"×"+row.height+" · "+row.fps+" FPS").join("\n");
+           if(!window.confirm((requireThreePositions?"Проверить три позиции и продолжить экспорт ":"Продолжить экспорт ")+queue.length+" сохранённых клипов из медиатеки?\n"+description+"\nБез новой съёмки. Оригиналы сохраняются."))return;
            if(!allowed())return;
            const controller=new AbortController();editorTrial.current=controller;
-           const timer=window.setTimeout(()=>controller.abort(),requireThreePositions?75000:45000);
-           try{
+           const check=async()=>{
+             if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
              const safety=await checkDiagnosticSafety(true);
              const current=await bridge.status();
-             if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||
-                 current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
-             let editor=row;
-             if(requireThreePositions&&row.verifiedSeekFrames!==2){
-               const {refreshArchivedDiagnosticEditor}=await import("@/lib/native-diagnostic-editor");
-               if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
-               if(mounted.current)setEditorTrialNotice("Проверка сохранённого MP4…");
-               editor=await refreshArchivedDiagnosticEditor(row,controller.signal);
-               const freshSafety=await checkDiagnosticSafety(true);
-               const fresh=await bridge.status();
-               if(!allowed()||controller.signal.aborted||!freshSafety.proceed||nativeDiagnosticAvailability(fresh.state)!=="free"||fresh.captureServiceActive!==false||fresh.captureId!==latest.captureId)throw Error("Диагностика отложена");
+             if(!allowed()||controller.signal.aborted||!safety.proceed||nativeDiagnosticAvailability(current.state)!=="free"||current.captureServiceActive!==false||current.captureId!==latest.captureId)throw Error("Диагностика отложена");
+           };
+           let completed=0;
+           try{
+             for(const planned of queue){
+               const timer=window.setTimeout(()=>controller.abort(),requireThreePositions?75000:45000);
+               try{
+                 await check();
+                 const requested={cameraId:planned.cameraId,size:planned.width+"x"+planned.height,fps:planned.fps};
+                 const mode=selectAuditPipelineMode(readModes(history,selection.camera),requested);
+                 if(mode&&(requireThreePositions?mode.chainThreePositions:mode.exportVerified)){completed++;continue;}
+                 const row=readArchived().find(x=>x.captureId===planned.captureId&&x.checkedAt===planned.checkedAt&&x.bytes===planned.bytes&&x.durationSeconds===planned.durationSeconds);
+                 if(!row)throw Error("Сохранённый клип изменился");
+                 let editor=row;
+                 const prefix="Режим "+(completed+1)+"/"+queue.length+": ";
+                 if(requireThreePositions&&row.verifiedSeekFrames!==2){
+                   const {refreshArchivedDiagnosticEditor}=await import("@/lib/native-diagnostic-editor");
+                   if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
+                   if(mounted.current)setEditorTrialNotice(prefix+"проверка сохранённого MP4…");
+                   editor=await refreshArchivedDiagnosticEditor(row,controller.signal);
+                   await check();
+                 }
+                 const proof=await runDiagnosticExport(editor,controller.signal,n=>{if(mounted.current)setEditorTrialNotice(prefix+"экспорт "+n+"%");});
+                 if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
+                 const updated=readModes(history,selection.camera);
+                 if(mounted.current)setPlanModes(updated);
+                 const confirmed=selectAuditPipelineMode(updated,requested);
+                 if(!confirmed||(requireThreePositions?(!confirmed.chainThreePositions||proof.verifiedSeekFrames!==2):!confirmed.exportVerified))throw Error("Экспорт не подтверждён полностью");
+                 completed++;
+                 window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
+               }finally{window.clearTimeout(timer);}
              }
-             const proof=await runDiagnosticExport(editor,controller.signal,n=>{if(mounted.current)setEditorTrialNotice("Экспорт сохранённой пробы: "+n+"%");});
-             if(mounted.current){
-               setPlanModes(readModes(history,selection.camera));
-               setPlanNotice(requireThreePositions&&proof.verifiedSeekFrames!==2?"Экспорт сохранён, но три позиции не подтверждены. Новая съёмка не началась.":"Экспорт прежней записи подтверждён. Новая съёмка не потребовалась.");
-             }
-           }catch{if(mounted.current)setPlanNotice("Экспорт прежней записи не подтверждён. Новая съёмка не началась, исходный клип не изменён.");}
-           finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+             if(mounted.current)setPlanNotice("Экспорт сохранённых записей подтверждён: "+completed+"/"+queue.length+" режимов. Новая съёмка не потребовалась.");
+           }catch{if(mounted.current)setPlanNotice("Подтверждено "+completed+"/"+queue.length+" режимов. Готовые стадии и исходные клипы сохранены; новой съёмки не было.");}
+           finally{editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
            return;
          }
        }
