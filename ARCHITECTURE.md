@@ -105,6 +105,9 @@ The windowed preparation stage estimates full decode PCM of each pending origina
 ### Пакет 150 — короткий сжатый звук и неизменность исходной длительности
 WebAudio failure for bounded supported compressed audio uses the existing private Android PCM fallback, copying selected ranges and releasing the lease. Only explicitly inspected video can be silent; standalone audio requires real PCM. Re-import and archived MP4 sampling preserve the first known source duration (unknown can be refined), reject contradictory fresh measurements beyond .25s and preserve linked trim chronology. No format, limit or ownership changes. #2028 SUCCESS, new CI PENDING.
 
+### Пакет 151 — целостность архива и резерв длинного звука
+Shared source-duration compatibility covers repeat decoding, bounded persisted history and in-memory observations. Compare all earlier rows within the existing history bound, including across unknown/intermediate measurements; incompatible known duration rejects that capture only. Sequential renderer commits a streaming split only after decoder metadata and connection succeed. Failed HTML metadata may retire the audio element and URL and enter existing native PCM planning when the current lease/input limits allow it. Aborts, invalid durations and unsupported input remain errors. #2029 SUCCESS, new CI PENDING; no limit or format changes.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

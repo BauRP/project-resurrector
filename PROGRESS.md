@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 150 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 151 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `c1a532a3353a565665514ebe46d3b06b09f4a5b3`, [CI #2028](https://github.com/BauRP/project-resurrector/actions/runs/47522070782) SUCCESS, пакет 149 подтверждён. Пакет 150: В — bounded native fallback for short compressed audio when WebAudio fails; selected PCM, explicit failure for unverified silence, release after copy. А — re-import/archived recheck preserve known source duration and reject contradictory measurements using existing .25s tolerance. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `893daab1a3ef02b4e773e73a30e43ace48f14ca4`, [CI #2029](https://github.com/BauRP/project-resurrector/actions/runs/47523321953) SUCCESS, пакет 150 подтверждён. Пакет 151: А — shared source duration compatibility across persisted/in-memory diagnostic history, all bounded prior rows checked. В — failed HTML streaming metadata may fall back to existing native PCM windows, before timeline split commit and within current limits; abort and contradictory duration still fail. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2028: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 149 подтверждён, 150 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
+Дельта после #2029: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 150 подтверждён, 151 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 150
+### Последний кодовый пакет — 151
+2026-12-05: #2029 SUCCESS. А: same source duration compatibility shared across repeat decode, stored and in-memory histories. All bounded earlier measurements compared, so unknown or intermediate duration cannot conceal conflicting known durations. В: if long HTML audio metadata fails, eligible Android input can enter existing bounded PCM plan; failed element/URL released and no provisional streaming cut committed. Cancellation, contradictory actual duration and unsupported sources remain errors. Two targeted regressions for history and fallback eligibility. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 no unmeasured increase. Next: confirm CI, continue A/В; browser/native end-to-end fallback scenario in final G.
+
+### Предыдущий кодовый пакет — 150
 2026-12-05: #2028 SUCCESS. В: short supported compressed audio falls back to existing bounded Android PCM on WebAudio failure, actual selected/reversed trim and release; standalone audio never treated as silence. А: repeat source decode retains prior known duration, refines unknown and rejects contradictory measurements beyond .25s on re-import/archived recheck. Two targeted regressions. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 no unmeasured increase. Next: confirm CI, continue A/В.
 
 ### Предыдущий кодовый пакет — 149

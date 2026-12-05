@@ -14,7 +14,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd, exportTrimStartAligned, exportLayersComplete } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -594,17 +594,28 @@ export async function renderSequentialVideoWebm(
         if(!shouldStreamSequentialAudio(original,audio.sampleRate))continue;
         const split=splitSequentialForAudio(plan,candidate);
         if(!split)continue;
-        sourceIndices=split.indices.map(index=>sourceIndices[index]!);
-        plan=split.plan;
         const element=document.createElement("audio"),url=URL.createObjectURL(original.blob);
         const track:{element:HTMLAudioElement;part:SequentialAudioPart;url:string;node:MediaElementAudioSourceNode|null}={element,part:candidate,url,node:null};
         soundtracks.push(track);
         element.preload="auto";element.style.cssText=video.style.cssText;document.body.appendChild(element);
         const metadata=new Promise<void>((resolve,reject)=>{element.onloadedmetadata=()=>resolve();element.onerror=()=>reject(Error("Длинный звук не декодируется."));});
-        element.src=url;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
+        try{
+          element.src=url;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
+        }catch(error){
+          // No timeline cut is committed yet. Retire the failed HTML decoder
+          // and let the existing bounded native PCM planner handle this clip.
+          if(!nativeAudio||stopped||signal.aborted||pendingWork.signal.aborted||
+             !nativeWindowedAudioFallbackAllowed(original,audio.sampleRate))throw error;
+          element.onloadedmetadata=null;element.onerror=null;
+          element.pause();element.removeAttribute("src");element.load();element.remove();
+          URL.revokeObjectURL(url);soundtracks.pop();
+          continue;
+        }
         element.onloadedmetadata=null;
         if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
         track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
+        sourceIndices=split.indices.map(index=>sourceIndices[index]!);
+        plan=split.plan;
       }
       const streamed=new Set(soundtracks.map(track=>track.part));
       const pcmParts=allAudio.filter(part=>!streamed.has(part));

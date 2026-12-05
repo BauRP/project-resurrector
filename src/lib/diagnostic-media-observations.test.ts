@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {
  EDITOR_OBSERVATION_KEY,EXPORT_OBSERVATION_KEY,
- readDiagnosticEditorObservations,readDiagnosticExportObservations,diagnosticExportCandidate,recordDiagnosticExportSampling,recordDiagnosticDownloadVerification,sameDiagnosticExportFile,
+ readDiagnosticEditorObservations,readDiagnosticExportObservations,consistentDiagnosticEditors,diagnosticExportCandidate,recordDiagnosticExportSampling,recordDiagnosticDownloadVerification,sameDiagnosticExportFile,
  type DiagnosticEditorObservation,type DiagnosticExportObservation,
 } from "./diagnostic-media-observations";
 const editor=(overrides:Partial<DiagnosticEditorObservation>={}):DiagnosticEditorObservation=>({
@@ -31,7 +31,7 @@ describe("diagnostic observation history integrity",()=>{
   expect(readDiagnosticExportObservations()).toEqual([exported({checkedAt:130})]);
  });
  it("selects the latest valid editor observation for a saved capture",()=>{
-  installStorage({[EDITOR_OBSERVATION_KEY]:[editor({checkedAt:120}),editor({checkedAt:140,durationSeconds:12}),editor({checkedAt:130})]});
+  installStorage({[EDITOR_OBSERVATION_KEY]:[editor({checkedAt:120}),editor({checkedAt:140,durationSeconds:null}),editor({checkedAt:130})]});
   expect(diagnosticExportCandidate(7)).toEqual(editor({checkedAt:130}));
   expect(diagnosticExportCandidate(999)).toBeNull();
  });
@@ -88,4 +88,20 @@ it("binds full decode, sampling and Downloads proof to the same measured output 
  expect(recordDiagnosticDownloadVerification(original,130)).toBe(true);
  installStorage({[EXPORT_OBSERVATION_KEY]:[original,changed,exported({captureId:8})]});
  expect(readDiagnosticExportObservations()).toEqual([exported({captureId:8})]);
+});
+
+it("rejects contradictory known source durations even behind unknown or intermediate archive rows",()=>{
+ const original=editor(),unknown=editor({checkedAt:110,durationSeconds:null});
+ const intermediate=editor({checkedAt:120,durationSeconds:4.2}),changed=editor({checkedAt:130,durationSeconds:4.4});
+ const unrelated=editor({captureId:8,checkedAt:140});
+ for(const rows of [[original,unknown,changed,unrelated],[original,intermediate,changed,unrelated],[changed,unknown,original,unrelated],[original,editor({durationSeconds:12}),unrelated]]){
+  installStorage({[EDITOR_OBSERVATION_KEY]:rows});
+  expect(readDiagnosticEditorObservations()).toEqual([unrelated]);
+  expect(diagnosticExportCandidate(7)).toBeNull();
+  expect(consistentDiagnosticEditors(rows)).toEqual([unrelated]);
+ }
+ const valid=[original,unknown,intermediate,unrelated];
+ installStorage({[EDITOR_OBSERVATION_KEY]:valid});
+ expect(diagnosticExportCandidate(7)).toEqual(intermediate);
+ expect(consistentDiagnosticEditors(valid)).toEqual(valid);
 });

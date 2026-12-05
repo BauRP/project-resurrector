@@ -3,7 +3,7 @@ import { nativeCapture, type NativeCaptureStatus, type NativeDiagnosticEditorSou
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
 import { saveRecordedClip, readPersistedClip, sampledClipBytesMatch, type RecordedClip } from "./clip-persistence";
 import { verifyDecodedVideoBlob, type DecodedVideoEvidence } from "./clip-playback";
-import { MAX_DIAGNOSTIC_EDITOR_BYTES, EDITOR_OBSERVATION_KEY, validObservation, readDiagnosticEditorObservations, type DiagnosticEditorObservation } from "./diagnostic-media-observations";
+import { MAX_DIAGNOSTIC_EDITOR_BYTES, EDITOR_OBSERVATION_KEY, validObservation, readDiagnosticEditorObservations, compatibleDiagnosticSourceDuration, type DiagnosticEditorObservation } from "./diagnostic-media-observations";
 export { MAX_DIAGNOSTIC_EDITOR_BYTES, readDiagnosticEditorObservations, type DiagnosticEditorObservation } from "./diagnostic-media-observations";
 export function eligibleDiagnosticEditorClip(s:NativeCaptureStatus|null):boolean{
  return !!s&&s.state==="saved"&&s.diagnosticClip===true&&s.captureServiceActive===false&&
@@ -16,17 +16,13 @@ export function validDiagnosticEditorSource(s:NativeCaptureStatus,source:NativeD
  typeof source.path==="string"&&/^\/[^\r\n]+\/native-video\/[^/\r\n]+\.mp4$/.test(source.path)&&
  !source.path.split("/").some(p=>p===".."||p===".");
 }
-// Preserve the known source trim across repeat decoding; unknown may be refined.
-function compatibleDuration(a:number|null,b:number|null):boolean{
- return a===null||b===null||(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.25);
-}
 function persistObservation(row:DiagnosticEditorObservation):DiagnosticEditorObservation{
  if(!validObservation(row))throw Error("Некорректные результаты редактора");
  const rows=readDiagnosticEditorObservations();
  const prior=rows.find(r=>r.captureId===row.captureId);
  if(prior&&(prior.cameraId!==row.cameraId||prior.width!==row.width||prior.height!==row.height||
    prior.fps!==row.fps||prior.bytes!==row.bytes||prior.decodedWidth!==row.decodedWidth||
-   prior.decodedHeight!==row.decodedHeight||!compatibleDuration(prior.durationSeconds,row.durationSeconds)))throw Error("Сохранённая диагностика относится к другому исходному клипу");
+   prior.decodedHeight!==row.decodedHeight||!compatibleDiagnosticSourceDuration(prior.durationSeconds,row.durationSeconds)))throw Error("Сохранённая диагностика относится к другому исходному клипу");
  // Re-import of the same confirmed original must preserve its original
  // chronology. A later first-frame check cannot erase earlier seek proof.
  const merged:DiagnosticEditorObservation=prior?{...row,
@@ -116,7 +112,7 @@ export async function refreshArchivedDiagnosticEditor(
    decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||
    decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
    decoded.durationSeconds<.5||decoded.durationSeconds>10||
-    !compatibleDuration(prior.durationSeconds,decoded.durationSeconds))
+    !compatibleDiagnosticSourceDuration(prior.durationSeconds,decoded.durationSeconds))
    throw Error("Три позиции сохранённого MP4 не подтверждены");
  const row:DiagnosticEditorObservation={...prior,durationSeconds:prior.durationSeconds??decoded.durationSeconds,
    verifiedSeekFrames:2};

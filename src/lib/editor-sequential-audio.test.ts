@@ -1,5 +1,5 @@
 import {it,expect,vi} from "vitest";
-import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,streamingAudioCutComplete,shouldStreamSequentialAudio,streamingAudioSourceTime} from "./editor-sequential-audio";
+import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,streamingAudioCutComplete,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
 it("preserves actual trim, starts only intersecting audio, and rejects an unsupported edit",()=>{
  const part=planSequentialAudio([clip],{},10)[0]!;
@@ -342,4 +342,13 @@ it("requires the real soundtrack to finish at its last cut even before the ended
   expect(streamingAudioCutComplete(part,finish,14-.05*speed,false)).toBe(true);
   expect(streamingAudioCutComplete(part,finish,14,true)).toBe(true);
  }
+});
+
+it("permits browser-stream recovery only within existing native input and duration bounds",()=>{
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:100};
+ expect(nativeWindowedAudioFallbackAllowed(source,48000)).toBe(true);
+ expect(nativeWindowedAudioFallbackAllowed({...source,duration:601},48000)).toBe(false);
+ expect(nativeWindowedAudioFallbackAllowed({...source,duration:2},48000)).toBe(false);
+ expect(nativeWindowedAudioFallbackAllowed({...source,blob:new Blob([new Uint8Array(32*1024*1024+1)],{type:"audio/mpeg"})},48000)).toBe(false);
+ expect(nativeWindowedAudioFallbackAllowed({...source,blob:new Blob(["x"],{type:"audio/unknown"})},48000)).toBe(false);
 });

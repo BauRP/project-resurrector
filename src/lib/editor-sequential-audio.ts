@@ -91,6 +91,10 @@ export function shouldStreamSequentialAudio(source:SequentialAudioSource,sampleR
 /** Embedded audio in MP4/WebM can use the existing private Android PCM
  * decoder when whole-file Web Audio decoding would exceed the budget.
  * It never enters the HTML audio-only streaming path. */
+/** Existing Android spool bounds; a browser failure cannot bypass them. */
+export function nativeWindowedAudioFallbackAllowed(source:SequentialAudioSource,sampleRate:number):boolean{
+ return shouldDecodeNativeWindowedAudio(source,sampleRate)&&source.blob.size<=32*1024*1024&&source.duration<=600;
+}
 export function shouldDecodeNativeWindowedAudio(source:SequentialAudioSource,sampleRate:number):boolean{
  return shouldStreamSequentialAudio(source,sampleRate)||
   (/^video\/(mp4|webm)(;|$)/i.test(source.blob.type)&&Number.isFinite(source.duration)&&source.duration>0&&source.blob.size>0&&

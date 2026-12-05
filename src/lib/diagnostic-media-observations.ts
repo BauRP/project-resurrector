@@ -23,9 +23,13 @@ export function validObservation(value:unknown):value is DiagnosticEditorObserva
 export function readDiagnosticEditorObservations():DiagnosticEditorObservation[]{
  return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity);
 }
+/** Unknown duration may be refined; conflicting known durations cannot prove the same source. */
+export function compatibleDiagnosticSourceDuration(a:number|null,b:number|null):boolean{
+ return a===null||b===null||(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.25);
+}
 function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObservation):boolean{
  return a.captureId===b.captureId&&a.cameraId===b.cameraId&&a.width===b.width&&a.height===b.height&&
-  a.fps===b.fps&&a.bytes===b.bytes&&a.decodedWidth===b.decodedWidth&&a.decodedHeight===b.decodedHeight;
+  a.fps===b.fps&&a.bytes===b.bytes&&a.decodedWidth===b.decodedWidth&&a.decodedHeight===b.decodedHeight&&compatibleDiagnosticSourceDuration(a.durationSeconds,b.durationSeconds);
 }
 /** Raw in-memory histories must obey the same identity constraints as
  * persisted histories. Keep compatible historical rows for chronology. */
@@ -82,7 +86,7 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
   if(!raw||raw.length>65536)return [];
   const parsed:unknown=JSON.parse(raw);
   if(!Array.isArray(parsed))return [];
-  const identities=new Map<number,T>(),byCapture=new Map<number,T>(),conflicted=new Set<number>();
+  const identities=new Map<number,T[]>(),byCapture=new Map<number,T>(),conflicted=new Set<number>();
   const fileIdentities=new Map<string,string>();
   for(const value of parsed.slice(-256)){
    if(!validate(value))continue;
@@ -91,10 +95,12 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
    const file=exactFileIdentity?.(value);
    const conflictingFile=!!file&&fileIdentities.has(file[0])&&fileIdentities.get(file[0])!==file[1];
    if(file)fileIdentities.set(file[0],file[1]);
-   if(conflictingFile||(identity&&!sameIdentity(identity,value))){
+   if(conflictingFile||(identity&&identity.some(prior=>!sameIdentity(prior,value)))){
     byCapture.delete(value.captureId);identities.delete(value.captureId);conflicted.add(value.captureId);continue;
    }
-   identities.set(value.captureId,value);
+   // Compare all bounded historical measurements: an unknown or intermediate
+   // duration must not conceal two contradictory known measurements.
+   if(identity)identity.push(value);else identities.set(value.captureId,[value]);
    // Ineligible observations still participate in identity conflict detection.
    // Filter before selecting the newest usable row, not after deduplication.
    if(!eligible(value))continue;
