@@ -35,7 +35,15 @@ function sameEditorIdentity(a:DiagnosticEditorObservation,b:DiagnosticEditorObse
  * persisted histories. Keep compatible historical rows for chronology. */
 export function consistentDiagnosticEditors(rows:readonly DiagnosticEditorObservation[]):DiagnosticEditorObservation[]{
  const valid=rows.slice(-64).filter(validObservation);
- return valid.filter(row=>!valid.some(other=>other.captureId===row.captureId&&!sameEditorIdentity(row,other)));
+ // Compatibility with unknown or nearby durations is not transitive.
+ // Once any pair conflicts, exclude EVERY row for the capture, including
+ // individually compatible intermediate or unknown observations.
+ const conflicted=new Set<number>();
+ for(const row of valid){
+  if(!conflicted.has(row.captureId)&&valid.some(other=>other.captureId===row.captureId&&!sameEditorIdentity(row,other)))
+   conflicted.add(row.captureId);
+ }
+ return valid.filter(row=>!conflicted.has(row.captureId));
 }
 export interface DiagnosticExportObservation {
  captureId:number;cameraId:string;width:number;height:number;fps:number;
