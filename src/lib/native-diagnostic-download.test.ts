@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {it,expect,vi,beforeEach,afterEach} from "vitest";
-import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload} from "./native-diagnostic-download";
+import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload,pendingDiagnosticDownloadBatch} from "./native-diagnostic-download";
 import {EXPORT_OBSERVATION_KEY,readDiagnosticExportObservations,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import type {RecordedClip} from "./clip-persistence";
 const token="a".repeat(32),id="native-diagnostic-export-7-100";
@@ -73,4 +73,13 @@ it("cancels a pending staging command without starting public publication",async
  await expect(pending).rejects.toThrow("отменён");
  expect(send.mock.calls.map(([c])=>c.action)).toEqual(["begin","abort"]);
  expect(readDiagnosticExportObservations()).toEqual([row]);
+});
+
+it("selects at most three unpublished distinct modes, without duplicating already published modes or ambiguous IDs",()=>{
+ const make=(captureId:number,cameraId:string,fps:number)=>({...row,captureId,cameraId,fps,checkedAt:100+captureId,outputClipId:"native-diagnostic-export-"+captureId+"-"+(100+captureId)});
+ const a=make(10,"rear",30),old=make(9,"rear",30),done={...make(8,"front",30),downloadsVerifiedAt:200},other=make(11,"front",30),b=make(7,"rear",60),c=make(6,"front",60),d=make(5,"other",30);
+ expect(pendingDiagnosticDownloadBatch([a,old,done,other,b,c,d],99)).toEqual([a,b,c]);
+ expect(pendingDiagnosticDownloadBatch([a,old,done,other,b,c,d],1)).toEqual([a]);
+ expect(pendingDiagnosticDownloadBatch([a,a])).toEqual([]);
+ expect(pendingDiagnosticDownloadBatch([done,other])).toEqual([]);
 });

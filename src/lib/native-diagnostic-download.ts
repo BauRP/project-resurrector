@@ -30,6 +30,22 @@ export function selectedDiagnosticDownload(rows:readonly DiagnosticExportObserva
  const matches=downloadableDiagnosticExports(rows).filter(row=>row.outputClipId===id);
  return matches.length===1?matches[0]!:null;
 }
+/** A batch serves mode coverage, not duplicate public copies. An explicit
+ * single-file action remains available for re-publication if needed. */
+export function pendingDiagnosticDownloadBatch(rows:readonly DiagnosticExportObservation[],limit=3):DiagnosticExportObservation[]{
+ const candidates=downloadableDiagnosticExports(rows);
+ const mode=(r:DiagnosticExportObservation)=>JSON.stringify([r.cameraId,r.width,r.height,r.fps]);
+ const seen=new Set(candidates.filter(r=>!!r.downloadsVerifiedAt).map(mode));
+ const result:DiagnosticExportObservation[]=[];
+ const count=Math.max(0,Math.min(3,Number.isFinite(limit)?Math.floor(limit):0));
+ for(const row of candidates){
+  if(result.length>=count)break;
+  const key=mode(row);
+  if(seen.has(key)||candidates.filter(x=>x.outputClipId===row.outputClipId).length!==1)continue;
+  seen.add(key);result.push(row);
+ }
+ return result;
+}
 export async function publishDiagnosticDownload(row:DiagnosticExportObservation,signal:AbortSignal,
  deps:{read:(id:string)=>Promise<RecordedClip>;send:(command:Command)=>Promise<Reply>;token:()=>string}={
  read:readPersistedClip,send:command=>bridge.diagnosticDownload(command),

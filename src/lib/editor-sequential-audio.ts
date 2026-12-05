@@ -250,7 +250,10 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
  };
  for(const part of parts){
   const speed=part.speed??1;
-  if(!Number.isFinite(speed)||speed<.25||speed>4||(!native&&part.out-part.in<8)){remaining.push(part);continue;}
+  if(!Number.isFinite(speed)||speed<.25||speed>4){remaining.push(part);continue;}
+  // Even a short trim can belong to a very long WAV. Classify each
+  // source once and use its actual sample ranges instead of retaining
+  // multiple compact whole-trim buffers for an entire montage.
   if(!cache.has(part.mediaId)){
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
    const mime=source.blob.type.split(";")[0]?.toLowerCase();

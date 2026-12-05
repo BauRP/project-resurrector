@@ -352,3 +352,22 @@ it("permits browser-stream recovery only within existing native input and durati
  expect(nativeWindowedAudioFallbackAllowed({...source,blob:new Blob([new Uint8Array(32*1024*1024+1)],{type:"audio/mpeg"})},48000)).toBe(false);
  expect(nativeWindowedAudioFallbackAllowed({...source,blob:new Blob(["x"],{type:"audio/unknown"})},48000)).toBe(false);
 });
+
+it("plans short cuts of long WAV sources as windows without a native decoder and retains reverse sample positions",async()=>{
+ const rate=8000,frames=rate*10,bytes=new ArrayBuffer(44+frames*2),v=new DataView(bytes);
+ const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,frames*2,true);
+ for(let i=0;i<frames;i++)v.setInt16(44+2*i,Math.floor(i/rate)*2048,true);
+ const blob=new Blob([bytes],{type:"audio/wav"}),load=vi.fn(async()=>({blob,duration:10})),guard=async<T>(task:Promise<T>)=>task;
+ const parts=[{mediaId:"long",start:0,in:2,out:4},{mediaId:"long",start:4,in:6,out:8,reverse:true}];
+ const plan=await prepareWindowedWavSources(parts,load,guard);
+ expect(plan.remaining).toEqual([]);expect(plan.windowed.map(x=>x.part)).toEqual(parts);
+ expect(load).toHaveBeenCalledTimes(1);
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const first=await readWindowedWavAudio(plan.windowed,0,1,audio,50000,guard);
+ const second=await readWindowedWavAudio(plan.windowed,4,5,audio,50000,guard);
+ expect(first[0]?.buffer.getChannelData(0)[0]).toBe(2/16);
+ expect(second[0]?.buffer.getChannelData(0)[0]).toBe(7/16);
+ expect(preparedAudioBytes(first)).toBe(32000);expect(preparedAudioBytes(second)).toBe(32000);
+ expect(await readWindowedWavAudio(plan.windowed,2,4,audio,50000,guard)).toEqual([]);
+});
