@@ -76,13 +76,15 @@ export function hasVideoTimelineGap(items:readonly Pick<SimpleVideoSegment,"kind
  }
  return false;
 }
-/** The continuous two-decoder path needs a minimum .25s interval. A
- * frame-window plan can instead sample short intersections without starting
- * a new real-time decoder for every tiny interval. */
+/** The continuous path needs a minimum .25s clip/interval. A frame-window
+ * plan can sample short valid clips and intersections without starting a
+ * new real-time decoder for each tiny cut. The existing .2s single-clip
+ * validation and all frame/output budgets still apply. */
 export function hasShortVideoInterval(items:readonly Pick<SimpleVideoSegment,"kind"|"start"|"in"|"out"|"speed">[]):boolean{
  const video=items.filter(i=>i.kind==="video");
  if(video.length<2||video.some(i=>![i.start,i.in,i.out,i.speed].every(Number.isFinite)||i.start<0||i.in<0||i.out<=i.in||i.speed<=0))return false;
  const ranges=video.map(i=>({start:i.start,end:i.start+(i.out-i.in)/i.speed}));
+ if(video.some(i=>{const duration=(i.out-i.in)/i.speed;return duration>=.2&&duration<.25;}))return true;
  if(!ranges.some((a,i)=>ranges.slice(i+1).some(b=>a.start<b.end-1e-6&&b.start<a.end-1e-6)))return false;
  const times=ranges.flatMap(r=>[r.start,r.end]).sort((a,b)=>a-b);
  const boundaries=times.filter((t,i)=>i===0||t-times[i-1]!>1e-6);

@@ -1,4 +1,4 @@
-import {auditFullDecodeCoverage,fullDecodeCandidates} from "./initial-audit-coverage";
+import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch} from "./initial-audit-coverage";
 import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates} from "./initial-audit-coverage";
@@ -310,4 +310,16 @@ it("does not resume a conflicting editor identity or hide an older output confli
  expect(linkedDiagnosticRecheckCandidates(history,modes,[editor],outputs)).toEqual([]);
  expect(fullDecodeCandidates(history,modes,[editor],outputs,[],[])).toEqual([]);
  expect(fullDecodeCandidates(history,modes,[editor],[first,newer],[],[])).toHaveLength(1);
+});
+
+it("queues at most three distinct unfinished retained modes and skips any mode with a completed linked pair",()=>{
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const make=(id:number,cameraId:string,fps:number,mp4Done=false,webmDone=false)=>({editor:{...editor,captureId:id,cameraId,fps},output:{...output,captureId:id,cameraId,fps,outputClipId:"native-diagnostic-export-"+id+"-120"},mp4Done,webmDone});
+ const half=make(1,"rear",30,true),duplicate=make(2,"rear",30),done=make(3,"front",30,true,true),old=make(4,"front",30),second=make(5,"rear",60),third=make(6,"front",60),fourth=make(7,"other",30);
+ const pairs=[half,old,duplicate,second,third,fourth,done];
+ expect(pendingFullDecodeBatch(pairs,99)).toEqual([half,second,third]);
+ expect(pendingFullDecodeBatch(pairs,1)).toEqual([half]);
+ expect(pendingFullDecodeBatch(pairs,0)).toEqual([]);
+ expect(pendingFullDecodeBatch([old,done])).toEqual([]);
 });

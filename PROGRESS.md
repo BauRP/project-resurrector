@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 154 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 155 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `49d500a68836e08d058dcbc43e38728850ac8076`, [CI #2032](https://github.com/BauRP/project-resurrector/actions/runs/47527187898) SUCCESS, пакет 153 подтверждён. Пакет 154: А — exact current Downloads selection before staging and public commit, cancellation-aware precommit transfer and complete chunks; no claim of rollback after native publication begins. В — reuse identical pitch-preserved PCM output per block including fractional trim/direction/speed, unchanged memory budget. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `bdc7ed0e71ea8c28cf599dd27143244cc8cfe201`, [CI #2033](https://github.com/BauRP/project-resurrector/actions/runs/47528801565) SUCCESS, пакет 154 подтверждён. Пакет 155 (единый push): А — batch full decode up to three distinct saved modes, one consent for exact pairs, skip complete, resume missing stages, safety and cancellation; В — montage of valid .2–.25s clips routed to existing bounded window renderer (including 2K/4K), exact cuts, original audio, existing duration/memory/file limits. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2032: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 153 подтверждён, 154 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
+Дельта после #2033: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 154 подтверждён, 155 PENDING. Измеримый функциональный результат: №5 +1 сценарий пакетного полного декодирования; №3 +1 сценарий монтажа коротких клипов (2K/4K). Подтверждение после CI; не выдавать за долю исходной матрицы. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 154
+### Последний кодовый пакет — 155
+2026-12-05: #2033 SUCCESS; prepared diagnostic code combined with independent editor function in one push from verified package 154. А: implemented user-consented full decode continuation up to three distinct saved modes, prioritizing partially completed pairs, excluding any mode with an existing completed pair, exact planned identity, per-stage safety and cancel, final proof reconciliation and actual completed count. Existing single-mode action retained, no recording, new render or Downloads, same 180s overall deadline. В: valid clips .2–.25s in multi-clip montage use the existing frame-window path, retain exact cuts and original audio, support 2K/4K within unchanged budgets; continuous .25s minimum and single-clip .2s minimum retained. Two targeted functional regressions. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 each one functional scenario implemented, formal percentage unchanged without original matrix. Next: confirm CI, continue A/В functional completion.
+
+### Предыдущий кодовый пакет — 154
 2026-12-05: #2032 SUCCESS. А: Downloads rejects conflicting selected outputs and superseded exact current output before staging/public finish; cancellation-aware private transfer waits and exact chunk length, abort cleanup independent of cancelled signal; public finish retains native acknowledgement boundary (no rollback claim). В: same block shares identical tempo-adjusted PCM with exact fractional trim, sample geometry, speed and direction, retaining independent timeline positions and unchanged budget. Three targeted regressions. Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 no unmeasured increase. Next: confirm CI, continue A/В.
 
 ### Предыдущий кодовый пакет — 153

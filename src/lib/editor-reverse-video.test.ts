@@ -1,4 +1,5 @@
 import {it,expect,vi} from "vitest";
+import {planSequentialVideoRender} from "./editor-sequential-render";
 import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,needsWindowed2kSources,windowFrameStorage,windowExportDeadline} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
@@ -344,4 +345,23 @@ it("routes only overlapping large originals to bounded 2K composition and retain
  expect(()=>planReverseTimeline([{...lower,out:21},{...upper,out:21}],[],[],{v1:true,v2:true},{},config,true)).toThrow();
  const controller=new AbortController();controller.abort();
  await expect(needsWindowed2kSources([lower,upper],config,inspect,controller.signal)).rejects.toThrow("отменён");
+});
+
+it("exports valid sub-quarter-second cuts in 2K and 4K without changing the continuous path or frame budgets",()=>{
+ const a={...item,id:"a",track:1,start:0,in:0,out:.21875,speed:1,reverse:false};
+ const b={...a,id:"b",mediaId:"b",start:.21875,in:1,out:2};
+ expect(hasShortVideoInterval([a,b])).toBe(true);
+ expect(hasShortVideoInterval([b])).toBe(false);
+ expect(()=>planSequentialVideoRender([a,b],[],[],{},{})).toThrow();
+ for(const resolution of ["2K","4K"]){
+  const plan=planReverseTimeline([a,b],[],[],{}, {},{...cfg,resolution});
+  expect(plan.output.width).toBe(resolution==="2K"?2560:3840);
+  expect(plan.duration).toBe(1.21875);
+  expect(plan.parts.map(p=>[p.timelineStart,p.timelineEnd])).toEqual([[0,.21875],[.21875,1.21875]]);
+  expect(reverseTimelineSample(plan,4).part.segment.mediaId).toBe("a");
+  expect(reverseTimelineSample(plan,5).part.segment.mediaId).toBe("b");
+  expect(plan.audioParts.map(p=>[p.mediaId,p.start,p.in,p.out])).toEqual([["a",0,0,.21875],["b",.21875,1,2]]);
+  for(const w of plan.windows)expect((w.end-w.first+(resolution==="4K"?0:1))*plan.output.width*plan.output.height*4).toBeLessThanOrEqual(REVERSE_FRAME_BUDGET);
+ }
+ expect(()=>planReverseTimeline([{...a,out:.1},b],[],[],{}, {},cfg)).toThrow();
 });

@@ -212,6 +212,23 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
  const priority=(x:AuditFullDecodeCandidate)=>x.mp4Done&&x.webmDone?2:x.mp4Done||x.webmDone?0:1;
  return result.sort((a,b)=>priority(a)-priority(b)||b.editor.checkedAt-a.editor.checkedAt).filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId)===i);
 }
+/** Select a bounded read-only batch of distinct unfinished modes. A mode
+ * with any completed linked pair is already done; never reopen its files
+ * just because an older attempt lacks a proof. Input order is the existing
+ * fullDecodeCandidates priority (half-finished before entirely unfinished). */
+export function pendingFullDecodeBatch(candidates:readonly AuditFullDecodeCandidate[],limit=3):AuditFullDecodeCandidate[]{
+ const modeKey=(pair:AuditFullDecodeCandidate)=>key(pair.editor.cameraId,pair.editor.width,pair.editor.height,pair.editor.fps);
+ const done=new Set(candidates.filter(p=>p.mp4Done&&p.webmDone).map(modeKey));
+ const seen=new Set<string>(),result:AuditFullDecodeCandidate[]=[];
+ const count=Math.max(0,Math.min(3,Number.isFinite(limit)?Math.floor(limit):0));
+ for(const pair of candidates){
+  if(result.length>=count)break;
+  const id=modeKey(pair);
+  if(done.has(id)||seen.has(id))continue;
+  seen.add(id);result.push(pair);
+ }
+ return result;
+}
 export function auditFullDecodeCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):{fullMp4:number;fullWebm:number;fullChain:number}{
  const modes=[...plannedRecordingKeys(passport)].map(k=>{const [cameraId,w,h,fps]=JSON.parse(k) as [string,number,number,number];return {cameraId,size:w+"x"+h,fps,recorded:true,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false};});
  const pairs=fullDecodeCandidates(history,modes,editors,exports,mp4,webm);

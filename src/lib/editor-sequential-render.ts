@@ -126,7 +126,7 @@ export function planSequentialVideoRender(
     // Do not silently accept reverse or malformed color/crop settings.
     const validated=planSimpleVideoRender([{...item,start:0}],[],0,false,false);
     const duration=validated.duration;
-    if(duration<.25 || duration>120)
+    if((!preserveGaps&&duration<.25) || duration>120)
       throw Error("Недопустимая длина одного клипа.");
     const segment={...item,...(item.crop?{crop:{...item.crop}}:{}),...(item.color?{color:{...item.color}}:{})};
     const muteSource=!!muted[`v${item.track}`]||detached.has(item.mediaId);
