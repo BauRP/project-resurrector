@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 152 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-05. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 153 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `893daab1a3ef02b4e773e73a30e43ace48f14ca4`, [CI #2029](https://github.com/BauRP/project-resurrector/actions/runs/47523321953) SUCCESS, пакет 150 подтверждён. [CI #2030](https://github.com/BauRP/project-resurrector/actions/runs/47524247063) FAIL on package 151: 1543/1544 tests passed; in-memory history retained an unknown-duration row despite a conflicting pair of known durations. Package 152 rejects all rows of any conflicting capture; existing regression unchanged. Local full suite NOT RUN, corrective CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
+**Последняя подтверждённая кодовая база:** `39c83d5a9f63ed738d9d51070e1bcbb12f1b0135`, [CI #2031](https://github.com/BauRP/project-resurrector/actions/runs/47526377409) SUCCESS, пакет 152 подтверждён. Пакет 153: А — cancellation-aware archived MP4/WebM reads and native commands, exact current source duration/dimensions and full chunk lengths. В — reuse identical unit-speed PCM ranges in a single output block, separate mixer positions/directions, unchanged memory budget. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Отдельное ТЗ №5 на 37 разделов не идентифицировано.
 
 ### Подтверждённые показатели (внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта после #2029: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 150 подтверждён, 151 FAIL, 152 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
+Дельта после #2031: 0 подтверждённых п.п. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 152 подтверждён, 153 PENDING. №3/5 инженерные оценки, новый прирост без измеримой матрицы не выдумывать.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 152
+### Последний кодовый пакет — 153
+2026-12-05: #2031 SUCCESS. А: archived MP4 and WebM full decode use cancellation-aware existing deadlines for file read, chunks and native commands; no new transfer on cancelled wait, cleanup still issued; check actual chunk lengths, exact current MP4 dimensions/duration before staging and at proof commit. В: block PCM cache shares identical selected sample ranges at speed 1 without merging independent timeline positions or forward/reverse buffers; existing memory budget and mixer unchanged. Three targeted regressions (archive cancel, stale duration, native PCM reuse). Local NOT RUN, CI PENDING. Main/Astra/AGENTS2/limits unchanged. №3/5 no unmeasured increase. Next: confirm CI, continue A/В.
+
+### Предыдущий кодовый пакет — 152
 2026-12-05: #2030 FAIL (1543/1544 tests). Exact failing assertion in diagnostic-media-observations.test.ts:101: in-memory consistency filtered individual incompatible rows but retained an unknown-duration row. Fix actual capture-wide exclusion: any conflicting pair invalidates every row for that capture, including unknown/intermediate durations; independent IDs unaffected. Existing regression unchanged. No new feature layered over red base, no weakening of gates. Local full suite NOT RUN, corrective CI PENDING. №3/5 unchanged, Main/Astra/AGENTS2 unchanged. Next: confirm corrective CI, resume A/В.
 
 ### Предыдущий кодовый пакет — 151

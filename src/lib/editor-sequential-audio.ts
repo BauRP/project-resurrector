@@ -310,13 +310,26 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
 export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],start:number,end:number,audio:AudioContext,available:number,
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
  const rows:PreparedSequentialAudio[]=[];
+ // Only this output block owns the cache. Identical selected samples may
+ // share PCM while retaining independent timeline positions and mixer nodes.
+ const decoded=new Map<Blob|NativePcmSource,Map<string,AudioBuffer>>();
  for(const source of sources){
   const part=windowedWavPart(source.part,start,end);if(!part)continue;
   const entry="resolve" in source?await source.resolve():source;
   if(!entry)continue; // Native extractor explicitly confirmed video without audio.
   if(part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   const speed=part.speed??1;
-  if(speed===1){rows.push(await readPcmWavTrim(entry.blob,entry.wav,part,audio,available-preparedAudioBytes(rows),guarded));continue;}
+  if(speed===1){
+   const trim=reverseAudioTrimWindow(part,{length:entry.wav.frames,sampleRate:entry.wav.rate});
+   const key=JSON.stringify([entry.wav.offset,entry.wav.block,entry.wav.bits,entry.wav.floating,entry.wav.rate,entry.wav.channels,trim.first,trim.end,!!part.reverse]);
+   const cache=decoded.get(entry.blob)??new Map<string,AudioBuffer>();
+   let buffer=cache.get(key);
+   if(!buffer){
+    buffer=(await readPcmWavTrim(entry.blob,entry.wav,part,audio,available-preparedAudioBytes(rows),guarded)).buffer;
+    cache.set(key,buffer);decoded.set(entry.blob,cache);
+   }
+   rows.push({part:trim.part,buffer});continue;
+  }
   // Keep transient source + stretched output + already prepared output in
   // the same budget. One-second tempo chunks also bound CPU work at 4x.
   const finish=part.start+(part.out-part.in)/speed;

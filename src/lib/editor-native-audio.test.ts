@@ -159,3 +159,26 @@ it("recovers short compressed audio through bounded native PCM without treating 
  expect(release).toHaveBeenCalledTimes(1);
  await expect(prepareSequentialAudio([part],async()=>({blob,duration:2}),audio,guard,{open:async()=>null,close:()=>{}})).rejects.toThrow("browser decoder unavailable");
 });
+
+it("shares identical native PCM ranges within a render block but retains separate timeline positions",async()=>{
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:100};
+ const guard=async<T>(task:Promise<T>)=>task;
+ const read=vi.fn(async(start:number,end:number)=>{
+  const bytes=new ArrayBuffer(end-start),view=new DataView(bytes);
+  for(let i=0;i<bytes.byteLength;i+=2)view.setInt16(i,8192,true);
+  return bytes;
+ });
+ const open=vi.fn(async()=>({size:1600000,frames:800000,rate:8000,channels:1,read,release:async()=>{}}));
+ const createBuffer=vi.fn((channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;});
+ const audio={createBuffer} as unknown as AudioContext;
+ const part={mediaId:"music",start:0,in:10,out:12};
+ const plan=await prepareWindowedWavSources([part,{...part,start:.25}],async()=>source,guard,{open,close:()=>{}});
+ const rows=await readWindowedWavAudio(plan.windowed,0,2.25,audio,100000,guard);
+ expect(rows).toHaveLength(2);expect(rows.map(r=>r.part.start)).toEqual([0,.25]);
+ expect(rows[0]?.buffer).toBe(rows[1]?.buffer);
+ expect(rows[0]?.buffer.getChannelData(0)[0]).toBe(.25);
+ expect(createBuffer).toHaveBeenCalledTimes(1);expect(read).toHaveBeenCalledTimes(1);
+ const reverse=await prepareWindowedWavSources([part,{...part,reverse:true}],async()=>source,guard,{open,close:()=>{}});
+ const distinct=await readWindowedWavAudio(reverse.windowed,0,2,audio,200000,guard);
+ expect(distinct[0]?.buffer).not.toBe(distinct[1]?.buffer);
+});

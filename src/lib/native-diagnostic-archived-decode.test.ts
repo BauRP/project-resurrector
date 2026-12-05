@@ -31,3 +31,25 @@ it("rejects a changed archive or incomplete transfer without saving evidence",as
  await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,d)).rejects.toThrow("Неполная");
  expect(readDiagnosticFrameDecodeProofs()).toEqual([]);
 });
+
+it("cancels an outstanding native command immediately and never persists late proof",async()=>{
+ const d=deps(),controller=new AbortController();
+ let started!:()=>void;
+ const beginning=new Promise<void>(resolve=>{started=resolve;});
+ d.send.mockImplementationOnce(async()=>{started();return new Promise<{accepted:boolean}>(()=>{});});
+ const pending=decodeArchivedDiagnosticMp4(row,controller.signal,d);
+ await beginning;controller.abort();
+ await expect(pending).rejects.toThrow("отменён");
+ expect(d.cancel).toHaveBeenCalledWith({token:"a".repeat(32)});
+ expect(d.send.mock.calls.some(([command])=>command.action==="append")).toBe(false);
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([]);
+});
+it("rejects a changed source duration before publishing an archived full-decode result",async()=>{
+ const d=deps();
+ d.send.mockResolvedValueOnce({accepted:true}).mockResolvedValueOnce({written:4096}).mockImplementationOnce(async()=>{
+  localStorage.setItem(EDITOR_OBSERVATION_KEY,JSON.stringify([{...row,durationSeconds:5}]));
+  return {captureId:7,bytes:4096,width:1280,height:720,submitted:120,decoded:120,complete:true,inputEnded:true,outputEnded:true,reason:"completed"};
+ });
+ await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,d)).rejects.toThrow("не подтверждено");
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([]);
+});

@@ -1,5 +1,6 @@
 import {registerPlugin} from "@capacitor/core";
 import {bounded} from "./async";
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import {readPersistedClip,type RecordedClip} from "./clip-persistence";
 import {readChunk} from "./native-diagnostic-download";
 import {validExportObservation,readDiagnosticExportObservations,sameDiagnosticExportFile,type DiagnosticExportObservation} from "./diagnostic-media-observations";
@@ -23,18 +24,22 @@ export async function runDiagnosticWebmDecode(row:DiagnosticExportObservation,si
  const active=()=>{if(signal.aborted)throw Error("Проверка отменена");};
  active();
  if(!row.outputClipId||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Экспорт изменился");
- const clip=await deps.read(row.outputClipId);
+ const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Архивный WebM не загружен");
  active();
- if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("WebM изменён");
+ if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("WebM изменён");
  const token=deps.token();if(!/^[a-f0-9]{32}$/.test(token))throw Error("Некорректная проверка");
  const cancel=()=>{void deps.cancel({token}).catch(()=>undefined);};
- const send=(command:Command)=>bounded(deps.send(command),command.action==="finish"?20000:8000,"Android не подтвердил проверку");
+ const send=(command:Command)=>{
+  active();
+  return awaitEditorExportStep(deps.send(command),command.action==="finish"?20000:8000,signal,"Android не подтвердил проверку");
+ };
  signal.addEventListener("abort",cancel,{once:true});
  try{
   const begin=await send({action:"begin",token,bytes:clip.blob.size});active();
   if(begin.accepted!==true)throw Error("Android не принял файл");
   for(let offset=0;offset<clip.blob.size;offset+=128*1024){
-   active();const bytes=new Uint8Array(await bounded(readChunk(clip.blob.slice(offset,offset+128*1024)),8000,"Чтение WebM"));active();
+   active();const bytes=new Uint8Array(await awaitEditorExportStep(readChunk(clip.blob.slice(offset,offset+128*1024)),8000,signal,"Чтение WebM"));active();
+   if(bytes.length!==Math.min(128*1024,clip.blob.size-offset))throw Error("Неполное чтение файла");
    let data="";for(let i=0;i<bytes.length;i++)data+=String.fromCharCode(bytes[i]!);
    const ack=await send({action:"append",token,offset,data:btoa(data)});active();
    if(ack.written!==offset+bytes.length)throw Error("Неполная передача");
@@ -46,6 +51,6 @@ export async function runDiagnosticWebmDecode(row:DiagnosticExportObservation,si
   return proof;
  }finally{
   signal.removeEventListener("abort",cancel);cancel();
-  void send({action:"abort",token}).catch(()=>undefined);
+  void bounded(deps.send({action:"abort",token}),8000,"Освобождение декодера").catch(()=>undefined);
  }
 }
