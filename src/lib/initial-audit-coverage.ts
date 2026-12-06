@@ -4,6 +4,7 @@ import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
 import {consistentDiagnosticEditors,consistentDiagnosticExports,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
+import {durableDiagnosticClip} from "./native-diagnostic-sequence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
 /** Plan coverage, not the entire diagnosis or a declaration of current
@@ -216,6 +217,18 @@ function agreesWithCaptureTimeline(rows:readonly Record<string,unknown>[],id:num
    row["evidenceVersion"]!==2||
    matchesCompleteMp4Timeline(row["mp4TimelineCompleted"],row["mp4TimelineSamples"],submitted));
 }
+/** Validate decoder evidence against the same exact durable capture and
+ * complete timeline used by coverage, before replacing stored proof. */
+export function matchesDurableMp4Decode(history:NativeAuditHistory,proof:DiagnosticFrameDecodeProof):boolean{
+ if(!validDiagnosticFrameDecodeProof(proof))return false;
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ return durableDiagnosticClip(history,proof.captureId,{cameraId:proof.cameraId,size:proof.width+"x"+proof.height,fps:proof.fps,recorded:true},proof.bytes)&&
+   agreesWithCaptureTimeline(rows,proof.captureId,proof.submitted)&&
+   rows.some(row=>row?.["captureId"]===proof.captureId&&row["state"]==="saved"&&
+     row["savedBytes"]===proof.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=proof.checkedAt&&
+     row["cameraId"]===proof.cameraId&&row["width"]===proof.width&&row["height"]===proof.height&&row["fps"]===proof.fps&&
+     row["diagnosticClip"]===true&&row["audioRequested"]===false&&confirmedInitialAuditRecordingRow(row));
+}
 function fullMp4ModeKeys(passport:CameraAuditCheckpoint,history:NativeAuditHistory,proofs:readonly DiagnosticFrameDecodeProof[]):Set<string>{
  const planned=plannedRecordingKeys(passport), modes=new Set<string>();
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
@@ -262,6 +275,20 @@ export function pendingArchivedMp4Modes(passport:CameraAuditCheckpoint,history:N
 export function archivedMp4ModeConfirmed(passport:CameraAuditCheckpoint,history:NativeAuditHistory,mode:Pick<InitialAuditMode,"cameraId"|"size"|"fps">,proofs:readonly DiagnosticFrameDecodeProof[]):boolean{
  const [w=0,h=0]=mode.size.split("x").map(Number);
  return fullMp4ModeKeys(passport,history,proofs).has(key(mode.cameraId,w,h,mode.fps));
+}
+
+/** The latest private native recording can complete its own MP4 stage
+ * without a prior editor observation or WebM. Only a durable, exact,
+ * unfinished planned mode may be offered for explicit consent. */
+export function pendingNativeMp4Mode(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ status:import("./native-capture").NativeCaptureStatus,sampleOnly=false):AuditPipelineMode|null{
+ const id=status.captureId;
+ if(status.state!=="saved"||status.diagnosticClip!==true||status.captureServiceActive!==false||
+    typeof id!=="number"||!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(status.savedBytes)||
+    status.savedBytes<1024||status.savedBytes>32*1024*1024)return null;
+ const matches=modes.filter(m=>m.recorded&&m.cameraId===status.cameraId&&m.size===status.width+"x"+status.height&&m.fps===status.fps);
+ const mode=matches.length===1?matches[0]:undefined;
+ return mode&&!(sampleOnly?mode.editorThreePositions:mode.fullMp4Verified)&&durableDiagnosticClip(history,id,mode,status.savedBytes)?mode:null;
 }
 
 export interface AuditFullDecodeCandidate {editor:DiagnosticEditorObservation;output:DiagnosticExportObservation;mp4Done:boolean;webmDone:boolean}

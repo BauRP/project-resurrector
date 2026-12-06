@@ -399,3 +399,22 @@ it("prepares short compressed trims through bounded native PCM when a full brows
  expect(result[0]?.buffer.getChannelData(0)[0]).toBe(.25);
  expect(release).toHaveBeenCalledTimes(1);
 });
+
+
+it("reserves actual window PCM before choosing whole compressed decodes in a mixed montage",async()=>{
+ const rate=48000,frames=rate*4,bytes=new ArrayBuffer(44+frames*4),v=new DataView(bytes);
+ const tag=(at:number,name:string)=>{for(let i=0;i<name.length;i++)v.setUint8(at+i,name.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");
+ v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,rate,true);
+ v.setUint32(28,rate*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,frames*4,true);
+ const wav=new Blob([bytes],{type:"audio/wav"}),compressed=new Blob(["mp3"],{type:"audio/mpeg"});
+ const open=vi.fn(async()=>null),native={open,close:()=>{}};
+ const parts=[{mediaId:"wav",start:0,in:0,out:4},{mediaId:"a",start:0,in:0,out:4},{mediaId:"b",start:4,in:0,out:4}];
+ const load=async(id:string)=>id==="wav"?{blob:wav,duration:4}:{blob:compressed,duration:31};
+ const plan=await prepareWindowedWavSources(parts,load,async task=>task,native,rate);
+ expect(plan.remaining).toEqual([]);
+ expect(plan.windowed.map(x=>x.part.mediaId)).toEqual(["wav","a","b"]);
+ expect(open).not.toHaveBeenCalled();
+ const short=await prepareWindowedWavSources(parts,async id=>id==="wav"?{blob:wav,duration:4}:{blob:compressed,duration:2+4},async task=>task,native,rate);
+ expect(short.remaining.map(x=>x.mediaId)).toEqual(["a","b"]);
+});

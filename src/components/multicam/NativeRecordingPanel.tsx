@@ -11,7 +11,7 @@ import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagno
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
 import { readDiagnosticWebmDecodeProofs,matchingWebmDecodeProof } from "@/lib/diagnostic-full-decode-evidence";
 import { currentDiagnosticFrameDecodeProof,runDiagnosticFrameDecode,readDiagnosticFrameDecodeProofs } from "@/lib/native-diagnostic-frame-decode";
-import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, availableDistinctSavedDiagnosticModes, fullDecodeCandidates, unfinishedFullDecodeCandidates, unfinishedWebmSamplingCandidates, archivedMp4DecodeCandidates, archivedMp4SamplingCandidates, archivedMp4ModeConfirmed, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
+import { AUDIT_EVIDENCE_CHANGED, auditPipelineModes, pendingAuditPipelineModes, archivedDiagnosticExportCandidates, selectAuditPipelineMode, auditPipelineScope, linkedDiagnosticRecheckCandidates, availableDistinctSavedDiagnosticModes, fullDecodeCandidates, unfinishedFullDecodeCandidates, unfinishedWebmSamplingCandidates, archivedMp4DecodeCandidates, archivedMp4SamplingCandidates, archivedMp4ModeConfirmed, pendingNativeMp4Mode, matchesDurableMp4Decode, type AuditPipelineMode } from "@/lib/initial-audit-coverage";
 import { awaitEditorExportStep } from "@/lib/editor-export-deadline";
 import { validDiagnosticMode, waitForDiagnosticClip, durableDiagnosticClip } from "@/lib/native-diagnostic-sequence";
 import { diagnosticCaptureGate } from "@/lib/diagnostic-capture-gate";
@@ -888,13 +888,25 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const active=()=>mounted.current&&!document.hidden&&!controller.signal.aborted&&lease.isCurrent();
    let completed=0,total=0,files:string[]=[];
    try{
-     const {selectedDiagnosticDownload,pendingDiagnosticDownloadBatch,publishDiagnosticDownload}=await import("@/lib/native-diagnostic-download");
+     const {selectedDiagnosticDownload,availableDiagnosticDownloadBatch,matchesDiagnosticDownloadClip,publishDiagnosticDownload}=await import("@/lib/native-diagnostic-download");
      if(!active())return;
      const rows=readDiagnosticExportObservations();
      const row=requestedId===undefined?null:selectedDiagnosticDownload(rows,requestedId);
-     const queue=requestedId===undefined?pendingDiagnosticDownloadBatch(rows):row?[row]:[];
+     let queue:typeof rows;
+     if(requestedId===undefined){
+       const {readPersistedClip}=await import("@/lib/clip-persistence");
+       const scanTimer=window.setTimeout(()=>controller.abort(),45000);
+       try{
+         queue=await availableDiagnosticDownloadBatch(rows,async candidate=>{
+           if(!candidate.outputClipId)return false;
+           const clip=await awaitEditorExportStep(readPersistedClip(candidate.outputClipId).catch(()=>null),13500,controller.signal,"Сохранённый WebM не загрузился");
+           return clip!==null&&matchesDiagnosticDownloadClip(clip,candidate);
+         },active);
+       }finally{window.clearTimeout(scanTimer);}
+     }else queue=row?[row]:[];
+     if(!active())return;
      total=queue.length;
-     if(!total){setEditorTrialNotice(requestedId===undefined?"Нет новых режимов для публикации в Downloads.":"Выбранный экспорт больше недоступен. Выберите другой файл.");return;}
+     if(!total){setEditorTrialNotice(requestedId===undefined?"Нет доступных новых режимов для публикации в Downloads.":"Выбранный экспорт больше недоступен. Выберите другой файл.");return;}
      const description=queue.map(x=>"CAM "+x.cameraId+" · "+x.width+"×"+x.height+" · "+x.fps+" FPS").join("\n");
      if(!window.confirm("Сохранить "+total+" WebM в Downloads?\n"+description+"\nФайлы будут доступны другим приложениям. Исходники не изменятся. Можно остановить передачу; уже опубликованные файлы останутся."))return;
      if(!active())return;
@@ -902,8 +914,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const timer=window.setTimeout(()=>controller.abort(),90000);
        try{
          if(!active())throw Error("Передача отменена");
-         const safety=await checkDiagnosticSafety(true);
-         const latest=await bridge.status();
+         const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");
+         const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
          if(!active()||!safety.proceed||latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Сохранение отложено");
          const fresh=selectedDiagnosticDownload(readDiagnosticExportObservations(),planned.outputClipId??"");
          if(!fresh||!sameDiagnosticExportFile(fresh,planned))throw Error("Выбранный экспорт изменился");
@@ -932,8 +944,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const timer=window.setTimeout(()=>controller.abort(),25000);
    try{
      setEditorTrialNotice("Читаем три позиции сохранённого WebM…");
-     const safety=await checkDiagnosticSafety(true);
-     const latest=await bridge.status();
+     const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");
+     const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Проверка отложена");
      const {refreshDiagnosticExportSampling}=await import("@/lib/native-diagnostic-export");
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent())return;
@@ -953,8 +965,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const timer=window.setTimeout(()=>controller.abort(),25000);
    try{
      setEditorTrialNotice("Android декодирует короткий MP4…");
-     const safety=await checkDiagnosticSafety(true);
-     const latest=await bridge.status();
+     const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");
+     const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||
         !eligibleDiagnosticEditorClip(latest)||latest.captureId!==requested.captureId||latest.savedBytes!==requested.savedBytes)
        throw Error("Проверка отложена");
@@ -977,8 +989,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const timer=window.setTimeout(()=>controller.abort(),90000);
    try{
      setEditorTrialNotice("Проверяем сохранённый WebM через Android…");
-     const safety=await checkDiagnosticSafety(true);
-     const latest=await bridge.status();
+     const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");
+     const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||
        latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
      const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
@@ -995,14 +1007,14 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const active=()=>mounted.current&&!document.hidden&&!controller.signal.aborted&&lease.isCurrent();
    const check=async()=>{
      if(!active())throw Error("Диагностика остановлена");
-     const safety=await checkDiagnosticSafety(true);const latest=await bridge.status();
+     const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
      if(!active()||!safety.proceed||latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
      return latest;
    };
    let completed=0,total=0;
    try{
      await check();
-     const [passport,history]=await Promise.all([cameraAudit.getPassport(),bridge.auditHistory()]);
+     const [passport,history]=await awaitEditorExportStep(Promise.all([cameraAudit.getPassport(),bridge.auditHistory()]),13500,controller.signal,"Сохранённый план диагностики не загрузился");
      if(!active())return;
      const checkpoint=passport.audit;
      if(!checkpoint)throw Error("План диагностики недоступен");
@@ -1026,10 +1038,16 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          return clip!==null&&matchesImportedDiagnosticClip(clip,row);
        },active);
      }finally{window.clearTimeout(scanTimer);}
-     total=queue.length;
-     if(!total){setEditorTrialNotice("Нет незавершённых доступных архивных MP4. Уже подтверждённые режимы не повторяются.");return;}
-     const description=queue.map(x=>"CAM "+x.cameraId+" · "+x.width+"×"+x.height+" · "+x.fps+" FPS").join("\n");
-     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец ":"Декодировать все видеосэмплы ")+total+" сохранённых MP4?\n"+description+"\nБез новой съёмки, экспорта WebM или публичной копии."))return;
+     // Retained editor originals keep their priority. Fill any unused
+     // batch slot with the exact latest native recording, even if the
+     // editor stage has never been imported or its copy is unavailable.
+     const nativeMode=eligibleDiagnosticEditorClip(sourceStatus)?pendingNativeMp4Mode(history,exact?[exact]:modes,sourceStatus,sampleOnly):null;
+     const nativeWork=nativeMode&&queue.length<(mode?1:3)&&!queue.some(x=>x.cameraId===nativeMode.cameraId&&x.width+"x"+x.height===nativeMode.size&&x.fps===nativeMode.fps)?nativeMode:null;
+     total=queue.length+(nativeWork?1:0);
+     if(!total){setEditorTrialNotice("Нет незавершённых доступных MP4. Уже подтверждённые режимы не повторяются.");return;}
+     const descriptions=queue.map(x=>"CAM "+x.cameraId+" · "+x.width+"×"+x.height+" · "+x.fps+" FPS");
+     if(nativeWork)descriptions.push("CAM "+nativeWork.cameraId+" · "+nativeWork.size+" · "+nativeWork.fps+" FPS · сохранённый Android MP4");
+     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец ":"Декодировать все видеосэмплы ")+total+" сохранённых MP4?\n"+descriptions.join("\n")+"\nБез новой съёмки, экспорта WebM или публичной копии."+(sampleOnly&&nativeWork?" Сохранённый Android MP4 будет импортирован в медиатеку для проверки.":"")))return;
      for(const planned of queue){
        const timer=window.setTimeout(()=>controller.abort(),sampleOnly?45000:90000);
        try{
@@ -1048,13 +1066,40 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            const {refreshArchivedDiagnosticEditor}=await import("@/lib/native-diagnostic-editor");
            if(!active())throw Error("Диагностика остановлена");
            await refreshArchivedDiagnosticEditor(row,controller.signal);
-         }else if(nativeMatches(latest,row))await runDiagnosticFrameDecode(latest,controller.signal);
+         }else if(nativeMatches(latest,row))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
          else{
            const {decodeArchivedDiagnosticMp4}=await import("@/lib/native-diagnostic-archived-decode");
            if(!active())throw Error("Диагностика остановлена");
-           await decodeArchivedDiagnosticMp4(row,controller.signal);
+           await decodeArchivedDiagnosticMp4(row,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
          }
          if(!active()||!confirmed())throw Error("Выбранная стадия MP4 не подтверждена");
+         completed++;
+         if(mounted.current){setFrameProofs(readDiagnosticFrameDecodeProofs());setPlanModes(readModes());}
+         window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
+       }finally{window.clearTimeout(timer);}
+     }
+     if(nativeWork){
+       const timer=window.setTimeout(()=>controller.abort(),90000);
+       try{
+         const latest=await check();
+         const selected=selectAuditPipelineMode(readModes(),nativeWork);
+         if(!selected)throw Error("Выбранный режим изменился");
+         const confirmed=()=>sampleOnly
+           ?selectAuditPipelineMode(readModes(),nativeWork)?.editorThreePositions===true
+           :archivedMp4ModeConfirmed(checkpoint,history,nativeWork,readDiagnosticFrameDecodeProofs());
+         if(!confirmed()){
+           if(!active()||!eligibleDiagnosticEditorClip(latest)||latest.captureId!==sourceStatus.captureId||
+              latest.savedBytes!==sourceStatus.savedBytes||!pendingNativeMp4Mode(history,[selected],latest,sampleOnly))
+             throw Error("Сохранённый Android MP4 изменился");
+           if(mounted.current)setEditorTrialNotice("Проверяем сохранённый Android MP4 "+(completed+1)+"/"+total+"…");
+           if(sampleOnly){
+             const {importDiagnosticEditorClip}=await import("@/lib/native-diagnostic-editor");
+             if(!active())throw Error("Диагностика остановлена");
+             await importDiagnosticEditorClip(latest,controller.signal);
+             window.dispatchEvent(new Event("multicam-clips-changed"));
+           }else await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
+           if(!active()||!confirmed())throw Error("Выбранная стадия MP4 не подтверждена");
+         }
          completed++;
          if(mounted.current){setFrameProofs(readDiagnosticFrameDecodeProofs());setPlanModes(readModes());}
          window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
@@ -1072,14 +1117,14 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    const active=()=>mounted.current&&!document.hidden&&!controller.signal.aborted&&lease.isCurrent();
    const check=async()=>{
      if(!active())throw Error("Диагностика остановлена");
-     const safety=await checkDiagnosticSafety(true);const latest=await bridge.status();
+     const safety=await awaitEditorExportStep(checkDiagnosticSafety(true),8000,controller.signal,"Ресурсы диагностики не подтверждены");const latest=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
      if(!active()||!safety.proceed||latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
      return latest;
    };
    let completed=0,total=0;
    try{
      await check();
-     const [passport,history]=await Promise.all([cameraAudit.getPassport(),bridge.auditHistory()]);
+     const [passport,history]=await awaitEditorExportStep(Promise.all([cameraAudit.getPassport(),bridge.auditHistory()]),13500,controller.signal,"Сохранённый план диагностики не загрузился");
      if(!active())return;
      const readModes=()=>auditPipelineModes(passport.audit,history,initialAuditRecordingModes(passport.audit,history,latestProfiles.current,mode?.cameraId??currentSelection.current.camera),readDiagnosticEditorObservations(),readDiagnosticExportObservations(),{mp4:readDiagnosticFrameDecodeProofs(),webm:readDiagnosticWebmDecodeProofs()});
      const modes=readModes();
@@ -1127,8 +1172,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const prefix="Режим "+(completed+1)+"/"+total+": ";
        if(!sampleOnly&&!webmOnly&&!pair.mp4Done){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование MP4…");
-         if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal);
-         else{const {decodeArchivedDiagnosticMp4}=await import("@/lib/native-diagnostic-archived-decode");if(!active())throw Error("Диагностика остановлена");await decodeArchivedDiagnosticMp4(pair.editor,controller.signal);}
+         if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
+         else{const {decodeArchivedDiagnosticMp4}=await import("@/lib/native-diagnostic-archived-decode");if(!active())throw Error("Диагностика остановлена");await decodeArchivedDiagnosticMp4(pair.editor,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));}
          if(mounted.current)setFrameProofs(readDiagnosticFrameDecodeProofs());
          window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
        }
@@ -1266,8 +1311,8 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||!cameras.length} onClick={()=>void prepareNextDiagnosticMode(true,3,true,true)}>Проверить три позиции до трёх цепочек</Button>
    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void prepareNextDiagnosticMode(true,3,true,true,false,undefined,true)}>Завершить три позиции сохранённых цепочек без новой съёмки</Button>
    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedFullDecode()}>Продолжить полное декодирование до трёх сохранённых режимов</Button>
-   <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedMp4()}>Декодировать до трёх архивных MP4 без экспорта</Button>
-   <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedMp4(undefined,true)}>Проверить три позиции до трёх архивных MP4 без экспорта</Button>
+   <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedMp4()}>Декодировать до трёх сохранённых MP4 без экспорта</Button>
+   <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedMp4(undefined,true)}>Проверить три позиции до трёх сохранённых MP4 без экспорта</Button>
    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedFullDecode(undefined,true)}>Декодировать до трёх сохранённых WebM без MP4</Button>
    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy||planBusy||active||status?.captureServiceActive!==false} onClick={()=>void completeSavedFullDecode(undefined,true,true)}>Проверить три позиции до трёх сохранённых WebM без MP4</Button>
    {planBusy&&<Button type="button" variant="outline" onClick={()=>{planStop.current=true;editorTrial.current?.abort();setPlanNotice("Последовательность остановлена; текущая короткая запись завершится автоматически.");}}>Остановить последовательность</Button>}
@@ -1275,7 +1320,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    {planNotice&&<p role="status" className="break-words">{planNotice}</p>}
    {planModes!==null&&<details className="rounded border border-border p-2">
      <summary className="cursor-pointer break-words">Последняя сверка: MP4 {planModes.filter(m=>m.recorded).length}/{planModes.length} · редактор {planModes.filter(m=>m.editorVerified).length} · экспорт {planModes.filter(m=>m.exportVerified).length} · 3 позиции MP4 {planModes.filter(m=>m.editorThreePositions).length} · 3 позиции WebM {planModes.filter(m=>m.webmThreePositions).length} · 3 позиции в обоих файлах {planModes.filter(m=>m.chainThreePositions).length} · полное MP4 {planModes.filter(m=>m.fullMp4Verified).length} · полное WebM {planModes.filter(m=>m.fullWebmVerified).length} · обе стадии {planModes.filter(m=>m.fullChainVerified).length} · Downloads {planModes.filter(m=>m.downloadsPublished).length} (обычные AVC-режимы, не вся диагностика)</summary>
-     <div className="diagnostic-plan-grid">{planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.exportVerified?"MP4, редактор и короткий экспорт подтверждены":m.editorVerified?"редактор подтверждён, ожидает экспорт":m.recorded?"MP4 подтверждён, ожидает редактор и экспорт":validDiagnosticMode(m)?"ожидает видеопробы":"заявлен камерой, недоступен текущему рекордеру"}{m.editorVerified&&<span className="block text-xs text-muted-foreground">{m.chainThreePositions?"Начало, середина и конец обоих файлов прочитаны":m.editorThreePositions?(m.webmThreePositions?"Три позиции MP4 и WebM прочитаны на разных записях; связанная цепочка не подтверждена":"Три позиции MP4 прочитаны; три позиции экспорта не подтверждены"):m.webmThreePositions?"Три позиции WebM прочитаны; три позиции MP4 не подтверждены":"Первый кадр прочитан; три позиции MP4 не подтверждены"}. Это выборочная стадия. {m.fullChainVerified?"Полный проход обоих связанных файлов подтверждён.":m.fullMp4Verified?"Полный проход MP4 подтверждён; связанная цепочка ещё не завершена.":m.fullWebmVerified?"Полный проход WebM подтверждён; связанная цепочка ещё не завершена.":"Полное декодирование не подтверждено."} {m.downloadsPublished?"Ранее опубликован в Downloads.":"Публикация в Downloads не подтверждена."}</span>}<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!validDiagnosticMode(m)} onClick={()=>void prepareNextDiagnosticMode(false,1,false,false,false,m)}>Выбрать этот режим без записи</Button>{!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||(!m.recorded&&!validDiagnosticMode(m))} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m)}>Завершить выборочную диагностику этого режима</Button>}{m.recorded&&!m.exportVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(true,1,true,false,false,m,true)}>Продолжить сохранённый экспорт без новой съёмки</Button>}{m.recorded&&!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m,true)}>Завершить сохранённую цепочку без новой съёмки</Button>}{m.editorVerified&&!m.editorThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedMp4(m,true)}>Проверить три позиции сохранённого MP4 без экспорта</Button>}{m.editorVerified&&!m.fullMp4Verified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedMp4(m)}>Декодировать сохранённый MP4 без экспорта</Button>}{m.exportVerified&&!m.webmThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m,true,true)}>Проверить три позиции сохранённого WebM без MP4</Button>}{m.exportVerified&&!m.fullWebmVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m,true)}>Декодировать сохранённый WebM без MP4</Button>}{m.exportVerified&&!m.fullChainVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m)}>Завершить полное декодирование сохранённых файлов</Button>}</p>)}</div>
+     <div className="diagnostic-plan-grid">{planModes.map(m=><p key={JSON.stringify([m.cameraId,m.size,m.fps])} className="mt-1 break-words">CAM {m.cameraId} · {m.size} · {m.fps} FPS: {m.exportVerified?"MP4, редактор и короткий экспорт подтверждены":m.editorVerified?"редактор подтверждён, ожидает экспорт":m.recorded?"MP4 подтверждён, ожидает редактор и экспорт":validDiagnosticMode(m)?"ожидает видеопробы":"заявлен камерой, недоступен текущему рекордеру"}{(m.editorVerified||m.fullMp4Verified)&&<span className="block text-xs text-muted-foreground">{!m.editorVerified?"Импорт в редактор не подтверждён":m.chainThreePositions?"Начало, середина и конец обоих файлов прочитаны":m.editorThreePositions?(m.webmThreePositions?"Три позиции MP4 и WebM прочитаны на разных записях; связанная цепочка не подтверждена":"Три позиции MP4 прочитаны; три позиции экспорта не подтверждены"):m.webmThreePositions?"Три позиции WebM прочитаны; три позиции MP4 не подтверждены":"Первый кадр прочитан; три позиции MP4 не подтверждены"}.{m.editorVerified?" Это выборочная стадия. ":" "}{m.fullChainVerified?"Полный проход обоих связанных файлов подтверждён.":m.fullMp4Verified?"Полный проход MP4 подтверждён; связанная цепочка ещё не завершена.":m.fullWebmVerified?"Полный проход WebM подтверждён; связанная цепочка ещё не завершена.":"Полное декодирование не подтверждено."} {m.downloadsPublished?"Ранее опубликован в Downloads.":"Публикация в Downloads не подтверждена."}</span>}<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||!validDiagnosticMode(m)} onClick={()=>void prepareNextDiagnosticMode(false,1,false,false,false,m)}>Выбрать этот режим без записи</Button>{!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active||(!m.recorded&&!validDiagnosticMode(m))} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m)}>Завершить выборочную диагностику этого режима</Button>}{m.recorded&&!m.exportVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(true,1,true,false,false,m,true)}>Продолжить сохранённый экспорт без новой съёмки</Button>}{m.recorded&&!m.chainThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void prepareNextDiagnosticMode(true,1,true,true,false,m,true)}>Завершить сохранённую цепочку без новой съёмки</Button>}{m.recorded&&!m.editorThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedMp4(m,true)}>Проверить три позиции сохранённого MP4 без экспорта</Button>}{m.recorded&&!m.fullMp4Verified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedMp4(m)}>Декодировать сохранённый MP4 без экспорта</Button>}{m.exportVerified&&!m.webmThreePositions&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m,true,true)}>Проверить три позиции сохранённого WebM без MP4</Button>}{m.exportVerified&&!m.fullWebmVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m,true)}>Декодировать сохранённый WebM без MP4</Button>}{m.exportVerified&&!m.fullChainVerified&&<Button type="button" variant="outline" className="mt-1 h-auto min-h-11 w-full whitespace-normal" disabled={busy||planBusy||active} onClick={()=>void completeSavedFullDecode(m)}>Завершить полное декодирование сохранённых файлов</Button>}</p>)}</div>
    </details>}
    {canRestoreMode&&<div role="status" className="rounded-md border border-border bg-secondary p-2">
      После смены камеры или пересоздания экрана прежний режим не подтверждён.

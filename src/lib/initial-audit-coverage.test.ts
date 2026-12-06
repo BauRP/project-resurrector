@@ -1,5 +1,6 @@
 import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed,archivedMp4DecodeCandidates,unfinishedFullDecodeCandidates,archivedMp4SamplingCandidates,unfinishedWebmSamplingCandidates} from "./initial-audit-coverage";
-import {auditFullMp4Modes} from "./initial-audit-coverage";
+import {auditFullMp4Modes,pendingNativeMp4Mode,matchesDurableMp4Decode} from "./initial-audit-coverage";
+import type {NativeCaptureStatus} from "./native-capture";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes,availableDistinctSavedDiagnosticModes} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
@@ -445,4 +446,33 @@ it("samples a retained WebM independently of MP4 seeks and full decoding, withou
  expect(unfinishedWebmSamplingCandidates(fullDecodeCandidates(history,checked,[editor,newer],[sampled,later],[],[]),checked)).toEqual([]);
  const full=auditPipelineModes(passport,history,modes,[{...editor,verifiedSeekFrames:2},newer],[sampled,later]);
  expect(full[0]?.chainThreePositions).toBe(true);
+});
+
+
+it("offers a durable native-only MP4 for an independent stage before editor import or export",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[],[],{mp4:[],webm:[]});
+ const status:NativeCaptureStatus={state:"saved",message:"",startedAt:1,captureId:1,diagnosticClip:true,captureServiceActive:false,
+  stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:100000,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30};
+ expect(modes[0]?.editorVerified).toBe(false);
+ expect(pendingNativeMp4Mode(history,modes,status)).toEqual(modes[0]);
+ expect(pendingNativeMp4Mode(history,modes,status,true)).toEqual(modes[0]);
+ expect(pendingNativeMp4Mode(history,modes,{...status,savedBytes:100001})).toBeNull();
+ expect(pendingNativeMp4Mode(history,modes,{...status,captureId:2})).toBeNull();
+ expect(pendingNativeMp4Mode(history,modes,{...status,captureServiceActive:true})).toBeNull();
+ expect(pendingNativeMp4Mode(history,[{...modes[0]!,fullMp4Verified:true}],status)).toBeNull();
+ expect(pendingNativeMp4Mode(history,[{...modes[0]!,editorThreePositions:true}],status,true)).toBeNull();
+ expect(pendingNativeMp4Mode({...history,entries:[...history.entries,{...row,diagnosticClip:true,savedBytes:100001}]},modes,status)).toBeNull();
+});
+
+it("requires the exact durable journal and independent complete sample count before writing MP4 proof",()=>{
+ const journal={...row,diagnosticClip:true,mp4TimelineCompleted:true,mp4TimelineSamples:120};
+ const history={...h,entries:[journal]};
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ expect(matchesDurableMp4Decode(history,proof)).toBe(true);
+ expect(matchesDurableMp4Decode(history,{...proof,submitted:119,decoded:119})).toBe(false);
+ expect(matchesDurableMp4Decode(history,{...proof,checkedAt:99})).toBe(false);
+ expect(matchesDurableMp4Decode(history,{...proof,bytes:100001})).toBe(false);
+ expect(matchesDurableMp4Decode({...history,entries:[]},proof)).toBe(false);
+ expect(matchesDurableMp4Decode({...history,entries:[journal,{...journal,mp4TimelineSamples:119}]},proof)).toBe(false);
 });

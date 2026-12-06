@@ -53,3 +53,12 @@ it("rejects a changed source duration before publishing an archived full-decode 
  await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,d)).rejects.toThrow("не подтверждено");
  expect(readDiagnosticFrameDecodeProofs()).toEqual([]);
 });
+
+it("does not replace a retained proof when the independent journal rejects the full sample count",async()=>{
+ const d=deps();
+ const prior=await decodeArchivedDiagnosticMp4(row,new AbortController().signal,d);
+ const second=deps();
+ second.send.mockResolvedValueOnce({accepted:true}).mockResolvedValueOnce({written:4096}).mockResolvedValueOnce({captureId:7,bytes:4096,width:1280,height:720,submitted:119,decoded:119,complete:true,inputEnded:true,outputEnded:true,reason:"completed"});
+ await expect(decodeArchivedDiagnosticMp4(row,new AbortController().signal,second,p=>p.submitted===120)).rejects.toThrow("не подтверждено");
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([prior]);
+});

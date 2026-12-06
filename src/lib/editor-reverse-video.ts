@@ -6,7 +6,7 @@ import {awaitEditorExportStep} from "./editor-export-deadline";
 import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
 import {editorOutputContainer,verifyEditorOutputContainer} from "./editor-output-container";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,type SequentialAudioLoader} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,windowedWavPart,type SequentialAudioPart,type SequentialAudioLoader} from "./editor-sequential-audio";
 import {releaseExportColor,assertExportColorBudget,validateExportColor} from "./editor-render-color";
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
@@ -214,6 +214,49 @@ export function windowFrameStorage(direct:boolean,upper:boolean,hasLayer:boolean
 export function windowExportDeadline(duration:number):number{
  return Math.min(600000,Math.max(180000,Math.ceil(duration*5000)));
 }
+/** Group adjacent small video windows into one PCM preparation interval.
+ * Keep the original frame boundaries and schedule only each exact slice.
+ * Worst-case native PCM is stereo 192kHz; four-times tempo input plus
+ * one read chunk are transient. If the reserve does not fit, use the
+ * unchanged single-video-window path rather than enlarging memory. */
+export function windowAudioBatchEnd(windows:readonly ReverseFrameWindow[],index:number,available:number,sources:number|readonly SequentialAudioPart[]):number{
+ const first=windows[index];if(!first)throw Error("Нет монтажного блока.");
+ if(!Number.isFinite(available)||available<0||
+    (typeof sources==="number"?(!Number.isSafeInteger(sources)||sources<=0):sources.length===0))return index+1;
+ const reserve=(finish:number)=>{
+  const duration=finish-first.startTime;
+  if(typeof sources==="number")return (Math.ceil(duration*192000)+2)*(sources+4)*8+262144;
+  let output=0,scratch=0;
+  for(const source of sources){
+   const part=windowedWavPart(source,first.startTime,finish);
+   if(!part)continue;
+   const speed=part.speed??1,seconds=(part.out-part.in)/speed;
+   output+=(Math.ceil(seconds*192000)+2)*8;
+   // Only one trim is being converted at a time. All already prepared
+   // output buffers remain in the budget, including sequential tracks.
+   scratch=Math.max(scratch,(speed===1?0:(Math.ceil((part.out-part.in)*192000)+2)*8)+262144);
+  }
+  return output+scratch;
+ };
+ let end=index+1;
+ for(;end<windows.length;end++){
+  const next=windows[end]!,prev=windows[end-1]!;
+  const duration=next.endTime-first.startTime;
+  if(Math.abs(next.startTime-prev.endTime)>1e-7||duration>1+1e-7||reserve(next.endTime)>available)break;
+ }
+ return end;
+}
+/** Resolve missing metadata from the same local video decoder, not a
+ * guessed timeline duration. A previously decoded actual duration wins. */
+export async function resolveWindowAudioDuration(stored:number,decoded:number|undefined,video:boolean,inspect:()=>Promise<number>):Promise<number>{
+ if(decoded!==undefined&&Number.isFinite(decoded)&&decoded>0)return decoded;
+ if(Number.isFinite(stored)&&stored>0)return stored;
+ if(video){
+  const actual=await inspect();
+  if(Number.isFinite(actual)&&actual>0)return actual;
+ }
+ throw Error("Длительность звукового источника не подтверждена.");
+}
 export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,storedDuration:number|undefined,signal:AbortSignal,report:(n:number)=>void,audioLoader?:SequentialAudioLoader):Promise<{blob:Blob;filename:string}>{
  if(signal.aborted||document.hidden)throw Error("Экспорт отменён.");
  const {output,encoding,part}=plan,container=editorOutputContainer(encoding.mime);
@@ -324,12 +367,17 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
   if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Частота аудиомикшера недоступна.");
   destination=audio.createMediaStreamDestination();
-  const sourceDuration=decodedDurations.get(part.segment.mediaId)??storedDuration??0;
   const loadAudio:SequentialAudioLoader=async mediaId=>{
-   if(mediaId===part.segment.mediaId)return {blob:source,duration:sourceDuration};
-   if(!audioLoader)throw Error("Источник отдельного звукового клипа недоступен.");
-   const original=await audioLoader(mediaId);
-   return {...original,duration:decodedDurations.get(mediaId)??original.duration};
+   const original=mediaId===part.segment.mediaId?{blob:source,duration:storedDuration??0}:
+     await (async()=>{if(!audioLoader)throw Error("Источник отдельного звукового клипа недоступен.");return audioLoader(mediaId);})();
+   const duration=await resolveWindowAudioDuration(original.duration,decodedDurations.get(mediaId),original.blob.type.startsWith("video/"),async()=>{
+    await sourceLease.select(mediaId);
+    if(controller.signal.aborted||!video.videoWidth||!video.videoHeight||video.videoWidth*video.videoHeight>plan.sourcePixelLimit)
+     throw Error("Исходное видео не подтверждено.");
+    return video.duration;
+   });
+   if(original.blob.type.startsWith("video/"))decodedDurations.set(mediaId,duration);
+   return {...original,duration};
   };
   const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard,nativeAudio,audio.sampleRate);
   const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard,nativeAudio);
@@ -361,6 +409,9 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     }),3500,"Кодировщик не подтвердил "+event+".");
    }finally{if(listener)capture.removeEventListener(event,listener);}
   }
+  let preparedWindowEnd=0;
+  const windowedParts=wavSources.windowed.map(row=>row.part);
+  let blockAudio:Awaited<ReturnType<typeof readWindowedWavAudio>>=[];
   for(let block=0;block<plan.windows.length;block++){
    const window=plan.windows[block]!;
    if(controller.signal.aborted)throw Error("Экспорт отменён.");
@@ -370,7 +421,12 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
     ctx.putImageData(frames[0]!,0,0);
    }
    // Decode only this block while capture is paused; do not record I/O time.
-   const blockAudio=await readWindowedWavAudio(wavSources.windowed,window.startTime,window.endTime,mixer,availablePcm,guard);
+   if(block>=preparedWindowEnd){
+    blockAudio=[];
+    preparedWindowEnd=windowAudioBatchEnd(plan.windows,block,availablePcm,windowedParts);
+    const audioEnd=plan.windows[preparedWindowEnd-1]!.endTime;
+    blockAudio=await readWindowedWavAudio(wavSources.windowed,window.startTime,audioEnd,mixer,availablePcm,guard);
+   }
    if(block>0)await recorderState("resume",()=>capture.resume());
    else await recorderState("start",()=>capture.start(500));
    if(capture.state!=="recording")throw Error("Кодировщик не запущен.");
@@ -395,6 +451,7 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    stopSequentialAudio(scheduled);scheduled=[];
    if(block+1<plan.windows.length)await recorderState("pause",()=>capture.pause());
    frames.length=0;
+   if(block+1===preparedWindowEnd)blockAudio=[];
   }
   completed=true;capture.stop();
   const blob=await guard(finished,10000,"Обратный экспорт не завершён.");

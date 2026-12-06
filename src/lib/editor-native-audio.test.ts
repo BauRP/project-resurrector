@@ -203,3 +203,14 @@ it("reuses identical tempo-adjusted native windows without allocating a second s
  expect(rows[0]?.part.out).toBe(1);
  expect(createBuffer).toHaveBeenCalledTimes(2);expect(read).toHaveBeenCalledTimes(1);
 });
+
+
+it("never omits an audio-only window when the native decoder returns no PCM",async()=>{
+ const guard=async<T>(task:Promise<T>)=>task;
+ const source={blob:new Blob([new Uint8Array(2048)],{type:"audio/mpeg"}),duration:100};
+ const plan=await prepareWindowedWavSources([{mediaId:"music",start:0,in:10,out:12}],async()=>source,guard,{open:async()=>null,close:()=>{}});
+ expect(plan.remaining).toEqual([]);
+ const createBuffer=vi.fn(),audio={createBuffer} as unknown as AudioContext;
+ await expect(readWindowedWavAudio(plan.windowed,0,1,audio,1024*1024,guard)).rejects.toThrow("Звук не подтверждён");
+ expect(createBuffer).not.toHaveBeenCalled();
+});

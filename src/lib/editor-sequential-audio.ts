@@ -222,6 +222,28 @@ export type WindowedWavSource={part:SequentialAudioPart}&WindowedAudioEntry;
 export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):number{
  return [...new Set(rows.map(row=>row.buffer))].reduce((n,b)=>n+b.length*b.numberOfChannels*4,0);
 }
+/** Budget resident whole-file PCM together with the largest possible
+ * four-second output block of already windowed audio. Native PCM format
+ * is not yet known: use the existing accepted upper sample rate and stereo.
+ * This is a conservative routing estimate, not a new memory limit. */
+function estimatedWindowedPcmReserve(sources:readonly WindowedWavSource[]):number{
+ const starts=sources.flatMap(({part})=>[part.start,part.start+audioTimelineDuration(part)-4]);
+ let peak=0;
+ for(const start of starts){
+  let output=0,scratch=0;
+  for(const source of sources){
+   const p=windowedWavPart(source.part,start,start+4);
+   if(!p)continue;
+   const speed=p.speed??1,seconds=audioTimelineDuration(p);
+   const rate="resolve" in source?192000:source.wav.rate,channels="resolve" in source?2:source.wav.channels;
+   output+=(Math.ceil(seconds*rate)+2)*channels*4;
+   const transient=speed===1?0:(Math.ceil(Math.min(1,seconds)*speed*rate)+2)*channels*4;
+   scratch=Math.max(scratch,transient+262144);
+  }
+  peak=Math.max(peak,output+scratch);
+ }
+ return peak;
+}
 export async function prepareWindowedWavSources(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease,sampleRate=48000):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{
  const windowed:WindowedWavSource[]=[],remaining:SequentialAudioPart[]=[];
@@ -244,7 +266,12 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
    resident.delete(oldest[0]);
   }
   const pcm=await guarded(lease.open(source.blob,source.duration),180000,"Android не подготовил временный PCM.");
-  if(!pcm){silentSources.add(id);return null;}
+  if(!pcm){
+   // Only native-inspected video may have no audio. A failed audio-only
+   // decode must never silently disappear from a windowed soundtrack.
+   if(!/^video\/(mp4|webm)(;|$)/i.test(source.blob.type))throw Error("Звук не подтверждён.");
+   silentSources.add(id);return null;
+  }
   const entry={blob:pcm,wav:{offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2}};
   resident.set(id,entry);return entry;
  };
@@ -293,7 +320,7 @@ export async function prepareWindowedWavSources(parts:readonly SequentialAudioPa
     if(!copies.has(key)){estimate+=seconds/speed*sampleRate*8;copies.add(key);}
    }
   }
-  if(estimate>MAX_SEQUENTIAL_PCM_BYTES){
+  if(estimate+estimatedWindowedPcmReserve(windowed)>MAX_SEQUENTIAL_PCM_BYTES){
    const lease=native;
    for(const [id,source] of pendingSources){
     if(!/^(audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)|video\/(mp4|webm))(;|$)/i.test(source.blob.type)||

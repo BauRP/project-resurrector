@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {it,expect,vi,beforeEach,afterEach} from "vitest";
-import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload,pendingDiagnosticDownloadBatch} from "./native-diagnostic-download";
+import {publishDiagnosticDownload,latestDownloadableDiagnosticExport,downloadableDiagnosticExports,selectedDiagnosticDownload,pendingDiagnosticDownloadBatch,availableDiagnosticDownloadBatch,matchesDiagnosticDownloadClip} from "./native-diagnostic-download";
 import {EXPORT_OBSERVATION_KEY,readDiagnosticExportObservations,recordDiagnosticDownloadVerification,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import type {RecordedClip} from "./clip-persistence";
 const token="a".repeat(32),id="native-diagnostic-export-7-100";
@@ -82,4 +82,20 @@ it("selects at most three unpublished distinct modes, without duplicating alread
  expect(pendingDiagnosticDownloadBatch([a,old,done,other,b,c,d],1)).toEqual([a]);
  expect(pendingDiagnosticDownloadBatch([a,a])).toEqual([]);
  expect(pendingDiagnosticDownloadBatch([done,other])).toEqual([]);
+});
+
+it("chooses accessible unpublished captures before consent, including an older file of the same mode",async()=>{
+ const newer={...row,captureId:8,checkedAt:108,outputClipId:"native-diagnostic-export-8-108"};
+ const other={...row,captureId:9,checkedAt:109,fps:60,outputClipId:"native-diagnostic-export-9-109"};
+ const published={...row,captureId:10,checkedAt:110,cameraId:"front",outputClipId:"native-diagnostic-export-10-110",downloadsVerifiedAt:120};
+ const duplicate={...published,captureId:11,checkedAt:111,outputClipId:"native-diagnostic-export-11-111"};
+ delete (duplicate as Partial<DiagnosticExportObservation>).downloadsVerifiedAt;
+ const available=vi.fn(async(x:DiagnosticExportObservation)=>x.captureId!==8);
+ expect(await availableDiagnosticDownloadBatch([newer,row,other,published,duplicate],available,()=>true)).toEqual([other,row]);
+ expect(available.mock.calls.map(([x])=>x.captureId)).toEqual([9,8,7]);
+ expect(matchesDiagnosticDownloadClip(clip,row)).toBe(true);
+ expect(matchesDiagnosticDownloadClip({...clip,profile:"other"},row)).toBe(false);
+ expect(matchesDiagnosticDownloadClip(clip,newer)).toBe(false);
+ let alive=true;
+ await expect(availableDiagnosticDownloadBatch([newer,row],async()=>{alive=false;return true;},()=>alive)).rejects.toThrow("отменена");
 });

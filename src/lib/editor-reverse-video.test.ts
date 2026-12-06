@@ -1,6 +1,6 @@
 import {it,expect,vi} from "vitest";
 import {planSequentialVideoRender} from "./editor-sequential-render";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,needsWindowed2kSources,windowFrameStorage,windowExportDeadline} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,needsWindowed2kSources,windowFrameStorage,windowExportDeadline,windowAudioBatchEnd,resolveWindowAudioDuration} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -377,4 +377,41 @@ it("renders an individually valid short clip with independent audio or disabled 
  const hidden=planReverseTimeline([a],[],[],{}, {v1:true},cfg);
  expect(hidden.part.hideSource).toBe(true);
  expect(hidden.audioParts[0]?.mediaId).toBe("a");
+});
+
+it("shares bounded PCM preparation across tiny 4K windows without moving frame boundaries",()=>{
+ const windows=reverseFrameWindows(3840,2160,30,2.05,false);
+ const budget=24*1024*1024;
+ expect(windowAudioBatchEnd(windows,0,budget,3)).toBe(30);
+ expect(windowAudioBatchEnd(windows,30,budget,3)).toBe(60);
+ expect(windowAudioBatchEnd(windows,60,budget,3)).toBe(windows.length);
+ expect(windowAudioBatchEnd(windows,0,1,3)).toBe(1);
+ expect(windowAudioBatchEnd(windows,0,budget,0)).toBe(1);
+ const chosen=windowAudioBatchEnd(windows,0,budget,3);
+ expect(windows[chosen-1]?.endTime).toBe(1);
+ expect(windows[chosen]?.startTime).toBe(1);
+});
+
+it("recovers an audible later video source with missing stored duration from the actual decoder",async()=>{
+ const inspect=vi.fn(async()=>12.5);
+ expect(await resolveWindowAudioDuration(0,undefined,true,inspect)).toBe(12.5);
+ expect(inspect).toHaveBeenCalledTimes(1);
+ expect(await resolveWindowAudioDuration(8,12.5,true,inspect)).toBe(12.5);
+ expect(await resolveWindowAudioDuration(8,undefined,true,inspect)).toBe(8);
+ expect(inspect).toHaveBeenCalledTimes(1);
+ await expect(resolveWindowAudioDuration(0,undefined,false,inspect)).rejects.toThrow("не подтверждена");
+ await expect(resolveWindowAudioDuration(0,undefined,true,async()=>Infinity)).rejects.toThrow("не подтверждена");
+});
+
+
+it("batches only the intersecting audio ranges rather than charging the entire playlist for every 4K frame",()=>{
+ const windows=reverseFrameWindows(3840,2160,30,10,false);
+ const playlist=Array.from({length:20},(_,i)=>({mediaId:"a"+i,start:i*.5,in:0,out:.5}));
+ const budget=4*1024*1024;
+ expect(windowAudioBatchEnd(windows,0,budget,playlist)).toBe(30);
+ expect(windowAudioBatchEnd(windows,30,budget,playlist)).toBe(60);
+ expect(windowAudioBatchEnd(windows,0,budget,playlist.length)).toBeLessThan(30);
+ const overlap=Array.from({length:3},(_,i)=>({mediaId:"b"+i,start:0,in:0,out:4,speed:4}));
+ expect(windowAudioBatchEnd(windows,0,budget,overlap)).toBeLessThan(30);
+ expect(windowAudioBatchEnd(windows,0,0,[{mediaId:"later",start:5,in:0,out:1}])).toBe(30);
 });

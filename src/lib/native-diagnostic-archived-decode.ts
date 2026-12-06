@@ -18,7 +18,7 @@ export async function decodeArchivedDiagnosticMp4(row:DiagnosticEditorObservatio
  deps:{read:(id:string)=>Promise<RecordedClip>;send:(command:Command)=>Promise<Reply>;cancel:(command:{token:string})=>Promise<void>;token:()=>string}={
  read:readPersistedClip,send:command=>bridge.diagnosticWebmDecode(command),cancel:command=>bridge.cancelDiagnosticWebmDecode(command),
  token:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")
- }):Promise<DiagnosticFrameDecodeProof>{
+ },acceptProof:(proof:DiagnosticFrameDecodeProof)=>boolean=()=>true):Promise<DiagnosticFrameDecodeProof>{
  const active=()=>{if(signal.aborted)throw Error("Проверка отменена");};
  active();
  if(!validObservation(row)||!stillCurrent(row)||row.bytes>32*1024*1024)throw Error("Архивная запись изменена");
@@ -43,7 +43,7 @@ export async function decodeArchivedDiagnosticMp4(row:DiagnosticEditorObservatio
   }
   const result=await send({action:"finish",token,captureId:row.captureId,format:"mp4"});active();
   const proof={...result,cameraId:row.cameraId,fps:row.fps,checkedAt:Date.now()};
-  if(!validDiagnosticFrameDecodeProof(proof)||proof.captureId!==row.captureId||proof.bytes!==row.bytes||proof.width!==row.width||proof.height!==row.height||!stillCurrent(row))throw Error("Полное декодирование MP4 не подтверждено");
+  if(!validDiagnosticFrameDecodeProof(proof)||proof.captureId!==row.captureId||proof.bytes!==row.bytes||proof.width!==row.width||proof.height!==row.height||!stillCurrent(row)||!acceptProof(proof))throw Error("Полное декодирование MP4 не подтверждено");
   persistDiagnosticFrameDecodeProof(proof);return proof;
  }finally{signal.removeEventListener("abort",cancel);cancel();void bounded(deps.send({action:"abort",token}),8000,"Освобождение декодера").catch(()=>undefined);}
 }

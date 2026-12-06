@@ -60,7 +60,7 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
  deps:{decode:(options:{captureId:number;token:string})=>Promise<DiagnosticFrameDecodeResult>;cancel:(options:{token:string})=>Promise<void>;token:()=>string}={
  decode:options=>bridge.diagnosticFrameDecode(options),cancel:options=>bridge.cancelDiagnosticFrameDecode(options),
  token:()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")
- }):Promise<DiagnosticFrameDecodeProof>{
+ },acceptProof:(proof:DiagnosticFrameDecodeProof)=>boolean=()=>true):Promise<DiagnosticFrameDecodeProof>{
  if(signal.aborted||status.state!=="saved"||status.diagnosticClip!==true||status.captureServiceActive!==false||
  !positive(status.captureId)||!positive(status.savedBytes)||!positive(status.width)||!positive(status.height)||
  !status.cameraId||!positive(status.fps))throw Error("Нет готовой диагностической записи");
@@ -71,7 +71,7 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
   const result=await awaitEditorExportStep(deps.decode({captureId:status.captureId,token}),20000,signal,"Android не подтвердил декодирование");
   if(signal.aborted||!confirmedFrameDecode(result,status))throw Error("Полное декодирование не подтверждено");
   const proof:DiagnosticFrameDecodeProof={...result,cameraId:status.cameraId,fps:status.fps,checkedAt:Date.now()};
-  if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");
+  if(!validDiagnosticFrameDecodeProof(proof)||!acceptProof(proof))throw Error("Полное декодирование не подтверждено сохранённым журналом");
   persistDiagnosticFrameDecodeProof(proof);
   return proof;
  }catch(error){
