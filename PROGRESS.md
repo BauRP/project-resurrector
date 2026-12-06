@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 159 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 160 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `265c630655d6116c4b3aee71fd87a3703db76786`, [CI #2038](https://github.com/BauRP/project-resurrector/actions/runs/47589853543) SUCCESS, пакет 158.1 подтверждён. Пакет 159 объединён с новой функциональной доработкой: scan actual available files before deduplicating saved sampled pairs and archived MP4 candidates, exact consent and revalidation, existing deadlines/cancel, historical completed proof skipped. Previous prepared 159 includes archived export fallback, per-mode complete decode evidence and audible video pitch flag. Older linked WebM proof is retained only while its exact observation remains in the journal; existing per-capture replacement semantics unchanged. Local NOT RUN, CI PENDING. Physical acceptance/signing separate. Engineering estimates accrue on implementation.
+**Последняя подтверждённая кодовая база:** `2e4a7886d03bcb92fece60ca8b719d1088f8c124`, [CI #2039](https://github.com/BauRP/project-resurrector/actions/runs/47600552051) SUCCESS, пакет 159 подтверждён. Пакет 160: А — availability-aware full MP4/WebM continuation and independent full WebM batch, single exact mode or up to three, skip historical completed stages, no capture/render/publication. В — streaming soundtrack checks actual speed and pitch capability before committing internal cuts; legacy supported flag, speed 1 without pitch flag, existing bounded native PCM fallback if eligible. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Engineering estimates accrue on implementation.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -11,11 +11,11 @@
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 3 | Баги и оптимизация | 99,99% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 91,30% | Инженерная оценка; остаток практической диагностики |
+| 5 | Полная диагностика камер | 92,00% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта к предыдущему отчёту: №3 +0,00 п.п. (99,99% retained); №5 +0,50 п.п. (pre-consent available saved-pair and archived MP4 continuation). Previously accrued prepared 159 estimates not counted twice. Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 158.1 SUCCESS, integrated 159 PENDING.
+Дельта пакета 160: №3 +0,00 п.п. (99,99% retained, streaming soundtrack compatibility improved; remaining complex export not declared complete); №5 +0,70 п.п. (availability-aware full chain and independent full WebM batch/single mode). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 159 SUCCESS, 160 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 159
+### Последний кодовый пакет — 160
+2026-12-06: #2039 SUCCESS. А: unfinishedFullDecodeCandidates excludes modes with completed exact requested stages while retaining alternate captures for bounded pre-consent file availability scan; single mode and up to three distinct modes; independent WebM-only operation does not decode MP4, same ownership, 180s overall deadline and exact output identity, no new capture/render/publication. В: streaming audio now accepts existing legacy pitch flag, speed 1 requires no pitch flag, unsupported requested speed/pitch fails before committing internal cuts and reuses existing eligible native PCM fallback. Targeted diagnostic regression and extended existing pitch test. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 92.00% (+0.70). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue remaining A/В.
+
+### Предыдущий кодовый пакет — 159
 2026-12-06: #2038 SUCCESS; integrate on verified corrective base. А: scan bounded retained originals before deduplicating modes, prefer an older accessible exact capture if the latest is missing; cancellation/deadlines, no implicit capture on interrupted scan. Per-mode full MP4, WebM and exact linked chain state in existing plan, completed actions skipped. В: configure supported pitch flag for audible video speed edits in simple and sequential/two-layer render, verify simple speed, retain legacy default if no flag. Older linked WebM with exact full-decoder proof now takes precedence over independent newer render; no loss of coverage, no repeat decoding solely because of new output. New: actual retained-pair availability checked before distinct mode selection; only unfinished stages require file reads. Archived MP4 candidates remain undeduplicated until accessible original/native source selected, revalidated by exact identity after consent. Existing deadlines and cancellation; no capture on interrupted scan. Four targeted functional regressions plus retained 158.1 fix/test. Local NOT RUN, CI PENDING. №3 99.99% (+0.01), №5 91.30% (+1.30 from 158; +0.50 from prior report); Main/Astra/AGENTS2/resource limits unchanged. Next: confirm CI and continue A/В.
 
 ### Предыдущий кодовый пакет — 158.1

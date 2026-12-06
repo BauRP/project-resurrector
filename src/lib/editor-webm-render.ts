@@ -113,15 +113,16 @@ export const LOOK_FILTER:Record<string,string>={
 /** Explicitly request pitch preservation for audible speed-edited video.
  * Older WebViews may expose a prefixed property or only their default
  * media behavior; do not manufacture a supported flag on those engines. */
-export function configureEditorMediaPitch(media:{preservesPitch?:boolean;webkitPreservesPitch?:boolean},speed:number,audible=true):void{
- if(!audible||speed===1)return;
+export function configureEditorMediaPitch(media:{preservesPitch?:boolean;webkitPreservesPitch?:boolean},speed:number,audible=true):boolean{
+ if(!audible||speed===1)return true;
  if("preservesPitch" in media){
   media.preservesPitch=true;
   if(media.preservesPitch!==true)throw Error("Сохранение высоты звука недоступно.");
  }else if("webkitPreservesPitch" in media){
   media.webkitPreservesPitch=true;
   if(media.webkitPreservesPitch!==true)throw Error("Сохранение высоты звука недоступно.");
- }
+ }else return false;
+ return true;
 }
 export async function renderSimpleVideoWebm(
   plan:SimpleRenderPlan, source:Blob, config:EditorExportConfig,

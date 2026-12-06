@@ -102,5 +102,8 @@ it("requests pitch preservation for audible changed-speed media with modern and 
  configureEditorMediaPitch(modern,.5);configureEditorMediaPitch(legacy,2);
  expect(modern.preservesPitch).toBe(true);expect(legacy.webkitPreservesPitch).toBe(true);
  const muted={preservesPitch:false};configureEditorMediaPitch(muted,2,false);expect(muted.preservesPitch).toBe(false);
- const unsupported={};configureEditorMediaPitch(unsupported,2);expect(unsupported).toEqual({});
+ const unsupported={};expect(configureEditorMediaPitch(unsupported,2)).toBe(false);expect(unsupported).toEqual({});
+ expect(configureEditorMediaPitch(unsupported,1)).toBe(true);
+ expect(configureEditorMediaPitch(modern,2)).toBe(true);
+ expect(configureEditorMediaPitch(legacy,.5)).toBe(true);
 });

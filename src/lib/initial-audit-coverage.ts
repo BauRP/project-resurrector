@@ -285,18 +285,13 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
  * with any completed linked pair is already done; never reopen its files
  * just because an older attempt lacks a proof. Input order is the existing
  * fullDecodeCandidates priority (half-finished before entirely unfinished). */
-export function pendingFullDecodeBatch(candidates:readonly AuditFullDecodeCandidate[],limit=3):AuditFullDecodeCandidate[]{
+export function unfinishedFullDecodeCandidates(candidates:readonly AuditFullDecodeCandidate[],webmOnly=false):AuditFullDecodeCandidate[]{
  const modeKey=(pair:AuditFullDecodeCandidate)=>key(pair.editor.cameraId,pair.editor.width,pair.editor.height,pair.editor.fps);
- const done=new Set(candidates.filter(p=>p.mp4Done&&p.webmDone).map(modeKey));
- const seen=new Set<string>(),result:AuditFullDecodeCandidate[]=[];
- const count=Math.max(0,Math.min(3,Number.isFinite(limit)?Math.floor(limit):0));
- for(const pair of candidates){
-  if(result.length>=count)break;
-  const id=modeKey(pair);
-  if(done.has(id)||seen.has(id))continue;
-  seen.add(id);result.push(pair);
- }
- return result;
+ const done=new Set(candidates.filter(p=>p.webmDone&&(webmOnly||p.mp4Done)).map(modeKey));
+ return candidates.filter(p=>!done.has(modeKey(p)));
+}
+export function pendingFullDecodeBatch(candidates:readonly AuditFullDecodeCandidate[],limit=3):AuditFullDecodeCandidate[]{
+ return distinctSavedDiagnosticModes(unfinishedFullDecodeCandidates(candidates),p=>p.editor,limit);
 }
 export function auditFullDecodeCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):{fullMp4:number;fullWebm:number;fullChain:number}{
  const modes=[...plannedRecordingKeys(passport)].map(k=>{const [cameraId,w,h,fps]=JSON.parse(k) as [string,number,number,number];return {cameraId,size:w+"x"+h,fps,recorded:true,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false};});

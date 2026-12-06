@@ -471,8 +471,9 @@ export async function renderSequentialVideoWebm(
       if(element.readyState>=2)resolve();
     }),6500,"Звук не подготовлен.");
     element.oncanplay=null;element.onerror=()=>stop("Ошибка декодирования звуковой дорожки.");
-    element.preservesPitch=true;element.playbackRate=part.speed??1;
-    if(Math.abs(element.playbackRate-(part.speed??1))>.001||!element.preservesPitch)throw Error("Скорость или сохранение высоты звука недоступны.");
+    if(!configureEditorMediaPitch(element,part.speed??1))throw Error("Сохранение высоты звука недоступно.");
+    element.playbackRate=part.speed??1;
+    if(Math.abs(element.playbackRate-(part.speed??1))>.001)throw Error("Скорость звука недоступна.");
   };
   const activeSoundtracks=(part:SequentialPart)=>soundtracks.filter(track=>streamingAudioCoversInterval(track.part,part.timelineStart,part.timelineEnd));
   const playCurrent=async(message:string)=>{
@@ -603,6 +604,12 @@ export async function renderSequentialVideoWebm(
         const metadata=new Promise<void>((resolve,reject)=>{element.onloadedmetadata=()=>resolve();element.onerror=()=>reject(Error("Длинный звук не декодируется."));});
         try{
           element.src=url;element.load();await bounded(metadata,6500,"Не получена длительность звуковой дорожки.");
+          // Check tempo support before committing any internal video cuts.
+          // Native bounded PCM can recover on older WebViews; speed 1
+          // needs no pitch transformation and is always eligible here.
+          if(!configureEditorMediaPitch(element,candidate.speed??1))throw Error("Сохранение высоты звука недоступно.");
+          element.playbackRate=candidate.speed??1;
+          if(Math.abs(element.playbackRate-(candidate.speed??1))>.001)throw Error("Скорость звука недоступна.");
         }catch(error){
           // No timeline cut is committed yet. Retire the failed HTML decoder
           // and let the existing bounded native PCM planner handle this clip.
