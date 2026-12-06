@@ -156,6 +156,9 @@ NativeRecordingPanel continues linked saved sampled pairs first, then accessible
 ### Пакет 164 — отмена ожидания записи и компактный PCM при ограничении памяти
 waitForDiagnosticClip applies the existing overall 45s deadline to each asynchronous status, sleep and journal wait via awaitEditorExportStep, returning unknown on timeout and cancelled on explicit cancellation. NativeRecordingPanel uses editorTrial for this wait, including visibility/unmount and stop; final journal assignment is guarded, no next recording without confirmed evidence. prepareSequentialAudio uses a shared compactNative path for eligible compressed/video sources when whole-file decode is unsafe or browser decode fails; same original trim, direction, per-source reuse, 24MiB PCM budget, native input/duration bounds and bounded cleanup. No new recording format or resource limit. #2043 SUCCESS; new CI PENDING.
 
+### Пакет 164.1 — восстановление причины отказа аудиодекодера
+compactNative returns false for an audio-only null PCM result, leaving the original caller failure intact. A confirmed silent video alone returns true without PCM; thrown Android errors still propagate. No source is silently omitted on unsupported audio. CI #2044 failed two existing error-contract assertions; recovery CI pending, tests unchanged.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

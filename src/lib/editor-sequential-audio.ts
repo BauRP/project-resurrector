@@ -379,7 +379,10 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
   if(!native||(!video&&!compressed)||source.blob.size<=0||source.blob.size>32*1024*1024||
      !Number.isFinite(source.duration)||source.duration<=0||source.duration>600)return false;
   const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил звук.");
-  if(!pcm){if(video)return true;throw Error("Звук не подтверждён.");}
+  // Only a native-confirmed silent video may omit its audio. For an
+  // audio-only source, let the caller retain its original decoder error
+  // (or memory-limit failure) rather than hiding the failure or its cause.
+  if(!pcm)return video;
   try{
    const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
    const cached=new Map<string,AudioBuffer>();
