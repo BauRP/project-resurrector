@@ -110,6 +110,19 @@ export const LOOK_FILTER:Record<string,string>={
   "Яркий":"saturate(1.5) contrast(1.05)",
   "LOG → Rec709":"contrast(1.35) saturate(1.3)",
 };
+/** Explicitly request pitch preservation for audible speed-edited video.
+ * Older WebViews may expose a prefixed property or only their default
+ * media behavior; do not manufacture a supported flag on those engines. */
+export function configureEditorMediaPitch(media:{preservesPitch?:boolean;webkitPreservesPitch?:boolean},speed:number,audible=true):void{
+ if(!audible||speed===1)return;
+ if("preservesPitch" in media){
+  media.preservesPitch=true;
+  if(media.preservesPitch!==true)throw Error("Сохранение высоты звука недоступно.");
+ }else if("webkitPreservesPitch" in media){
+  media.webkitPreservesPitch=true;
+  if(media.webkitPreservesPitch!==true)throw Error("Сохранение высоты звука недоступно.");
+ }
+}
 export async function renderSimpleVideoWebm(
   plan:SimpleRenderPlan, source:Blob, config:EditorExportConfig,
   signal:AbortSignal, progress:(n:number)=>void,
@@ -270,7 +283,9 @@ export async function renderSimpleVideoWebm(
     };
     recorder.start(1000);
     if(halted)throw Error("Экспорт отменён");
+    configureEditorMediaPitch(video,plan.segment.speed);
     video.playbackRate=plan.segment.speed;
+    if(Math.abs(video.playbackRate-plan.segment.speed)>.001)throw Error("Скорость клипа не поддерживается.");
     await guarded(video.play(),4500,"WebView запретил воспроизведение для экспорта");
     raf=requestAnimationFrame(draw);
     watchdog=setTimeout(()=>terminate("Рендер превысил допустимое время и остановлен"),Math.ceil(plan.duration*1000*2+14000));

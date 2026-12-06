@@ -82,11 +82,18 @@ export interface AuditPipelineMode extends InitialAuditMode {
  editorThreePositions:boolean;chainThreePositions:boolean;
  /** Historical publication of a linked export, not proof of current file existence. */
  downloadsPublished?:boolean;
+ /** Historical full decoder evidence, independent of sampled stages. */
+ fullMp4Verified?:boolean;fullWebmVerified?:boolean;fullChainVerified?:boolean;
 }
 /** Recorded mode is not necessarily a completed media chain. */
 export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined,history:NativeAuditHistory,
- modes:readonly InitialAuditMode[],editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditPipelineMode[]{
+ modes:readonly InitialAuditMode[],editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],
+ full?:{mp4:readonly DiagnosticFrameDecodeProof[];webm:readonly DiagnosticWebmDecodeProof[]}):AuditPipelineMode[]{
  const sets=passport?auditMediaModeSets(passport,history,editors,exports):null;
+ const fullMp4=passport&&full?fullMp4ModeKeys(passport,history,full.mp4):null;
+ const pairs=passport&&full?fullDecodeCandidates(history,modes.map(m=>({...m,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false})),editors,exports,full.mp4,full.webm):[];
+ const fullWebm=new Set(pairs.filter(p=>p.webmDone).map(p=>key(p.editor.cameraId,p.editor.width,p.editor.height,p.editor.fps)));
+ const fullChain=new Set(pairs.filter(p=>p.mp4Done&&p.webmDone).map(p=>key(p.editor.cameraId,p.editor.width,p.editor.height,p.editor.fps)));
  return modes.map(mode=>{
   const [w=0,h=0]=mode.size.split("x").map(Number);
   const k=key(mode.cameraId,w,h,mode.fps);
@@ -94,7 +101,8 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
     exportVerified:mode.recorded&&sets?.exportModes.has(k)===true,
     editorThreePositions:mode.recorded&&sets?.sampledEditorModes.has(k)===true,
     chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true,
-    downloadsPublished:mode.recorded&&sets?.downloadModes.has(k)===true};
+    downloadsPublished:mode.recorded&&sets?.downloadModes.has(k)===true,
+    ...(full?{fullMp4Verified:mode.recorded&&fullMp4?.has(k)===true,fullWebmVerified:mode.recorded&&fullWebm.has(k),fullChainVerified:mode.recorded&&fullChain.has(k)}:{})};
  });
 }
 export function pendingAuditPipelineModes(modes:readonly AuditPipelineMode[],fullPipeline:boolean,requireThreePositions=false):AuditPipelineMode[]{
@@ -152,6 +160,24 @@ export function distinctSavedDiagnosticModes<T>(rows:readonly T[],editor:(row:T)
  return result;
 }
 
+/** Choose an available retained original before deduplicating modes.
+ * A deleted newer recording must not hide an older surviving recording.
+ * Caller supplies bounded storage reads and an active cancellation guard. */
+export async function availableDistinctSavedDiagnosticModes<T>(rows:readonly T[],editor:(row:T)=>DiagnosticEditorObservation,limit:number,available:(row:T)=>Promise<boolean>,active:()=>boolean):Promise<T[]>{
+ const count=Math.max(0,Math.min(3,Number.isFinite(limit)?Math.floor(limit):0));
+ const seen=new Set<string>(),result:T[]=[];
+ for(const row of rows.slice(0,64)){
+  if(result.length>=count)break;
+  if(!active())throw Error("Диагностика остановлена");
+  const x=editor(row),id=key(x.cameraId,x.width,x.height,x.fps);
+  if(seen.has(id))continue;
+  const exists=await available(row);
+  if(!active())throw Error("Диагностика остановлена");
+  if(exists){seen.add(id);result.push(row);}
+ }
+ return result;
+}
+
 /** Prefer two already saved files for the unfinished sampled chain. Exact
  * capture, mode, chronology and durable MP4 evidence must match. */
 export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
@@ -203,8 +229,8 @@ export function auditFullMp4Modes(passport:CameraAuditCheckpoint,history:NativeA
 }
 /** A saved MP4 can be decoded before a WebM exists. Use the same durable
  * original identity and completed-mode evidence as the full chain. */
-export function pendingArchivedMp4Modes(passport:CameraAuditCheckpoint,history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],proofs:readonly DiagnosticFrameDecodeProof[],limit=3):DiagnosticEditorObservation[]{
+export function archivedMp4DecodeCandidates(passport:CameraAuditCheckpoint,history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[],proofs:readonly DiagnosticFrameDecodeProof[]):DiagnosticEditorObservation[]{
  const planned=plannedRecordingKeys(passport),done=fullMp4ModeKeys(passport,history,proofs);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicts=conflictingAuditCaptureIds(rows);
@@ -214,7 +240,11 @@ export function pendingArchivedMp4Modes(passport:CameraAuditCheckpoint,history:N
     !modes.some(m=>m.recorded&&m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))return false;
   return rows.some(row=>row?.["captureId"]===editor.captureId&&row["cameraId"]===editor.cameraId&&row["width"]===editor.width&&row["height"]===editor.height&&row["fps"]===editor.fps&&row["diagnosticClip"]===true&&row["state"]==="saved"&&row["audioRequested"]===false&&row["savedBytes"]===editor.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row));
  });
- return distinctSavedDiagnosticModes(eligible.sort((a,b)=>b.checkedAt-a.checkedAt),x=>x,limit);
+ return eligible.sort((a,b)=>b.checkedAt-a.checkedAt).filter((row,i,all)=>all.findIndex(x=>x.captureId===row.captureId)===i);
+}
+export function pendingArchivedMp4Modes(passport:CameraAuditCheckpoint,history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[],proofs:readonly DiagnosticFrameDecodeProof[],limit=3):DiagnosticEditorObservation[]{
+ return distinctSavedDiagnosticModes(archivedMp4DecodeCandidates(passport,history,modes,editors,proofs),x=>x,limit);
 }
 export function archivedMp4ModeConfirmed(passport:CameraAuditCheckpoint,history:NativeAuditHistory,mode:Pick<InitialAuditMode,"cameraId"|"size"|"fps">,proofs:readonly DiagnosticFrameDecodeProof[]):boolean{
  const [w=0,h=0]=mode.size.split("x").map(Number);
@@ -236,7 +266,10 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   if(related.some(x=>!same(x)))continue;
   const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)).sort((a,b)=>b.checkedAt-a.checkedAt);
-  const output=outputs[0];
+  // An independent later render must not erase the proof of an older
+  // retained output of this exact capture. Prefer the already decoded
+  // linked file, otherwise keep the newest valid output as before.
+  const output=outputs.find(x=>!!matchingWebmDecodeProof(x,webm))??outputs[0];
   if(!output||related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
   const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&agreesWithCaptureTimeline(rows,editor.captureId,x.submitted));

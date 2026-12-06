@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions,highResolutionExportLimit,MAX_HIGH_RES_EXPORT_BYTES} from "./editor-webm-render";
+import {planSimpleVideoRender,webmOutputSize,webmEncodingOptions,highResolutionExportLimit,MAX_HIGH_RES_EXPORT_BYTES,configureEditorMediaPitch} from "./editor-webm-render";
 const base={kind:"video" as const,mediaId:"clip",start:0,in:2,out:9,speed:1,reverse:false,opacity:100,scale:100,posX:0,look:"Без цвета"};
 describe("real offline one-clip render planning",()=>{
  it("accepts a trimmed video with actual duration",()=>{
@@ -95,4 +95,12 @@ it("permits bounded continuous two-layer 2K composition while retaining 4K and b
  expect(()=>highResolutionExportLimit(cfg,45.01,true)).toThrow();
  expect(()=>highResolutionExportLimit({...cfg,bitrate:18},45,true)).toThrow();
  expect(()=>highResolutionExportLimit({...cfg,resolution:"4K"},5,true)).toThrow();
+});
+
+it("requests pitch preservation for audible changed-speed media with modern and legacy property support",()=>{
+ const modern={preservesPitch:false},legacy={webkitPreservesPitch:false};
+ configureEditorMediaPitch(modern,.5);configureEditorMediaPitch(legacy,2);
+ expect(modern.preservesPitch).toBe(true);expect(legacy.webkitPreservesPitch).toBe(true);
+ const muted={preservesPitch:false};configureEditorMediaPitch(muted,2,false);expect(muted.preservesPitch).toBe(false);
+ const unsupported={};configureEditorMediaPitch(unsupported,2);expect(unsupported).toEqual({});
 });

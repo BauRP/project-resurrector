@@ -7,7 +7,7 @@ import {availableNativeAudioLease} from "./editor-native-audio";
 import type { EditorExportConfig } from "./editor-render-bridge";
 import { editorOutputContainer, verifyEditorOutputContainer } from "./editor-output-container";
 import { assertExportColorBudget, exportColorSource, releaseExportColor } from "./editor-render-color";
-import { webmOutputSize, webmEncodingOptions, highResolutionExportLimit, planSimpleVideoRender, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
+import { webmOutputSize, webmEncodingOptions, highResolutionExportLimit, planSimpleVideoRender, configureEditorMediaPitch, LOOK_FILTER, type SimpleOverlay, type SimpleVideoSegment } from "./editor-webm-render";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
@@ -411,6 +411,7 @@ export async function renderSequentialVideoWebm(
     video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
     if(!exportTrimStartAligned(video.currentTime,current.segment.in,current.segment.speed))throw Error("Начало обрезки клипа не подтверждено.");
+    configureEditorMediaPitch(video,current.segment.speed,!current.muteSource);
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
     if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
@@ -445,6 +446,7 @@ export async function renderSequentialVideoWebm(
         layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;
         if(!isEditorDecodedFrameReady(layerVideo))throw Error("Второй видеослой не декодирован.");
         if(!exportTrimStartAligned(layerVideo.currentTime,layer.segment.in,layer.segment.speed))throw Error("Начало обрезки второго слоя не подтверждено.");
+        configureEditorMediaPitch(layerVideo,layer.segment.speed,!layer.muteSource);
         layerVideo.playbackRate=layer.segment.speed;
         if(Math.abs(layerVideo.playbackRate-layer.segment.speed)>.001)throw Error("Скорость второго слоя не поддерживается.");
         if(layerGain)layerGain.gain.value=layer.muteSource?0:1;

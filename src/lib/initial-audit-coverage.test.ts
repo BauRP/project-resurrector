@@ -1,7 +1,7 @@
-import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed} from "./initial-audit-coverage";
+import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed,archivedMp4DecodeCandidates} from "./initial-audit-coverage";
 import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
-import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes} from "./initial-audit-coverage";
+import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes,availableDistinctSavedDiagnosticModes} from "./initial-audit-coverage";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 const mode={key:"rear|1280|720|30",cameraId:"rear",width:1280,height:720,fps:30,encoderName:"avc",encoderMime:"video/avc",status:"not-run",verifiedRecording:false,evidence:"declared-compatible-only"} as const;
 const camera:CameraAuditCheckpoint["cameras"][string]={cameraId:"rear",source:"android-camera2-metadata",state:"metadata-collected",verifiedRecording:false,planState:"complete",planVersion:2,codecCheckedAt:10,planCodecCheckedAt:10,functionalPlan:[mode,mode],codecChecks:[{width:1280,height:720,fpsRequested:30,status:"declared-compatible",recordedAndVerified:false,encoders:[{name:"avc",mime:"video/avc",declaredOnly:true}]}]};
@@ -346,4 +346,50 @@ it("continues full decoding of a retained MP4 before an export exists, skips com
  expect(pendingArchivedMp4Modes(passport,{...history,entries:[...history.entries,{...history.entries[0]!,cameraId:"front"}]},modes,[editor],[])).toEqual([]);
  expect(pendingArchivedMp4Modes(passport,history,modes,[editor],[],0)).toEqual([]);
  expect(archivedMp4ModeConfirmed(passport,history,modes[0]!,[{...proof,bytes:2048}])).toBe(false);
+});
+
+it("retains older available originals before deduplicating modes and reports full decoder stages separately",async()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const newer={...ed,captureId:2,checkedAt:210};
+ const other={...ed,captureId:3,fps:60};
+ const visited:number[]=[];
+ const queue=await availableDistinctSavedDiagnosticModes([newer,ed,other],x=>x,2,async x=>{visited.push(x.captureId);return x.captureId!==2;},()=>true);
+ expect(queue).toEqual([ed,other]);expect(visited).toEqual([2,1,3]);
+ await expect(availableDistinctSavedDiagnosticModes([ed],x=>x,1,async()=>true,()=>false)).rejects.toThrow("остановлена");
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[],{mp4:[proof],webm:[]});
+ expect(modes[0]).toMatchObject({fullMp4Verified:true,fullWebmVerified:false,fullChainVerified:false,exportVerified:false});
+});
+
+it("keeps complete linked proof when another independent render of the same capture has not been decoded",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const later={...output,checkedAt:140,outputClipId:"native-diagnostic-export-1-140"};
+ const mp4={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ const webm={output,frames:60,checkedAt:135};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[output,later]);
+ const candidates=fullDecodeCandidates(history,modes,[editor],[output,later],[mp4],[webm]);
+ expect(candidates).toEqual([{editor,output,mp4Done:true,webmDone:true}]);
+ expect(pendingFullDecodeBatch(candidates)).toEqual([]);
+ expect(auditFullDecodeCoverage(passport,history,[editor],[output,later],[mp4],[webm])).toEqual({fullMp4:1,fullWebm:1,fullChain:1});
+ expect(fullDecodeCandidates(history,modes,[editor],[output,later],[mp4],[])[0]?.output).toEqual(later);
+ expect(fullDecodeCandidates(history,modes,[editor],[later],[mp4],[webm])[0]?.webmDone).toBe(false);
+ expect(fullDecodeCandidates(history,modes,[editor],[output,later,{...output,outputBytes:4097}],[mp4],[webm])).toEqual([]);
+});
+
+it("selects an older accessible MP4 for a recorded mode before consent without dropping its exact identity",async()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true},{...row,diagnosticClip:true,captureId:2,savedAt:200}]};
+ const older={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const newer={...older,captureId:2,checkedAt:210};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[older,newer],[]);
+ const candidates=archivedMp4DecodeCandidates(passport,history,modes,[older,newer],[]);
+ expect(candidates).toEqual([newer,older]);
+ const selected=await availableDistinctSavedDiagnosticModes(candidates,x=>x,1,async x=>x.captureId===1,()=>true);
+ expect(selected).toEqual([older]);
+ expect(archivedMp4DecodeCandidates(passport,history,modes,[older,newer],[]).find(x=>x.captureId===selected[0]?.captureId)).toEqual(older);
+ expect(pendingArchivedMp4Modes(passport,history,modes,[older,newer],[],1)).toEqual([newer]);
+ const proof={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,submitted:120,decoded:120,inputEnded:true,outputEnded:true,complete:true,reason:"completed",checkedAt:130};
+ expect(archivedMp4DecodeCandidates(passport,history,modes,[older,newer],[proof])).toEqual([]);
 });
