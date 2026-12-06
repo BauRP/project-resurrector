@@ -83,3 +83,33 @@ it("does not certify an ordinary clip substituted for the saved diagnostic outpu
  expect(readDiagnosticExportObservations()).toEqual([]);
  expect(progress).not.toHaveBeenCalledWith(100);
 });
+
+it("cancels a stalled diagnostic source read without rendering or replacing prior evidence",async()=>{
+ const d=deps();
+ const previous=await runDiagnosticExport(row,new AbortController().signal,()=>{},d);
+ const controller=new AbortController();
+ const progress=vi.fn();
+ const pending=runDiagnosticExport(row,controller.signal,progress,{...d,read:()=>new Promise<RecordedClip>(()=>{})});
+ controller.abort();
+ await expect(pending).rejects.toThrow("отменён");
+ expect(d.render).toHaveBeenCalledTimes(1);
+ expect(d.save).toHaveBeenCalledTimes(1);
+ expect(readDiagnosticExportObservations()).toEqual([previous]);
+ expect(progress).not.toHaveBeenCalledWith(100);
+});
+
+it("does not certify a pending storage write after cancellation",async()=>{
+ const d=deps(),controller=new AbortController(),progress=vi.fn();
+ let entered!:()=>void;
+ const writing=new Promise<void>(resolve=>{entered=resolve;});
+ let finish!:()=>void;
+ const saved=new Promise<void>(resolve=>{finish=resolve;});
+ const pending=runDiagnosticExport(row,controller.signal,progress,{...d,save:()=>{entered();return saved;}});
+ await writing;
+ controller.abort();
+ await expect(pending).rejects.toThrow("отменён");
+ finish();
+ expect(d.decode).not.toHaveBeenCalled();
+ expect(readDiagnosticExportObservations()).toEqual([]);
+ expect(progress).not.toHaveBeenCalledWith(100);
+});

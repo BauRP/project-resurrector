@@ -144,6 +144,12 @@ unfinishedFullDecodeCandidates retains exact alternate captures until accessible
 ### Пакет 161 — самостоятельная выборочная диагностика архивного MP4
 archivedMp4SamplingCandidates derives pending three-position editor sampling independently of full native decode or WebM export, reusing exact planned durable original identity; completed sampled modes skipped. NativeRecordingPanel uses existing availability-aware single-mode/up-to-three-mode MP4 continuation, explicit consent and 45s per-file sampled deadline, durable proof verified after each file. Archived MP4/WebM sampling read and decode waits cancellable and bounded; no camera/render/publication or resource-limit increases. #2040 SUCCESS. New CI PENDING.
 
+### Пакет 162 — независимая выборочная стадия WebM и оптимизация звуковых блоков
+auditPipelineModes exposes independently sampled WebM modes from exact linked export observations, distinct from sampled MP4 and same-capture sampled chain. NativeRecordingPanel reuses full decode continuation ownership, availability scan, explicit consent and existing deadline for sample-only WebM, without MP4 decoder, capture or render; exact output proof revalidated. splitSequentialForWav merges consecutive internal video blocks with no windowed audio intersection, keeping PCM-active blocks bounded and original timeline/source/layer/transition semantics. #2041 SUCCESS. New CI PENDING.
+
+### Интеграция 162 — продолжение экспорта только из сохранённых записей
+Explicit saved-only continuation reuses existing single-owner saved native/archived and sampled-chain branches, exact selection and consent; returns before any mode change, permission request or fresh capture if retained sources cannot continue. Diagnostic export source read, save wait, readback, byte comparison and output decode are bounded and abort-aware; cancellation never credits the new output or automatically deletes an already committed/pending file. Original identity and existing resource limits retained. #2041 SUCCESS, integrated CI PENDING.
+
 ### Справочная навигация
 В архиве сохранены: §1–2 назначение и полный сценарий приложения; §3 интерфейс (камера/редактор/настройки); §4 стек, глобальное состояние, P2P, native bridge и storage; §5 Android; §6 файлы; §7–8 редактор и компоновка; раздел «Первоначальная диагностика камер» и датированные пакеты — уточнения актуальной реализации. При конфликте технических описаний сверять более поздний относящийся контракт и исходный код. Не принимать исторический PENDING или FAIL за актуальный статус.
 

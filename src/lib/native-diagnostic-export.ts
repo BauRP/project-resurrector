@@ -26,23 +26,26 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
 }={read:readPersistedClip,save:saveRecordedClip,render:renderSimpleVideoWebm,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true)}):Promise<DiagnosticExportObservation>{
  active(signal);
  const plan=diagnosticExportPlan(row);
- const source=await deps.read(plan.segment.mediaId);
+ const source=await awaitEditorExportStep(deps.read(plan.segment.mediaId),13500,signal,"Исходный диагностический MP4 не загрузился");
  active(signal);
  if(!matchesImportedDiagnosticClip(source,row))
   throw Error("Исходный диагностический клип изменён");
- const rendered=await deps.render(plan,source.blob,CONFIG,signal,n=>progress(Math.min(90,Math.floor(n*.9))));
+ const rendered=await deps.render(plan,source.blob,CONFIG,signal,n=>{if(!signal.aborted&&Number.isFinite(n))progress(Math.max(0,Math.min(90,Math.floor(n*.9))));});
  active(signal);
  if(rendered.blob.type!=="video/webm"||rendered.blob.size<1024||rendered.blob.size>MAX_DIAGNOSTIC_EXPORT_BYTES)throw Error("Результат WebM не подтверждён");
  // Separate output, never replace original or existing render. Explicit
  // repeat gets its own ID. Save and re-read actual encoded bytes.
  const id="native-diagnostic-export-"+row.captureId+"-"+Date.now();
  const output:RecordedClip & {kind:"video";name:string}={id,createdAt:Date.now(),camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:rendered.blob,kind:"video",name:"Диагностика экспорта "+row.captureId+".webm"};
- await deps.save(output);
+ // A storage write may finish after cancellation; do not certify or
+ // delete it automatically. Its original and previous proof remain intact.
+ await awaitEditorExportStep(deps.save(output),13500,signal,"Сохранение WebM не подтверждено");
  active(signal);
- const saved=await deps.read(id);
- if(saved.id!==id||saved.mode!=="diagnostic-export"||saved.profile!=="VP8"||!await sampledClipBytesMatch(rendered.blob,saved.blob))throw Error("Сохранённый результат экспорта отличается");
+ const saved=await awaitEditorExportStep(deps.read(id),13500,signal,"Сохранённый WebM не загрузился");
  active(signal);
- const decoded=await deps.decode(saved.blob,signal);
+ if(saved.id!==id||saved.mode!=="diagnostic-export"||saved.profile!=="VP8"||!await awaitEditorExportStep(sampledClipBytesMatch(rendered.blob,saved.blob),8000,signal,"Сохранённые байты WebM не подтверждены"))throw Error("Сохранённый результат экспорта отличается");
+ active(signal);
+ const decoded=await awaitEditorExportStep(deps.decode(saved.blob,signal),20000,signal,"Декодирование WebM не подтверждено");
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.width!==1280||decoded.height!==720)throw Error("Размер или первый кадр WebM не подтверждён");
  // A decoded first frame is not evidence that the requested trim was

@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 161 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 162 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `d36491a735b86d2cd23d19efb3529332f2d7287d`, [CI #2040](https://github.com/BauRP/project-resurrector/actions/runs/47665787505) SUCCESS, пакет 160 подтверждён. Пакет 161: independent sampled archived MP4 editor stage before WebM exists, exact mode or up to three distinct available modes, skips completed sampled stages, exact identity and durable verification. Bounded cancellable archived MP4/WebM sampling reads/decoder waits; no new capture/render/publication, same limits. Local NOT RUN, CI PENDING. Physical acceptance/signing separate. Engineering estimates accrue on implementation.
+**Последняя подтверждённая кодовая база:** `f438f013b8fda6d3b7dae3fa5e009e4121efc982`, [CI #2041](https://github.com/BauRP/project-resurrector/actions/runs/47669103937) SUCCESS, пакет 161 подтверждён. Интегрированный 162: independent sampled WebM and distinct sampled status; fewer internal video cuts outside windowed PCM. Added explicit saved-only export/sampled-chain continuation (single mode or up to three; never falls through to camera permission/recording), stricter selected archived source identity and bounded cancellable diagnostic export storage/readback/decode waits. A pending write can finish without a proof after cancellation; no automatic deletion. Local NOT RUN, CI PENDING. Physical acceptance/signing separate. Engineering estimates accrue on implementation.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -11,11 +11,11 @@
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 3 | Баги и оптимизация | 99,99% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 92,50% | Инженерная оценка; остаток практической диагностики |
+| 5 | Полная диагностика камер | 93,70% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта пакета 161: №3 +0,00 п.п.; №5 +0,50 п.п. (independent archived MP4 editor sampling and bounded cancellation for saved-file sampling). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 160 SUCCESS, 161 PENDING.
+Дельта к предыдущему отчёту: №3 +0,00 п.п. (99,99% retained); №5 +0,60 п.п. (saved-only export/chain continuation, bounded cancellable export storage and decoder waits). Previously accrued 162 +0.60 not counted twice. Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 161 SUCCESS, integrated 162 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 161
+### Последний кодовый пакет — 162
+2026-12-06: #2041 SUCCESS; integrate prepared package. А: unfinishedWebmSamplingCandidates derives pending independent sampled export stage from exact durable linked observations, skips modes with completed sampled WebM independently of MP4, availability scan and exact consent, single or three modes, existing ownership/cancellation/deadline. Per-mode independent sampled counters and distinction from linked proof. В: splitSequentialForWav merges adjacent silent internal blocks without PCM intersections, preserves active block bound, timeline/source index, layers, transitions, originals. Added explicit saved-only export/sampled-chain continuation, no fresh capture fallback, exact archive identity and bounded cancel-aware export read/write/readback/decode waits. Four targeted regressions including cancellation during pending source read and storage write. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 93.70% (+1.20 from 161; +0.60 from previous report). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI and continue A/В.
+
+### Предыдущий кодовый пакет — 161
 2026-12-06: #2040 SUCCESS. А: archivedMp4SamplingCandidates derives independent editor seek stage from exact planned durable MP4 imports, skips sampled modes, retains accessible alternate captures before consent. NativeRecordingPanel reuses existing ownership, cancellation, exact row and 45s per-file budget, one or up to three modes, no capture/render/publication. Archived MP4/WebM sampled decoder/storage waits are bounded and cancellation-aware, diagnostic error wording retained. Targeted functional regression. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 92.50% (+0.50); Main/Astra/AGENTS2/resource limits unchanged. Next: confirm CI and continue A/В.
 
 ### Предыдущий кодовый пакет — 160

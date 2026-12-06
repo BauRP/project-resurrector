@@ -68,10 +68,16 @@ export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly S
   const count=intersects?Math.max(1,Math.ceil(length/4)):1;
   if(count===1){parts.push(part);indices.push(index);continue;}
   const slice=(source:SequentialPart,start:number,end:number):SequentialPart=>({...source,segment:{...source.segment,start,in:source.segment.in+(start-source.timelineStart)*source.segment.speed,out:source.segment.in+(end-source.timelineStart)*source.segment.speed},timelineStart:start,timelineEnd:end});
-  for(let i=0;i<count;i++){
-   const start=part.timelineStart+length*i/count,end=i===count-1?part.timelineEnd:part.timelineStart+length*(i+1)/count;
+  const boundary=(i:number)=>i===count?part.timelineEnd:part.timelineStart+length*i/count;
+  const hasAudio=(i:number)=>audio.some(a=>a.start<boundary(i+1)&&a.start+(a.out-a.in)/(a.speed??1)>boundary(i));
+  for(let i=0;i<count;){
+   let next=i+1;
+   // A run of blocks without windowed audio needs no repeated source
+   // loading or seek. Keep only the bounded blocks that actually mix PCM.
+   if(!hasAudio(i))while(next<count&&!hasAudio(next))next++;
+   const start=boundary(i),end=boundary(next);
    const base=slice(part,start,end);if(part.layer)base.layer=slice(part.layer,start,end);
-   parts.push(base);indices.push(index);
+   parts.push(base);indices.push(index);i=next;
   }
  }
  if(parts.length>80)throw Error("Слишком много внутренних звуковых блоков.");

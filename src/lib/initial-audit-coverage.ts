@@ -29,7 +29,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
  const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
- const sampledEditorModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>();
+ const sampledEditorModes=new Set<string>(),sampledWebmModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>();
  const validEditors=consistentDiagnosticEditors(editors);
  const validExports=consistentDiagnosticExports(exports);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
@@ -56,10 +56,13 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
      diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds));
    if(linked.length)exportModes.add(k);
    if(linked.some(x=>typeof x.downloadsVerifiedAt==="number"))downloadModes.add(k);
-   if(editor.verifiedSeekFrames===2&&linked.some(x=>x.verifiedSeekFrames===2))sampledChainModes.add(k);
+   if(linked.some(x=>x.verifiedSeekFrames===2)){
+    sampledWebmModes.add(k);
+    if(editor.verifiedSeekFrames===2)sampledChainModes.add(k);
+   }
   }
  }
- return {editorModes,exportModes,sampledEditorModes,sampledChainModes,downloadModes};
+ return {editorModes,exportModes,sampledEditorModes,sampledWebmModes,sampledChainModes,downloadModes};
 }
 export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
@@ -80,6 +83,8 @@ export function sampledPlanComplete(coverage:AuditSampledCoverage|null):boolean{
 export interface AuditPipelineMode extends InitialAuditMode {
  editorVerified:boolean;exportVerified:boolean;
  editorThreePositions:boolean;chainThreePositions:boolean;
+ /** Independent sampled export stage; not proof that both files were sampled. */
+ webmThreePositions?:boolean;
  /** Historical publication of a linked export, not proof of current file existence. */
  downloadsPublished?:boolean;
  /** Historical full decoder evidence, independent of sampled stages. */
@@ -100,6 +105,7 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
   return {...mode,editorVerified:mode.recorded&&sets?.editorModes.has(k)===true,
     exportVerified:mode.recorded&&sets?.exportModes.has(k)===true,
     editorThreePositions:mode.recorded&&sets?.sampledEditorModes.has(k)===true,
+    webmThreePositions:mode.recorded&&sets?.sampledWebmModes.has(k)===true,
     chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true,
     downloadsPublished:mode.recorded&&sets?.downloadModes.has(k)===true,
     ...(full?{fullMp4Verified:mode.recorded&&fullMp4?.has(k)===true,fullWebmVerified:mode.recorded&&fullWebm.has(k),fullChainVerified:mode.recorded&&fullChain.has(k)}:{})};
@@ -296,6 +302,11 @@ export function unfinishedFullDecodeCandidates(candidates:readonly AuditFullDeco
  const modeKey=(pair:AuditFullDecodeCandidate)=>key(pair.editor.cameraId,pair.editor.width,pair.editor.height,pair.editor.fps);
  const done=new Set(candidates.filter(p=>p.webmDone&&(webmOnly||p.mp4Done)).map(modeKey));
  return candidates.filter(p=>!done.has(modeKey(p)));
+}
+/** Sample only the retained export, independent of the MP4 seek or full
+ * decoder stage. The caller supplies candidates for the same current plan. */
+export function unfinishedWebmSamplingCandidates(candidates:readonly AuditFullDecodeCandidate[],modes:readonly AuditPipelineMode[]):AuditFullDecodeCandidate[]{
+ return candidates.filter(p=>p.output.verifiedSeekFrames!==2&&modes.some(m=>m.recorded&&m.exportVerified&&!m.webmThreePositions&&m.cameraId===p.editor.cameraId&&m.size===p.editor.width+"x"+p.editor.height&&m.fps===p.editor.fps));
 }
 export function pendingFullDecodeBatch(candidates:readonly AuditFullDecodeCandidate[],limit=3):AuditFullDecodeCandidate[]{
  return distinctSavedDiagnosticModes(unfinishedFullDecodeCandidates(candidates),p=>p.editor,limit);

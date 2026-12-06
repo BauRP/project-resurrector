@@ -325,3 +325,12 @@ it("includes tempo-adjusted WAV intervals in internal video block planning",()=>
  expect(r.plan.parts.map(p=>[p.timelineStart,p.timelineEnd])).toEqual([[0,4],[4,8],[8,12]]);
  expect(r.indices).toEqual([0,0,0]);
 });
+
+it("avoids reopening long video stretches outside a short windowed soundtrack while preserving exact cuts",()=>{
+ const plan=planSequentialVideoRender([{...one,out:20}],[],0,{},{});
+ const split=splitSequentialForWav(plan,[{mediaId:"music",start:9.5,in:40,out:40.5}]);
+ expect(split.indices).toEqual([0,0,0]);
+ expect(split.plan.parts.map(p=>[p.timelineStart,p.timelineEnd,p.segment.in,p.segment.out])).toEqual([[0,8,0,8],[8,12,8,12],[12,20,12,20]]);
+ expect(split.plan.duration).toBe(20);
+ expect(plan.parts).toHaveLength(1);
+});
