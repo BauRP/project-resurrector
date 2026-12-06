@@ -57,10 +57,11 @@ export async function importDiagnosticEditorClip(
  if(!eligibleDiagnosticEditorClip(status))throw Error("Диагностический MP4 не подтверждён");
  ensureActive(signal);
  const captureId=status.captureId!;
- const source=await dependencies.source(captureId);
+ const wait=<T>(task:Promise<T>,ms:number,message:string)=>awaitEditorExportStep(task,ms,signal,message).catch(error=>{ensureActive(signal);throw error;});
+ const source=await wait(dependencies.source(captureId),8000,"Android не подтвердил источник MP4");
  ensureActive(signal);
  if(!validDiagnosticEditorSource(status,source))throw Error("Источник записи изменился");
- const blob=await dependencies.load(source,signal);
+ const blob=await wait(dependencies.load(source,signal),13500,"Исходный MP4 не загрузился");
  ensureActive(signal);
  if(blob.size!==source.bytes||blob.type!=="video/mp4")throw Error("Размер или тип MP4 не совпал");
  const id="native-diagnostic-"+captureId;
@@ -72,15 +73,15 @@ export async function importDiagnosticEditorClip(
  };
  // Add only. If an earlier write already committed, read and compare it.
  // Never overwrite an existing user clip, even after a timeout.
- try{await dependencies.save(clip);}catch{/* the read-back determines the outcome */}
+ try{await wait(dependencies.save(clip),13500,"Сохранение MP4 не подтверждено");}catch{ensureActive(signal);/* the read-back determines the outcome */}
  ensureActive(signal);
- const stored=await dependencies.read(id);
+ const stored=await wait(dependencies.read(id),13500,"Сохранённый MP4 не загрузился");
  ensureActive(signal);
  if(stored.id!==id||stored.mode!=="diagnostic"||stored.profile!=="Camera2"||
     stored.cameraDeviceId!==status.cameraId||stored.blob.size!==blob.size||stored.blob.type!==blob.type||
-    !await sampledClipBytesMatch(blob,stored.blob))throw Error("Медиатека не подтвердила исходные байты");
+    !await wait(sampledClipBytesMatch(blob,stored.blob),8000,"Медиатека не подтвердила исходные байты"))throw Error("Медиатека не подтвердила исходные байты");
  ensureActive(signal);
- const decoded=await dependencies.decode(stored.blob,signal);
+ const decoded=await wait(dependencies.decode(stored.blob,signal),20000,"Первый кадр редактора не подтверждён");
  ensureActive(signal);
  if(decoded.verifiedFirstFrame!==true||!Number.isSafeInteger(decoded.width)||decoded.width<=0||
  !Number.isSafeInteger(decoded.height)||decoded.height<=0)throw Error("Первый кадр редактора не подтверждён");

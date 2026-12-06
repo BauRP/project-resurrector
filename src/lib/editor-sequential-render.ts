@@ -616,19 +616,20 @@ export async function renderSequentialVideoWebm(
           if(!configureEditorMediaPitch(element,candidate.speed??1))throw Error("Сохранение высоты звука недоступно.");
           element.playbackRate=candidate.speed??1;
           if(Math.abs(element.playbackRate-(candidate.speed??1))>.001)throw Error("Скорость звука недоступна.");
+          if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
+          track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
         }catch(error){
           // No timeline cut is committed yet. Retire the failed HTML decoder
           // and let the existing bounded native PCM planner handle this clip.
           if(!nativeAudio||stopped||signal.aborted||pendingWork.signal.aborted||
              !nativeWindowedAudioFallbackAllowed(original,audio.sampleRate))throw error;
           element.onloadedmetadata=null;element.onerror=null;
+          track.node?.disconnect();track.node=null;
           element.pause();element.removeAttribute("src");element.load();element.remove();
           URL.revokeObjectURL(url);soundtracks.pop();
           continue;
         }
         element.onloadedmetadata=null;
-        if(!Number.isFinite(element.duration)||element.duration+.12<candidate.out||Math.abs(element.duration-original.duration)>.25)throw Error("Длительность звука не совпадает с исходником.");
-        track.node=audio.createMediaElementSource(element);track.node.connect(audioDest);
         sourceIndices=split.indices.map(index=>sourceIndices[index]!);
         plan=split.plan;
       }

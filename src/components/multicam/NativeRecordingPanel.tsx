@@ -587,27 +587,6 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          return;
        }
      }
-     // An interrupted editor/export stage must be completed before taking
-     // another diagnostic recording and losing access to the last native MP4.
-     // The user explicitly authorizes this continuation; no camera opens.
-     if(recordTrial&&fullPipeline&&eligibleDiagnosticEditorClip(latest)){
-       const savedMode=scopedModes.find(m=>m.recorded&&m.cameraId===latest.cameraId&&m.size===latest.width+"x"+latest.height&&m.fps===latest.fps);
-       if(savedMode&&durableDiagnosticClip(history,latest.captureId!,savedMode,latest.savedBytes)&&
-         !completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),requireThreePositions)){
-         const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
-         if(!allowed()||!window.confirm(requireThreePositions?"Проверить начало, середину и конец сохранённого MP4 и нового короткого WebM без повторной съёмки?":"Предыдущая видеопроба уже сохранена, но редактор или экспорт ещё не подтверждены. Продолжить проверку этого MP4 без новой съёмки?"))return;
-         if(!allowed())return;
-         const controller=new AbortController();editorTrial.current=controller;
-         const timer=window.setTimeout(()=>controller.abort(),75000);
-         try{
-           await finishDiagnosticPipeline(latest,controller,allowed);
-            if(mounted.current)setPlanModes(readModes(history,selection.camera));
-           if(mounted.current)setPlanNotice(requireThreePositions&&!completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),true)?"Первый кадр подтверждён, но не все три позиции. Исходная запись сохранена, повтор автоматически не запускается.":"Предыдущая сохранённая запись прошла выбранный этап проверки. Можно продолжить со следующего режима.");
-         }catch{if(mounted.current)setPlanNotice("Продолжение предыдущей цепочки не подтверждено. Новая съёмка не началась, исходный MP4 сохранён.");}
-         finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
-         return;
-       }
-     }
      // Older diagnostic recordings may already exist in the editor even
      // when Android only exposes the latest native source. Resume the missing
      // export from that verified copy before asking to record again.
@@ -677,6 +656,27 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            finally{editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
            return;
          }
+       }
+     }
+     // If no accessible imported archive can advance the requested stage,
+     // recover the most recent native MP4 before requesting a new recording.
+     // The user explicitly authorizes this continuation; no camera opens.
+     if(recordTrial&&fullPipeline&&eligibleDiagnosticEditorClip(latest)){
+       const savedMode=scopedModes.find(m=>m.recorded&&m.cameraId===latest.cameraId&&m.size===latest.width+"x"+latest.height&&m.fps===latest.fps);
+       if(savedMode&&durableDiagnosticClip(history,latest.captureId!,savedMode,latest.savedBytes)&&
+         !completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),requireThreePositions)){
+         const allowed=()=>selectionCurrent()&&!planStop.current&&lease?.isCurrent()===true;
+         if(!allowed()||!window.confirm(requireThreePositions?"Проверить начало, середину и конец сохранённого MP4 и нового короткого WebM без повторной съёмки?":"Предыдущая видеопроба уже сохранена, но редактор или экспорт ещё не подтверждены. Продолжить проверку этого MP4 без новой съёмки?"))return;
+         if(!allowed())return;
+         const controller=new AbortController();editorTrial.current=controller;
+         const timer=window.setTimeout(()=>controller.abort(),75000);
+         try{
+           await finishDiagnosticPipeline(latest,controller,allowed);
+            if(mounted.current)setPlanModes(readModes(history,selection.camera));
+           if(mounted.current)setPlanNotice(requireThreePositions&&!completedDiagnosticPipeline(latest,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),true)?"Первый кадр подтверждён, но не все три позиции. Исходная запись сохранена, повтор автоматически не запускается.":"Предыдущая сохранённая запись прошла выбранный этап проверки. Можно продолжить со следующего режима.");
+         }catch{if(mounted.current)setPlanNotice("Продолжение предыдущей цепочки не подтверждено. Новая съёмка не началась, исходный MP4 сохранён.");}
+         finally{window.clearTimeout(timer);editorTrial.current=null;window.dispatchEvent(new Event("multicam-clips-changed"));window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));}
+         return;
        }
      }
      // An explicit saved-only continuation never falls through to camera
@@ -819,7 +819,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  };
  const stop=async()=>{planStop.current=true;setBusy(true);try{setStatus(await bridge.stop());}catch(e){setError(String(e));}finally{setBusy(false);}};
  const testEditorImport=async(fullPipeline=false)=>{
-   if(busy||planRequest.current||editorTrial.current||!status||!eligibleDiagnosticEditorClip(status))return;
+   if(busy||planRequest.current||editorTrial.current||!mounted.current||document.hidden||!status||!eligibleDiagnosticEditorClip(status))return;
    if(fullPipeline&&!window.confirm("Проверить сохранённый MP4 в редакторе и выполнить короткий WebM-экспорт? Новая запись не начнётся."))return;
    const lease=diagnosticCaptureGate.acquire("mode-scan");
    if(!lease)return;
@@ -827,14 +827,18 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
    editorTrial.current=controller;setBusy(true);setEditorTrialNotice("Читаем сохранённый MP4…");
    const timer=window.setTimeout(()=>controller.abort(),fullPipeline?75000:30000);
    try{
+     const allowed=()=>mounted.current&&!document.hidden&&!controller.signal.aborted&&lease.isCurrent();
+     const safety=await checkDiagnosticSafety(true);
+     const current=await bridge.status();
+     if(!allowed()||!safety.proceed||!eligibleDiagnosticEditorClip(current)||current.captureId!==status.captureId||current.cameraId!==status.cameraId||current.width!==status.width||current.height!==status.height||current.fps!==status.fps||current.savedBytes!==status.savedBytes)throw Error("Сохранённый MP4 изменился или ресурсы недоступны");
      if(fullPipeline){
-       await finishDiagnosticPipeline(status,controller,()=>mounted.current&&!document.hidden&&lease.isCurrent());
+       await finishDiagnosticPipeline(current,controller,allowed);
        if(mounted.current)setEditorTrialNotice("Сохранённая запись, медиатека и короткий WebM-экспорт подтверждены по выборочным кадрам.");
        return;
      }
      const {importDiagnosticEditorClip}=await import("@/lib/native-diagnostic-editor");
-     const result=await importDiagnosticEditorClip(status,controller.signal);
-     if(mounted.current)setEditorTrialNotice("Клип в медиатеке редактора, первый кадр декодирован ("+result.decodedWidth+"×"+result.decodedHeight+"). Экспорт ещё не проверен.");
+     const result=await importDiagnosticEditorClip(current,controller.signal);
+     if(allowed())setEditorTrialNotice("Клип в медиатеке редактора, первый кадр декодирован ("+result.decodedWidth+"×"+result.decodedHeight+"). "+(result.verifiedSeekFrames===2?"Начало, середина и конец прочитаны. ":"")+"Экспорт ещё не проверен.");
    }catch{if(mounted.current)setEditorTrialNotice("Проверка редактора не подтверждена. Исходный MP4 сохранён; проверьте медиатеку перед повтором.");}
    finally{
      window.clearTimeout(timer);

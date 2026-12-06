@@ -94,3 +94,25 @@ it("preserves known source duration across repeat decoding and rejects a contrad
  await expect(refreshArchivedDiagnosticEditor(first,signal,archivedDeps)).rejects.toThrow("не подтверждены");
  expect(readDiagnosticEditorObservations()).toEqual([first]);
 });
+
+it("cancels an unresolved native source lookup without saving or certifying a clip",async()=>{
+ const controller=new AbortController(),blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ const deps={source:()=>new Promise<typeof source>(()=>{}),load:vi.fn(async()=>blob),save:vi.fn(async(_clip:RecordedClip)=>{}),read:async()=>{throw Error("unexpected read");},decode:vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,source:"html-video-loadeddata" as const}))};
+ const pending=importDiagnosticEditorClip(status,controller.signal,deps);
+ controller.abort();
+ await expect(pending).rejects.toThrow("отменена");
+ expect(deps.load).not.toHaveBeenCalled();expect(deps.save).not.toHaveBeenCalled();
+ expect(readDiagnosticEditorObservations()).toEqual([]);
+});
+
+it("stops waiting for an in-flight add-only MP4 write and does not certify its late completion",async()=>{
+ const controller=new AbortController(),blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ let entered!:()=>void;const writing=new Promise<void>(resolve=>{entered=resolve;});
+ let finish!:()=>void;const saved=new Promise<void>(resolve=>{finish=resolve;});
+ const deps={source:async()=>source,load:async()=>blob,save:()=>{entered();return saved;},read:vi.fn(async()=>{throw Error("unexpected read");}),decode:vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,source:"html-video-loadeddata" as const}))};
+ const pending=importDiagnosticEditorClip(status,controller.signal,deps);
+ await writing;controller.abort();
+ await expect(pending).rejects.toThrow("отменена");
+ finish();expect(deps.read).not.toHaveBeenCalled();expect(deps.decode).not.toHaveBeenCalled();
+ expect(readDiagnosticEditorObservations()).toEqual([]);
+});

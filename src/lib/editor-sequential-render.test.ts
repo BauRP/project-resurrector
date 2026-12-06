@@ -334,3 +334,19 @@ it("avoids reopening long video stretches outside a short windowed soundtrack wh
  expect(split.plan.duration).toBe(20);
  expect(plan.parts).toHaveLength(1);
 });
+
+it("keeps streaming metadata and audio-node failures inside the eligible native PCM fallback before committing video cuts",()=>{
+ const code=readFileSync("src/lib/editor-sequential-render.ts","utf8");
+ const start=code.indexOf("element.src=url;element.load();await bounded(metadata");
+ const end=code.indexOf("sourceIndices=split.indices.map",start);
+ expect(start).toBeGreaterThan(-1);expect(end).toBeGreaterThan(start);
+ const preparation=code.slice(start,end);
+ const fallback=preparation.indexOf("}catch(error){");
+ expect(fallback).toBeGreaterThan(0);
+ expect(preparation.indexOf("Math.abs(element.duration-original.duration)>.25")).toBeGreaterThan(0);
+ expect(preparation.indexOf("Math.abs(element.duration-original.duration)>.25")).toBeLessThan(fallback);
+ expect(preparation.indexOf("track.node.connect(audioDest)")).toBeLessThan(fallback);
+ expect(preparation.slice(fallback)).toContain("nativeWindowedAudioFallbackAllowed(original,audio.sampleRate)");
+ expect(preparation.slice(fallback)).toContain("track.node?.disconnect()");
+ expect(preparation.slice(fallback)).toContain("continue;");
+});
