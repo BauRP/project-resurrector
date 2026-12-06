@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 158 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 158.1 (коррекция CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `48ef080711028a183ff8c48e7ea3f03d3b98a010`, [CI #2036](https://github.com/BauRP/project-resurrector/actions/runs/47560736511) SUCCESS, пакет 157 подтверждён. Пакет 158: А — independent complete archived MP4 decode before WebM exists, single-mode or up to three distinct modes, exact durable source/plan, skip already complete, per-file cancellation, verify durable proof. Current native MP4 decode uses cancellation-aware existing deadline. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Исходные 37 разделов не идентифицированы; инженерная оценка сразу по правилу владельца.
+**Последняя подтверждённая кодовая база:** `48ef080711028a183ff8c48e7ea3f03d3b98a010`, #2036 SUCCESS. Пакет 158: [CI #2037](https://github.com/BauRP/project-resurrector/actions/runs/47565682456) FAIL, 1556/1557 тестов PASS; единственный сбой — cancellation-specific message expected «не подтверждено», received «Экспорт отменён». Пакет 158.1: restore diagnostic cancellation contract without losing immediate abort; old regression unchanged, new unresolved native wait test. Local NOT RUN, corrective CI PENDING. Prepared feature package 159 remains separate `51575cc0835fc74242f5c89927faa129ae904861` until corrective CI green; engineering estimates there 99.99%/90.60%, not yet integrated. Физическая приёмка и подпись отдельно.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -15,7 +15,7 @@
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта пакета 158: №3 +0,00 п.п.; №5 +0,50 п.п. (independent retained MP4 full-decode continuation, single and batch, no WebM prerequisite). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. Пакет 157 SUCCESS, 158 PENDING.
+Дельта пакета 158.1: №3 +0,00; №5 +0,00. Исправлена регрессия отмены, функциональная оценка пакета 158 сохранена. Подготовленные ранее №3 99,99% / №5 90,60% в отдельном 159, не начислять второй раз при интеграции. C/F=79/79, T=18/18, готово 3 из 5 активных. 158 FAIL, 158.1 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 158
+### Последний кодовый пакет — 158.1
+2026-12-06: #2037 FAIL 1556/1557 tests; cancellation helper returned generic export error instead of established diagnostic error. Translate aborted wait to diagnostic-specific error, retain immediate cancellation and existing proof, original test unchanged; targeted unresolved wait regression. No functional rollback or resource limit changes. Local NOT RUN, CI PENDING. Separate 159 preserved; integrate on verified base, without losing correction. Main/Astra/AGENTS2 unchanged.
+
+### Предыдущий кодовый пакет — 158
 2026-12-06: #2036 SUCCESS. А: pendingArchivedMp4Modes uses planned durable exact originals and existing completed-MP4 mode keys independently of exports; explicit single or bounded three-mode continuation with no capture/render/publication, skip completed, validate actual proof, same private decoder bounds, per-file deadline and cancellation. Current native MP4 wait immediately responds to abort using existing deadline helper. Targeted regression. Local NOT RUN, CI PENDING. №3 99.98% (+0.00), №5 90.00% (+0.50). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue remaining A/В.
 
 ### Предыдущий кодовый пакет — 157

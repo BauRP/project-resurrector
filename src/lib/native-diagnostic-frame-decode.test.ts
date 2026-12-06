@@ -47,3 +47,16 @@ it("matches the independently measured complete MP4 timeline, not the short samp
  const proof={...result,cameraId:"rear",fps:30,checkedAt:100};
  expect(currentDiagnosticFrameDecodeProof(status,[proof,{...proof,submitted:119,decoded:119}])).toBeNull();
 });
+
+it("interrupts an unresolved native decoder immediately and preserves previously confirmed evidence",async()=>{
+ storage();
+ const deps={decode:vi.fn(async()=>result),cancel:vi.fn(async()=>{}),token:()=>"a".repeat(32)};
+ const proof=await runDiagnosticFrameDecode(status,new AbortController().signal,deps);
+ const controller=new AbortController();
+ deps.decode.mockImplementationOnce(()=>new Promise<typeof result>(()=>{}));
+ const pending=runDiagnosticFrameDecode(status,controller.signal,deps);
+ controller.abort();
+ await expect(pending).rejects.toThrow("не подтверждено");
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([proof]);
+ expect(deps.cancel).toHaveBeenCalled();
+});

@@ -74,5 +74,10 @@ export async function runDiagnosticFrameDecode(status:NativeCaptureStatus,signal
   if(!validDiagnosticFrameDecodeProof(proof))throw Error("Недостоверные результаты");
   persistDiagnosticFrameDecodeProof(proof);
   return proof;
+ }catch(error){
+  // Preserve the diagnostic-specific failure contract while still
+  // interrupting the native wait immediately on cancellation.
+  if(signal.aborted)throw Error("Полное декодирование не подтверждено: проверка отменена");
+  throw error;
  }finally{signal.removeEventListener("abort",cancel);cancel();}
 }
