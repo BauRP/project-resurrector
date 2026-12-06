@@ -3,6 +3,7 @@ import type {NativeAuditHistory} from "./native-audit-report";
 import type {InitialAuditMode} from "./initial-audit-recording-evidence";
 import {confirmedInitialAuditRecordingRow,conflictingAuditCaptureIds} from "./initial-audit-recording-evidence";
 import {nativeRecorderModeAllowed} from "./native-mode-selection";
+import {awaitEditorExportStep} from "./editor-export-deadline";
 
 export function validDiagnosticMode(mode:InitialAuditMode):boolean{
  return typeof mode.cameraId==="string"&&!!mode.cameraId&&nativeRecorderModeAllowed(mode.size,mode.fps);
@@ -34,14 +35,22 @@ export async function waitForDiagnosticClip(input:{
  previousId:number;mode:InitialAuditMode;initial:NativeCaptureStatus;
  status:()=>Promise<NativeCaptureStatus>;history:()=>Promise<NativeAuditHistory>;
  sleep:()=>Promise<void>;now:()=>number;continue:()=>boolean;
- onStatus:(s:NativeCaptureStatus)=>void;
+ onStatus:(s:NativeCaptureStatus)=>void;signal?:AbortSignal;
 }):Promise<"recorded"|"failed"|"cancelled"|"unknown">{
  if(!validDiagnosticMode(input.mode)||!Number.isSafeInteger(input.previousId)||input.previousId<0)return "unknown";
  const deadline=input.now()+45000;
+ const signal=input.signal??new AbortController().signal;
+ const active=()=>!signal.aborted&&input.continue();
+ const wait=<T>(task:()=>Promise<T>)=>{
+  const remaining=deadline-input.now();
+  if(!active()||remaining<=0)throw Error("Диагностика остановлена");
+  return awaitEditorExportStep(task(),remaining,signal,"Android не подтвердил видеопробу");
+ };
  let current=input.initial;
  let expectedId:number|undefined;
+ try{
  for(let n=0;n<60&&input.now()<deadline;n++){
-  if(!input.continue())return "cancelled";
+  if(!active())return "cancelled";
   const disposition=diagnosticClipDisposition(current,input.previousId,input.mode,expectedId);
   if(disposition==="foreign")return "unknown";
   const id=current.captureId;
@@ -50,15 +59,16 @@ export async function waitForDiagnosticClip(input:{
   if(expectedId===undefined||id===expectedId)input.onStatus(current);
   if(disposition==="failed")return "failed";
   if(disposition==="finished"&&expectedId!==undefined){
-    const journal=await input.history();
-    if(!input.continue())return "cancelled";
+    const journal=await wait(input.history);
+    if(!active())return "cancelled";
     if(input.now()>=deadline)return "unknown";
     return Number.isSafeInteger(current.savedBytes)&&current.savedBytes>0&&
       durableDiagnosticClip(journal,expectedId,input.mode,current.savedBytes)?"recorded":"failed";
   }
-  await input.sleep();
-  if(!input.continue()||input.now()>=deadline)return input.continue()?"unknown":"cancelled";
-  current=await input.status();
+  await wait(input.sleep);
+  if(!active()||input.now()>=deadline)return active()?"unknown":"cancelled";
+  current=await wait(input.status);
  }
- return "unknown";
+ return active()?"unknown":"cancelled";
+ }catch{return active()?"unknown":"cancelled";}
 }

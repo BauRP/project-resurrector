@@ -373,6 +373,29 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  const groups=new Map<string,{part:SequentialAudioPart;index:number}[]>();
  parts.forEach((part,index)=>{const group=groups.get(part.mediaId)??[];group.push({part,index});groups.set(part.mediaId,group);});
  for(const group of groups.values()){
+ const compactNative=async(source:SequentialAudioSource):Promise<boolean>=>{
+  const video=/^video\/(mp4|webm)(;|$)/i.test(source.blob.type);
+  const compressed=/^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type);
+  if(!native||(!video&&!compressed)||source.blob.size<=0||source.blob.size>32*1024*1024||
+     !Number.isFinite(source.duration)||source.duration<=0||source.duration>600)return false;
+  const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил звук.");
+  if(!pcm){if(video)return true;throw Error("Звук не подтверждён.");}
+  try{
+   const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
+   const cached=new Map<string,AudioBuffer>();
+   for(const row of group){
+    const trim=reverseAudioTrimWindow(row.part,{length:wav.frames,sampleRate:wav.rate});
+    const key=JSON.stringify([trim.first,trim.end,!!row.part.reverse]);
+    let compact=cached.get(key);
+    if(!compact){
+     compact=(await readPcmWavTrim(pcm,wav,row.part,audio,MAX_SEQUENTIAL_PCM_BYTES-used,guarded)).buffer;
+     used+=compact.length*compact.numberOfChannels*4;cached.set(key,compact);
+    }
+    prepared[row.index]={part:trim.part,buffer:compact};
+   }
+  }finally{if(pcm.release)await guarded(pcm.release(),8000,"Android не освободил временный звук.");}
+  return true;
+ };
  let trimForward=false;
  for(const {part,index} of group){
   let buffer=buffers.get(part.mediaId);
@@ -383,8 +406,10 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    if(!canDecodeWaveformInMemory(source.blob.size,source.duration)||!Number.isFinite(estimated)||used+estimated>MAX_SEQUENTIAL_PCM_BYTES){
     const wav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type)
      ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
-    if(!wav||!Number.isFinite(source.duration)||Math.abs(wav.frames/wav.rate-source.duration)>.25)
+    if(!wav||!Number.isFinite(source.duration)||Math.abs(wav.frames/wav.rate-source.duration)>.25){
+     if(await compactNative(source))break;
      throw Error("Звуковой клип превышает безопасный объём памяти.");
+    }
     const cached=new Map<string,AudioBuffer>();
     for(const row of group){
      const trim=reverseAudioTrimWindow(row.part,{length:wav.frames,sampleRate:wav.rate});
@@ -408,26 +433,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    catch(error){
     // Web Audio does not distinguish a silent video from an unsupported
     // soundtrack. Only explicit native track inspection can make it silent.
-    const video=/^video\/(mp4|webm)(;|$)/i.test(source.blob.type);
-    const compressed=/^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type);
-    if(!native||(!video&&!compressed)||source.blob.size<=0||source.blob.size>32*1024*1024||
-      !Number.isFinite(source.duration)||source.duration<=0||source.duration>600)throw error;
-    const pcm=await guarded(native.open(source.blob,source.duration),180000,"Android не подготовил звук.");
-    if(!pcm){if(video)break;throw error;}
-    try{
-     const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
-     const cached=new Map<string,AudioBuffer>();
-     for(const row of group){
-      const trim=reverseAudioTrimWindow(row.part,{length:wav.frames,sampleRate:wav.rate});
-      const key=JSON.stringify([trim.first,trim.end,!!row.part.reverse]);
-      let compact=cached.get(key);
-      if(!compact){
-       compact=(await readPcmWavTrim(pcm,wav,row.part,audio,MAX_SEQUENTIAL_PCM_BYTES-used,guarded)).buffer;
-       used+=compact.length*compact.numberOfChannels*4;cached.set(key,compact);
-      }
-      prepared[row.index]={part:trim.part,buffer:compact};
-     }
-    }finally{await pcm.release?.();}
+    if(!await compactNative(source))throw error;
     break;
    }
    const size=buffer.length*buffer.numberOfChannels*4;

@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 163 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 164 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `90a7524bc2d838151f432807c850d83055f50d0b`, [CI #2042](https://github.com/BauRP/project-resurrector/actions/runs/47675856328) SUCCESS, пакет 162 подтверждён. Пакет 163: А — resume accessible retained imported originals before native re-import, existing linked sampled pairs still first; bounded cancellation of native MP4 source lookup, load, add-only storage, readback, byte comparison and decode; manual editor import revalidates current exact native capture and resource safety. В — streaming soundtrack invalid metadata/duration or audio-node initialization can use existing bounded native PCM fallback before committing cuts, same strict duration verification and resource limits. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Engineering estimates accrue on implementation.
+**Последняя подтверждённая кодовая база:** `f9d8f488d1ddbe9067833f79d8e415805934201a`, [CI #2043](https://github.com/BauRP/project-resurrector/actions/runs/47680969987) SUCCESS, пакет 163 подтверждён. Пакет 164: А — общий 45-секундный срок охватывает ожидание статуса, паузу и итоговый журнал; явная отмена/скрытие экрана прерывает ожидание без следующей записи или позднего подтверждения. В — короткие фрагменты допустимого сжатого источника, чей полный PCM превышает бюджет браузера, подготавливаются существующим локальным Android-декодером с общим лимитом памяти и повторным использованием одинакового диапазона. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -11,11 +11,11 @@
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 3 | Баги и оптимизация | 99,99% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 94,30% | Инженерная оценка; остаток практической диагностики |
+| 5 | Полная диагностика камер | 94,50% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта пакета 163: №3 +0,00 п.п. (99,99% retained; streaming audio fallback improved, remaining complex export not declared complete); №5 +0,60 п.п. (archive-first continuation, native import cancellation and exact manual preflight). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 162 SUCCESS, 163 PENDING.
+Дельта пакета 164: №3 +0,00 п.п. (99,99%; улучшен путь ограниченного PCM, сложный экспорт ещё не закрыт); №5 +0,20 п.п. (отмена и единый срок практической видеопробы). Инженерные оценки, не доля матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 163 SUCCESS, 164 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 163
+### Последний кодовый пакет — 164
+2026-12-06: #2043 SUCCESS. А: waitForDiagnosticClip bounds every pending read/sleep by the existing 45s deadline and uses the panel's existing cancellation controller; a cancelled or late reply cannot advance the sequence. В: prepareSequentialAudio uses existing native PCM for eligible compressed trims beyond whole-decode memory, shares identical compact ranges, releases private source with bounded acknowledgement; browser decode-failure fallback shares the same helper. Three targeted regressions. Local NOT RUN (local GitHub DNS/dependencies unavailable), CI PENDING. №3 99.99% (+0.00), №5 94.50% (+0.20). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI and continue A/В.
+
+### Предыдущий кодовый пакет — 163
 2026-12-06: #2042 SUCCESS. А: accessible archived import continuation before native re-import (linked retained pairs first); selected-mode consent, original preservation and saved-only guard unchanged. Native MP4 import uses bounded abort-aware source/load/add/read/compare/decode waits with existing diagnostic cancellation wording; pending write never certifies on cancellation. Manual import checks current exact capture, safety, lease and visibility before loading and reports actual seek evidence. В: invalid streaming duration or media node setup can fall back to existing eligible native PCM before committing cuts; disconnect retired node, no relaxed actual duration validation. Two cancellation regressions and targeted integration contract test. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 94.30% (+0.60). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI and continue remaining A/В.
 
 ### Предыдущий кодовый пакет — 162

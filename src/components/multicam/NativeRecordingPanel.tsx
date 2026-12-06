@@ -725,10 +725,15 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          setPlanNotice("Видеопроба "+(recorded+1)+"/"+pending.length+": "+trial.size+" / "+trial.fps+" FPS");
          const response=await bridge.start({cameraId:trial.cameraId,width,height,fps:trial.fps,audio:false,diagnosticClip:true});
          let finalized:Status=response;
-         const outcome=await waitForDiagnosticClip({previousId,mode:trial,initial:response,
-           status:()=>bridge.status(),history:async()=>{observedHistory=await bridge.auditHistory();return observedHistory;},
-           sleep:()=>new Promise<void>(resolve=>window.setTimeout(resolve,1000)),
-           now:()=>performance.now(),continue:canContinue,onStatus:x=>{finalized=x;if(mounted.current)setStatus(x);}});
+         const waitController=new AbortController();editorTrial.current=waitController;
+         const outcome=await (async()=>{
+           try{
+             return await waitForDiagnosticClip({previousId,mode:trial,initial:response,
+               status:()=>bridge.status(),history:async()=>{const journal=await bridge.auditHistory();if(!waitController.signal.aborted&&canContinue())observedHistory=journal;return journal;},
+               sleep:()=>new Promise<void>(resolve=>window.setTimeout(resolve,1000)),
+               now:()=>performance.now(),continue:canContinue,signal:waitController.signal,onStatus:x=>{finalized=x;if(mounted.current)setStatus(x);}});
+           }finally{waitController.abort();editorTrial.current=null;}
+         })();
          if(!canContinue())break;
          if(outcome!=="recorded"){
            setPlanNotice("Последовательность остановлена: новая видеопроба не подтверждена. Сохранённые результаты не удалены.");return;

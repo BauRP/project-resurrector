@@ -371,3 +371,31 @@ it("plans short cuts of long WAV sources as windows without a native decoder and
  expect(preparedAudioBytes(first)).toBe(32000);expect(preparedAudioBytes(second)).toBe(32000);
  expect(await readWindowedWavAudio(plan.windowed,2,4,audio,50000,guard)).toEqual([]);
 });
+
+
+it("prepares short compressed trims through bounded native PCM when a full browser decode exceeds memory",async()=>{
+ const frames=800000,rate=8000;
+ const release=vi.fn(async()=>{});
+ const read=vi.fn(async(start:number,end:number)=>{
+  const bytes=new ArrayBuffer(end-start),view=new DataView(bytes);
+  for(let i=0;i<bytes.byteLength;i+=2)view.setInt16(i,8192,true);
+  return bytes;
+ });
+ const open=vi.fn(async()=>({size:frames*2,frames,rate,channels:1,read,release}));
+ const decodeAudioData=vi.fn();
+ const audio={sampleRate:48000,decodeAudioData,createBuffer:(channels:number,n:number,r:number)=>{
+  const data=Array.from({length:channels},()=>new Float32Array(n));
+  return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;
+ }} as unknown as AudioContext;
+ const blob=new Blob(["compressed"],{type:"audio/mpeg"});
+ const parts=[{mediaId:"long",start:0,in:2,out:3},{mediaId:"long",start:4,in:2,out:3}];
+ const result=await prepareSequentialAudio(parts,async()=>({blob,duration:100}),audio,async task=>task,{open,close:()=>{}});
+ expect(open).toHaveBeenCalledTimes(1);
+ expect(decodeAudioData).not.toHaveBeenCalled();
+ expect(read).toHaveBeenCalledWith(32000,48000);
+ expect(read).toHaveBeenCalledTimes(1);
+ expect(result.map(x=>x.part.start)).toEqual([0,4]);
+ expect(result[0]?.buffer).toBe(result[1]?.buffer);
+ expect(result[0]?.buffer.getChannelData(0)[0]).toBe(.25);
+ expect(release).toHaveBeenCalledTimes(1);
+});
