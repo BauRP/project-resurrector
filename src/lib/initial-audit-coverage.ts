@@ -242,6 +242,13 @@ export function archivedMp4DecodeCandidates(passport:CameraAuditCheckpoint,histo
  });
  return eligible.sort((a,b)=>b.checkedAt-a.checkedAt).filter((row,i,all)=>all.findIndex(x=>x.captureId===row.captureId)===i);
 }
+/** Independent three-position editor sampling, even before a short export
+ * exists. Full decoder proof is a separate stage, not editor seek evidence. */
+export function archivedMp4SamplingCandidates(passport:CameraAuditCheckpoint,history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
+ editors:readonly DiagnosticEditorObservation[]):DiagnosticEditorObservation[]{
+ return archivedMp4DecodeCandidates(passport,history,modes.filter(m=>!m.editorThreePositions),editors,[])
+  .filter(x=>x.verifiedSeekFrames!==2);
+}
 export function pendingArchivedMp4Modes(passport:CameraAuditCheckpoint,history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
  editors:readonly DiagnosticEditorObservation[],proofs:readonly DiagnosticFrameDecodeProof[],limit=3):DiagnosticEditorObservation[]{
  return distinctSavedDiagnosticModes(archivedMp4DecodeCandidates(passport,history,modes,editors,proofs),x=>x,limit);

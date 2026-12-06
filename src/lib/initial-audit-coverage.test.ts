@@ -1,4 +1,4 @@
-import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed,archivedMp4DecodeCandidates,unfinishedFullDecodeCandidates} from "./initial-audit-coverage";
+import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed,archivedMp4DecodeCandidates,unfinishedFullDecodeCandidates,archivedMp4SamplingCandidates} from "./initial-audit-coverage";
 import {auditFullMp4Modes} from "./initial-audit-coverage";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes,availableDistinctSavedDiagnosticModes} from "./initial-audit-coverage";
@@ -409,4 +409,20 @@ it("keeps alternatives until full-decoder file availability is known and indepen
  expect(unfinishedFullDecodeCandidates(checked,true)).toEqual([]);
  expect(unfinishedFullDecodeCandidates(checked,false)).toHaveLength(2);
  expect(pendingFullDecodeBatch(checked)[0]?.editor.captureId).toBe(1);
+});
+
+it("resumes independent three-position MP4 editor sampling before any export and skips already sampled modes",async()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true},{...row,diagnosticClip:true,captureId:2,savedAt:200}]};
+ const older={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const newer={...older,captureId:2,checkedAt:210,durationSeconds:null};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[older,newer],[]);
+ const candidates=archivedMp4SamplingCandidates(passport,history,modes,[older,newer]);
+ expect(candidates).toEqual([newer,older]);
+ expect(await availableDistinctSavedDiagnosticModes(candidates,x=>x,3,async x=>x.captureId===1,()=>true)).toEqual([older]);
+ const sampled={...older,verifiedSeekFrames:2};
+ const completed=auditPipelineModes(passport,history,modes,[sampled,newer],[]);
+ expect(completed[0]?.editorThreePositions).toBe(true);
+ expect(completed[0]?.exportVerified).toBe(false);
+ expect(archivedMp4SamplingCandidates(passport,history,completed,[sampled,newer])).toEqual([]);
+ expect(archivedMp4SamplingCandidates(passport,history,modes,[{...older,bytes:2048}])).toEqual([]);
 });

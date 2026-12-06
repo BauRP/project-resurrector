@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import { nativeCapture, type NativeCaptureStatus, type NativeDiagnosticEditorSource } from "./native-capture";
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
 import { saveRecordedClip, readPersistedClip, sampledClipBytesMatch, type RecordedClip } from "./clip-persistence";
@@ -101,12 +102,12 @@ export async function refreshArchivedDiagnosticEditor(
  ensureActive(signal);
  if(!validObservation(prior))throw Error("Некорректная сохранённая диагностика");
  const id="native-diagnostic-"+prior.captureId;
- const clip=await deps.read(id);
+ const clip=await awaitEditorExportStep(deps.read(id),13500,signal,"Архивный MP4 не загрузился").catch(error=>{ensureActive(signal);throw error;});
  ensureActive(signal);
  if(clip.id!==id||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||
    clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)
    throw Error("Исходный диагностический клип изменён");
- const decoded=await deps.decode(clip.blob,signal);
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Три позиции MP4 не подтверждены").catch(error=>{ensureActive(signal);throw error;});
  ensureActive(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||
    decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||

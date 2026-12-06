@@ -1,3 +1,4 @@
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 import {readPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
@@ -65,11 +66,11 @@ export async function refreshDiagnosticExportSampling(row:DiagnosticExportObserv
  }):Promise<DiagnosticExportObservation>{
  active(signal);
  if(!row.outputClipId||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Сохранённый экспорт изменился");
- const clip=await deps.read(row.outputClipId);
+ const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Сохранённый WebM не загрузился");
  active(signal);
  if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||
  clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
- const decoded=await deps.decode(clip.blob,signal);
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Три позиции WebM не подтверждены");
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||decoded.width!==row.outputWidth||
  decoded.height!==row.outputHeight||decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||

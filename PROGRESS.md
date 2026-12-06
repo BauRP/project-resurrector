@@ -1,9 +1,9 @@
 # PROGRESS.md — MULTI-CAM POV | Актуальное состояние
 
 ## БЫСТРЫЙ СТАРТ — единая точка продолжения
-**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 160 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
+**Дата:** 2026-12-06. **Ветка:** `chatgpt/camera-audit-resume-20261118`. **Последний кодовый пакет:** 161 (CI PENDING). Этот раздел обновлять вместо создания нескольких конкурирующих текущих точек. Ниже архива — исходные требования, доказательства и вся история; старые статусы не являются текущими.
 
-**Последняя подтверждённая кодовая база:** `2e4a7886d03bcb92fece60ca8b719d1088f8c124`, [CI #2039](https://github.com/BauRP/project-resurrector/actions/runs/47600552051) SUCCESS, пакет 159 подтверждён. Пакет 160: А — availability-aware full MP4/WebM continuation and independent full WebM batch, single exact mode or up to three, skip historical completed stages, no capture/render/publication. В — streaming soundtrack checks actual speed and pitch capability before committing internal cuts; legacy supported flag, speed 1 without pitch flag, existing bounded native PCM fallback if eligible. Local NOT RUN, CI PENDING. Физическая приёмка и подпись отдельно. Engineering estimates accrue on implementation.
+**Последняя подтверждённая кодовая база:** `d36491a735b86d2cd23d19efb3529332f2d7287d`, [CI #2040](https://github.com/BauRP/project-resurrector/actions/runs/47665787505) SUCCESS, пакет 160 подтверждён. Пакет 161: independent sampled archived MP4 editor stage before WebM exists, exact mode or up to three distinct available modes, skips completed sampled stages, exact identity and durable verification. Bounded cancellable archived MP4/WebM sampling reads/decoder waits; no new capture/render/publication, same limits. Local NOT RUN, CI PENDING. Physical acceptance/signing separate. Engineering estimates accrue on implementation.
 
 ### Текущие показатели (формальные индексы и инженерные оценки, внутренние ID)
 | ID | Направление | Готовность | Остаток/состояние |
@@ -11,11 +11,11 @@
 | 1 | Обнаружение камер | 100% (43/43) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 3 | Баги и оптимизация | 99,99% | Инженерная оценка; остаток сложного монтажа/экспорта |
 | 6 | Android-планшеты | 100% (18/18) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
-| 5 | Полная диагностика камер | 92,00% | Инженерная оценка; остаток практической диагностики |
+| 5 | Полная диагностика камер | 92,50% | Инженерная оценка; остаток практической диагностики |
 | 2 | Раскладушки и мультидисплей | 100% (36/36) | Программный индекс закрыт; заморожено, кроме дефекта/зависимости |
 | 4 | ChatGPT Astra | 91,70% | Пауза, прирост 0, не развивать |
 
-Дельта пакета 160: №3 +0,00 п.п. (99,99% retained, streaming soundtrack compatibility improved; remaining complex export not declared complete); №5 +0,70 п.п. (availability-aware full chain and independent full WebM batch/single mode). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 159 SUCCESS, 160 PENDING.
+Дельта пакета 161: №3 +0,00 п.п.; №5 +0,50 п.п. (independent archived MP4 editor sampling and bounded cancellation for saved-file sampling). Инженерная оценка, не доля исходной матрицы. C/F=79/79, T=18/18, готово 3 из 5 активных. 160 SUCCESS, 161 PENDING.
 
 ### Конечная очередь работы — брать крупный связанный пакет
 | Очередь | Что закрывать | Следующее действие / доказательство |
@@ -35,7 +35,10 @@
 ### База ускорения (не пересчитывать каждый цикл)
 100 запусков 29.11–03.12 на момент анализа: 75 SUCCESS/24 FAIL/1 in progress, 75,76% успешных завершённых; ~235 минут машинного времени. Из 8 изученных FAIL: 4 strict TS, 4 тесты/импорты/синтаксис/окружение. Цели 90–95% успешных CI, 30–50% меньше повторной работы, 1,5–2× скорость закрытия требований; измерять на сопоставимых интервалах, не объявлять достигнутыми без данных.
 
-### Последний кодовый пакет — 160
+### Последний кодовый пакет — 161
+2026-12-06: #2040 SUCCESS. А: archivedMp4SamplingCandidates derives independent editor seek stage from exact planned durable MP4 imports, skips sampled modes, retains accessible alternate captures before consent. NativeRecordingPanel reuses existing ownership, cancellation, exact row and 45s per-file budget, one or up to three modes, no capture/render/publication. Archived MP4/WebM sampled decoder/storage waits are bounded and cancellation-aware, diagnostic error wording retained. Targeted functional regression. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 92.50% (+0.50); Main/Astra/AGENTS2/resource limits unchanged. Next: confirm CI and continue A/В.
+
+### Предыдущий кодовый пакет — 160
 2026-12-06: #2039 SUCCESS. А: unfinishedFullDecodeCandidates excludes modes with completed exact requested stages while retaining alternate captures for bounded pre-consent file availability scan; single mode and up to three distinct modes; independent WebM-only operation does not decode MP4, same ownership, 180s overall deadline and exact output identity, no new capture/render/publication. В: streaming audio now accepts existing legacy pitch flag, speed 1 requires no pitch flag, unsupported requested speed/pitch fails before committing internal cuts and reuses existing eligible native PCM fallback. Targeted diagnostic regression and extended existing pitch test. Local NOT RUN, CI PENDING. №3 99.99% (+0.00), №5 92.00% (+0.70). Main/Astra/AGENTS2/limits unchanged. Next: confirm CI, continue remaining A/В.
 
 ### Предыдущий кодовый пакет — 159
