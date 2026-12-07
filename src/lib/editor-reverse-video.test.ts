@@ -415,3 +415,15 @@ it("batches only the intersecting audio ranges rather than charging the entire p
  expect(windowAudioBatchEnd(windows,0,budget,overlap)).toBeLessThan(30);
  expect(windowAudioBatchEnd(windows,0,0,[{mediaId:"later",start:5,in:0,out:1}])).toBe(30);
 });
+
+
+it("groups small 4K windows using the actual WAV format without increasing PCM budget",()=>{
+ const windows=reverseFrameWindows(3840,2160,30,2,false);
+ const part={mediaId:"mono",start:0,in:0,out:2};
+ const budget=512*1024;
+ const conservative=windowAudioBatchEnd(windows,0,budget,[part]);
+ const actual=windowAudioBatchEnd(windows,0,budget,[part],(a,b)=>Math.ceil((b-a)*8000)*4+262144);
+ expect(conservative).toBeLessThan(30);
+ expect(actual).toBe(30);
+ expect(windowAudioBatchEnd(windows,30,budget,[part],(a,b)=>Math.ceil((b-a)*8000)*4+262144)).toBe(60);
+});

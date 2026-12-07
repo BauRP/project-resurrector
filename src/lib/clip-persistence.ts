@@ -231,6 +231,7 @@ export async function readPersistedClip(clipId: string): Promise<RecordedClip> {
           result.onsuccess = () => {
             if (finished) return;
             const stored: unknown = result.result;
+            if (stored === undefined) { failed = "Сохранённый видеоклип не найден"; return; }
             if (!stored || typeof stored !== "object" ||
                 (stored as RecordedClip).id !== clipId ||
                 !((stored as RecordedClip).blob instanceof Blob) ||
@@ -250,4 +251,14 @@ export async function readPersistedClip(clipId: string): Promise<RecordedClip> {
       };
     } catch (error) { settle(undefined, error); }
   });
+}
+
+
+/** An absent IndexedDB key differs from corruption, a locked store or a
+ * failed transaction. Only the first case permits trying another original. */
+export async function readOptionalPersistedClip(id:string,read:(id:string)=>Promise<RecordedClip>=readPersistedClip):Promise<RecordedClip|null>{
+ try{return await read(id);}catch(error){
+  if(error instanceof Error&&error.message==="Сохранённый видеоклип не найден")return null;
+  throw error;
+ }
 }

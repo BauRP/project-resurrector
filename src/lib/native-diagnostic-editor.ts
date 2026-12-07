@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import {awaitEditorExportStep} from "./editor-export-deadline";
 import { nativeCapture, type NativeCaptureStatus, type NativeDiagnosticEditorSource } from "./native-capture";
 import { nativeRecordedModeEvidence } from "./native-recorded-mode-evidence";
-import { saveRecordedClip, readPersistedClip, sampledClipBytesMatch, type RecordedClip } from "./clip-persistence";
+import { saveRecordedClip, readPersistedClip, readOptionalPersistedClip, sampledClipBytesMatch, type RecordedClip } from "./clip-persistence";
 import { verifyDecodedVideoBlob, type DecodedVideoEvidence } from "./clip-playback";
 import { MAX_DIAGNOSTIC_EDITOR_BYTES, EDITOR_OBSERVATION_KEY, validObservation, readDiagnosticEditorObservations, compatibleDiagnosticSourceDuration, type DiagnosticEditorObservation } from "./diagnostic-media-observations";
 export { MAX_DIAGNOSTIC_EDITOR_BYTES, readDiagnosticEditorObservations, type DiagnosticEditorObservation } from "./diagnostic-media-observations";
@@ -112,12 +112,7 @@ export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,sign
   return imported;
  }
  if(!validObservation(prior)||prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||prior.fps!==status.fps||prior.bytes!==status.savedBytes)throw Error("Сохранённая диагностика относится к другому исходному клипу");
- const clip=await awaitEditorExportStep(deps.read("native-diagnostic-"+prior.captureId).catch(error=>{
-  // Only an explicit missing record permits the add-only import fallback.
-  // A locked database or read error is not evidence that the clip is absent.
-  if(error instanceof Error&&error.message==="Сохранённый видеоклип не найден")return null;
-  throw error;
- }),13500,signal,"Сохранённый MP4 не загрузился");
+ const clip=await awaitEditorExportStep(readOptionalPersistedClip("native-diagnostic-"+prior.captureId,deps.read),13500,signal,"Сохранённый MP4 не загрузился");
  ensureActive(signal);
  if(!clip){
   const imported=await deps.importClip(status,signal);ensureActive(signal);

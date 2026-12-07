@@ -1,7 +1,7 @@
 import {awaitEditorExportStep} from "./editor-export-deadline";
 import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, consistentDiagnosticExports, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
-import {readPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
+import {readPersistedClip,readOptionalPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
 import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback";
 import {planSimpleVideoRender,renderSimpleVideoWebm,type SimpleRenderPlan} from "./editor-webm-render";
 import type {EditorExportConfig,EditorRenderResult} from "./editor-render-bridge";
@@ -100,10 +100,7 @@ export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,sig
   .sort((a,b)=>Number(requireThreePositions&&b.verifiedSeekFrames===2)-Number(requireThreePositions&&a.verifiedSeekFrames===2)||b.checkedAt-a.checkedAt);
  for(const candidate of candidates){
   active(signal);
-  const clip=await awaitEditorExportStep(deps.read(candidate.outputClipId!).catch(error=>{
-   if(error instanceof Error&&error.message==="Сохранённый видеоклип не найден")return null;
-   throw error;
-  }),13500,signal,"Сохранённый WebM не загрузился");
+  const clip=await awaitEditorExportStep(readOptionalPersistedClip(candidate.outputClipId!,deps.read),13500,signal,"Сохранённый WebM не загрузился");
   active(signal);
   if(!clip||clip.id!==candidate.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==candidate.outputBytes)continue;
   if(!deps.observations().some(x=>sameDiagnosticExportFile(x,candidate)))throw Error("Сохранённый экспорт изменился");

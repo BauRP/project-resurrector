@@ -6,7 +6,7 @@ import {awaitEditorExportStep} from "./editor-export-deadline";
 import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
 import {editorOutputContainer,verifyEditorOutputContainer} from "./editor-output-container";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,windowedWavPart,recoverSequentialAudioSource,createSequentialAudioSourceCache,type SequentialAudioPart,type SequentialAudioLoader} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,windowedPcmIntervalBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,windowedWavPart,recoverSequentialAudioSource,createSequentialAudioSourceCache,type SequentialAudioPart,type SequentialAudioLoader} from "./editor-sequential-audio";
 import {releaseExportColor,assertExportColorBudget,validateExportColor} from "./editor-render-color";
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
@@ -219,11 +219,12 @@ export function windowExportDeadline(duration:number):number{
  * Worst-case native PCM is stereo 192kHz; four-times tempo input plus
  * one read chunk are transient. If the reserve does not fit, use the
  * unchanged single-video-window path rather than enlarging memory. */
-export function windowAudioBatchEnd(windows:readonly ReverseFrameWindow[],index:number,available:number,sources:number|readonly SequentialAudioPart[]):number{
+export function windowAudioBatchEnd(windows:readonly ReverseFrameWindow[],index:number,available:number,sources:number|readonly SequentialAudioPart[],intervalBytes?:(start:number,end:number)=>number):number{
  const first=windows[index];if(!first)throw Error("Нет монтажного блока.");
  if(!Number.isFinite(available)||available<0||
     (typeof sources==="number"?(!Number.isSafeInteger(sources)||sources<=0):sources.length===0))return index+1;
  const reserve=(finish:number)=>{
+  if(intervalBytes)return intervalBytes(first.startTime,finish);
   const duration=finish-first.startTime;
   if(typeof sources==="number")return (Math.ceil(duration*192000)+2)*(sources+4)*8+262144;
   let output=0,scratch=0;
@@ -425,7 +426,8 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
    // Decode only this block while capture is paused; do not record I/O time.
    if(block>=preparedWindowEnd){
     blockAudio=[];
-    preparedWindowEnd=windowAudioBatchEnd(plan.windows,block,availablePcm,windowedParts);
+    preparedWindowEnd=windowAudioBatchEnd(plan.windows,block,availablePcm,windowedParts,
+      (start,end)=>windowedPcmIntervalBytes(wavSources.windowed,start,end));
     const audioEnd=plan.windows[preparedWindowEnd-1]!.endTime;
     blockAudio=await readWindowedWavAudio(wavSources.windowed,window.startTime,audioEnd,mixer,availablePcm,guard);
    }

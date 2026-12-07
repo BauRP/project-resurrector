@@ -519,9 +519,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const scanTimer=window.setTimeout(()=>scan.abort(),45000);
        let queue:typeof pairs;
        try{
-         const [{readPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
+         const [{readOptionalPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
            import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
-         const read=(id:string)=>awaitEditorExportStep(readPersistedClip(id).catch(()=>null),13500,scan.signal,"Сохранённый клип не загрузился");
+         const read=(id:string)=>awaitEditorExportStep(readOptionalPersistedClip(id),13500,scan.signal,"Сохранённый клип не загрузился");
          queue=await availableDistinctSavedDiagnosticModes(pairs,p=>p.editor,requestedCount,async p=>{
            // Only files whose sampled stage remains unfinished need to
            // be reopened. Retained historical proof needs no second read.
@@ -597,14 +597,14 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const readArchived=()=>archivedDiagnosticExportCandidates(history,readModes(history,selection.camera),readDiagnosticEditorObservations(),requireThreePositions,true);
        const archived=archivedDiagnosticExportCandidates(history,scopedModes,readDiagnosticEditorObservations(),requireThreePositions,true);
        if(archived.length&&allowed()){
-         const [{readPersistedClip},{matchesImportedDiagnosticClip,runDiagnosticExport}]=await Promise.all([
+         const [{readOptionalPersistedClip},{matchesImportedDiagnosticClip,resumeDiagnosticExport}]=await Promise.all([
            import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
          const scan=new AbortController();editorTrial.current=scan;
          const scanTimer=window.setTimeout(()=>scan.abort(),45000);
          let queue:typeof archived;
          try{
            queue=await availableDistinctSavedDiagnosticModes(archived,row=>row,Math.max(1,requestedCount),async row=>{
-             const clip=await awaitEditorExportStep(readPersistedClip("native-diagnostic-"+row.captureId).catch(()=>null),13500,scan.signal,"Архивный клип не загрузился");
+             const clip=await awaitEditorExportStep(readOptionalPersistedClip("native-diagnostic-"+row.captureId),13500,scan.signal,"Архивный клип не загрузился");
              return clip!==null&&matchesImportedDiagnosticClip(clip,row);
            },()=>allowed()&&!scan.signal.aborted);
          }catch{
@@ -644,7 +644,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
                    editor=await refreshArchivedDiagnosticEditor(row,controller.signal,undefined,requireThreePositions);
                    await check();
                  }
-                 const proof=await runDiagnosticExport(editor,controller.signal,n=>{if(mounted.current)setEditorTrialNotice(prefix+"экспорт "+n+"%");});
+                 const proof=await resumeDiagnosticExport(editor,controller.signal,n=>{if(mounted.current)setEditorTrialNotice(prefix+"экспорт "+n+"%");},requireThreePositions);
                  if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
                  const updated=readModes(history,selection.camera);
                  if(mounted.current)setPlanModes(updated);
@@ -911,12 +911,12 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const row=requestedId===undefined?null:selectedDiagnosticDownload(rows,requestedId);
      let queue:typeof rows;
      if(requestedId===undefined){
-       const {readPersistedClip}=await import("@/lib/clip-persistence");
+       const {readOptionalPersistedClip}=await import("@/lib/clip-persistence");
        const scanTimer=window.setTimeout(()=>controller.abort(),45000);
        try{
          queue=await availableDiagnosticDownloadBatch(rows,async candidate=>{
            if(!candidate.outputClipId)return false;
-           const clip=await awaitEditorExportStep(readPersistedClip(candidate.outputClipId).catch(()=>null),13500,controller.signal,"Сохранённый WebM не загрузился");
+           const clip=await awaitEditorExportStep(readOptionalPersistedClip(candidate.outputClipId),13500,controller.signal,"Сохранённый WebM не загрузился");
            return clip!==null&&matchesDiagnosticDownloadClip(clip,candidate);
          },active);
        }finally{window.clearTimeout(scanTimer);}
@@ -1049,11 +1049,11 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const scanTimer=window.setTimeout(()=>controller.abort(),45000);
      let queue:typeof candidates;
      try{
-       const [{readPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
+       const [{readOptionalPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
          import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
        queue=await availableDistinctSavedDiagnosticModes(candidates,x=>x,mode?1:3,async row=>{
          if(!sampleOnly&&nativeMatches(sourceStatus,row))return true;
-         const clip=await awaitEditorExportStep(readPersistedClip("native-diagnostic-"+row.captureId).catch(()=>null),13500,controller.signal,"Архивный MP4 не загрузился");
+         const clip=await awaitEditorExportStep(readOptionalPersistedClip("native-diagnostic-"+row.captureId),13500,controller.signal,"Архивный MP4 не загрузился");
          return clip!==null&&matchesImportedDiagnosticClip(clip,row);
        },active);
      }finally{window.clearTimeout(scanTimer);}
@@ -1154,9 +1154,9 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const candidates=readPairs(scope);
      const unfinished=sampleOnly?unfinishedWebmSamplingCandidates(candidates,scope):unfinishedFullDecodeCandidates(candidates,webmOnly);
      const sourceStatus=await check();
-     const [{readPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
+     const [{readOptionalPersistedClip},{matchesImportedDiagnosticClip}]=await Promise.all([
        import("@/lib/clip-persistence"),import("@/lib/native-diagnostic-export")]);
-     const read=(id:string)=>awaitEditorExportStep(readPersistedClip(id).catch(()=>null),13500,controller.signal,"Сохранённый файл не загрузился");
+     const read=(id:string)=>awaitEditorExportStep(readOptionalPersistedClip(id),13500,controller.signal,"Сохранённый файл не загрузился");
      const nativeMatches=(latest:Status,p:typeof candidates[number])=>eligibleDiagnosticEditorClip(latest)&&latest.captureId===p.editor.captureId&&latest.savedBytes===p.editor.bytes&&latest.cameraId===p.editor.cameraId&&latest.width===p.editor.width&&latest.height===p.editor.height&&latest.fps===p.editor.fps;
      const queue=await availableDistinctSavedDiagnosticModes(unfinished,p=>p.editor,mode?1:3,async p=>{
        if(!sampleOnly&&!webmOnly&&!p.mp4Done&&!nativeMatches(sourceStatus,p)){

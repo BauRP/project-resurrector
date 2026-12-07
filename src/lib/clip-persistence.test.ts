@@ -121,3 +121,12 @@ describe("non-destructive video persistence policy", () => {
     }
   });
 });
+
+
+it("distinguishes an absent saved clip from unreadable or damaged storage",async()=>{
+ const {readOptionalPersistedClip}=await import("./clip-persistence");
+ expect(await readOptionalPersistedClip("missing",async()=>{throw Error("Сохранённый видеоклип не найден");})).toBeNull();
+ for(const message of ["Медиатека заблокирована","Сохранённый видеоклип отсутствует или повреждён","Ошибка транзакции чтения клипа"]){
+  await expect(readOptionalPersistedClip("same",async()=>{throw Error(message);})).rejects.toThrow(message);
+ }
+});
