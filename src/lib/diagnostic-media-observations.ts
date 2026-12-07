@@ -174,3 +174,18 @@ export function recordDiagnosticDownloadVerification(row:DiagnosticExportObserva
   return true;
  }catch{return false;}
 }
+
+/** Refine only an explicitly unknown output duration after decoding the
+ * same saved file against its exact source trim. Do not change its ID,
+ * original chronology or historical publication receipt. */
+export function recordRecoveredDiagnosticExportDuration(row:DiagnosticExportObservation,source:DiagnosticEditorObservation,duration:number,seekFrames?:number):DiagnosticExportObservation|null{
+ if(!validObservation(source)||!validExportObservation(row)||row.durationSeconds!==null||row.captureId!==source.captureId||row.cameraId!==source.cameraId||row.width!==source.width||row.height!==source.height||row.fps!==source.fps||row.checkedAt<source.checkedAt||!diagnosticExportDurationMatches(source.durationSeconds,duration))return null;
+ try{
+  const rows=readDiagnosticExportObservations();
+  const index=rows.findIndex(x=>sameDiagnosticExportFile(x,row));
+  if(index<0)return null;
+  const updated:DiagnosticExportObservation={...rows[index]!,durationSeconds:duration,verifiedSeekFrames:seekFrames??0};
+  if(!validExportObservation(updated))return null;
+  rows[index]=updated;localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify(rows));return updated;
+ }catch{return null;}
+}

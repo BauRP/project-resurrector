@@ -214,3 +214,18 @@ it("never omits an audio-only window when the native decoder returns no PCM",asy
  await expect(readWindowedWavAudio(plan.windowed,0,1,audio,1024*1024,guard)).rejects.toThrow("Звук не подтверждён");
  expect(createBuffer).not.toHaveBeenCalled();
 });
+
+
+it("routes a large reversed trim directly to compact native PCM when a whole decode plus reverse copy cannot fit",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"audio/mpeg"});
+ const guard=async<T>(task:Promise<T>)=>task;
+ const decodeAudioData=vi.fn(async()=>{throw Error("whole decode must not run");});
+ const audio={sampleRate:48000,decodeAudioData,createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const read=vi.fn(async(a:number,b:number)=>new ArrayBuffer(b-a));
+ const release=vi.fn(async()=>{}),open=vi.fn(async()=>({size:640000,frames:320000,rate:8000,channels:1,read,release}));
+ const part={mediaId:"long-reverse",start:0,in:2,out:34,reverse:true};
+ const rows=await prepareSequentialAudio([part],async()=>({blob,duration:40}),audio,guard,{open,close:()=>{}});
+ expect(decodeAudioData).not.toHaveBeenCalled();expect(open).toHaveBeenCalledTimes(1);
+ expect(rows[0]?.buffer.length).toBe(256000);expect(rows[0]?.part.out).toBe(32);
+ expect(release).toHaveBeenCalledTimes(1);
+});

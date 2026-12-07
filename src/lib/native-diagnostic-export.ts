@@ -1,5 +1,5 @@
 import {awaitEditorExportStep} from "./editor-export-deadline";
-import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, consistentDiagnosticExports, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
+import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, consistentDiagnosticExports, recordDiagnosticExportSampling, recordRecoveredDiagnosticExportDuration, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 import {readPersistedClip,readOptionalPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
 import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback";
@@ -88,24 +88,45 @@ export async function refreshDiagnosticExportSampling(row:DiagnosticExportObserv
 }
 
 
+/** Recover a legacy WebM's unknown duration from its actual retained
+ * bytes, with the source trim as a constraint, not a guessed duration. */
+export async function recoverDiagnosticExportDuration(row:DiagnosticExportObservation,source:DiagnosticEditorObservation,signal:AbortSignal,requireThreePositions=false,
+ deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
+ read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true)
+ }):Promise<DiagnosticExportObservation>{
+ active(signal);
+ if(row.durationSeconds!==null||!row.outputClipId||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Сохранённый экспорт изменился");
+ const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Сохранённый WebM не загрузился");
+ active(signal);
+ if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Длительность WebM не подтверждена");
+ active(signal);
+ if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds)||(requireThreePositions&&decoded.verifiedSeekFrames!==2))throw Error("Длительность или позиции WebM не подтверждены");
+ const updated=recordRecoveredDiagnosticExportDuration(row,source,decoded.durationSeconds,decoded.verifiedSeekFrames);
+ if(!updated)throw Error("Результат экспорта изменился");
+ return updated;
+}
+
 /** Resume an authorized chain using retained evidence and a real available
  * WebM before allocating another renderer. An explicit new-export action
  * still calls runDiagnosticExport directly. */
 export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void,requireThreePositions=false,
- deps:{observations:()=>DiagnosticExportObservation[];read:(id:string)=>Promise<RecordedClip>;render:(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void)=>Promise<DiagnosticExportObservation>;refresh:(row:DiagnosticExportObservation,signal:AbortSignal)=>Promise<DiagnosticExportObservation>}={
- observations:readDiagnosticExportObservations,read:readPersistedClip,render:runDiagnosticExport,refresh:refreshDiagnosticExportSampling
+ deps:{observations:()=>DiagnosticExportObservation[];read:(id:string)=>Promise<RecordedClip>;render:(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void)=>Promise<DiagnosticExportObservation>;refresh:(row:DiagnosticExportObservation,signal:AbortSignal)=>Promise<DiagnosticExportObservation>;recover?:(row:DiagnosticExportObservation,source:DiagnosticEditorObservation,signal:AbortSignal,three:boolean)=>Promise<DiagnosticExportObservation>}={
+ observations:readDiagnosticExportObservations,read:readPersistedClip,render:runDiagnosticExport,refresh:refreshDiagnosticExportSampling,recover:recoverDiagnosticExportDuration
  }):Promise<DiagnosticExportObservation>{
  active(signal);
- const candidates=consistentDiagnosticExports(deps.observations()).filter(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.checkedAt>=row.checkedAt&&!!x.outputClipId&&diagnosticExportDurationMatches(row.durationSeconds,x.durationSeconds))
-  .sort((a,b)=>Number(requireThreePositions&&b.verifiedSeekFrames===2)-Number(requireThreePositions&&a.verifiedSeekFrames===2)||b.checkedAt-a.checkedAt);
+ const candidates=consistentDiagnosticExports(deps.observations()).filter(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.checkedAt>=row.checkedAt&&!!x.outputClipId&&(diagnosticExportDurationMatches(row.durationSeconds,x.durationSeconds)||(x.durationSeconds===null&&diagnosticExpectedExportDuration(row.durationSeconds)!==null)))
+  .sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||Number(requireThreePositions&&b.verifiedSeekFrames===2)-Number(requireThreePositions&&a.verifiedSeekFrames===2)||b.checkedAt-a.checkedAt);
  for(const candidate of candidates){
   active(signal);
   const clip=await awaitEditorExportStep(readOptionalPersistedClip(candidate.outputClipId!,deps.read),13500,signal,"Сохранённый WebM не загрузился");
   active(signal);
   if(!clip||clip.id!==candidate.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==candidate.outputBytes)continue;
   if(!deps.observations().some(x=>sameDiagnosticExportFile(x,candidate)))throw Error("Сохранённый экспорт изменился");
-  const result=requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
-  active(signal);progress(100);return result;
+  const result=candidate.durationSeconds===null?await (deps.recover??recoverDiagnosticExportDuration)(candidate,row,signal,requireThreePositions):requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
+  active(signal);
+  if(!diagnosticExportDurationMatches(row.durationSeconds,result.durationSeconds)||result.captureId!==candidate.captureId||result.outputClipId!==candidate.outputClipId||result.checkedAt!==candidate.checkedAt||result.outputBytes!==candidate.outputBytes)throw Error("Результат экспорта изменился");
+  progress(100);return result;
  }
  active(signal);
  return deps.render(row,signal,progress);

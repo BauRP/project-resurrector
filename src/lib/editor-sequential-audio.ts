@@ -478,6 +478,17 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    const source=await guarded(load(part.mediaId),13500,"Звуковой клип не загрузился");
    const estimated=source.duration*audio.sampleRate*2*4;
    if(!/^(audio|video)\//i.test(source.blob.type))throw Error("Звуковой клип недоступен.");
+   // A reverse-only or mixed source can fit as whole PCM but exceed
+   // the peak budget when a second reversed sample range is allocated.
+   // Route directly to compact native trims rather than decode twice.
+   const reverseRanges=new Map<string,number>();
+   for(const row of group)if(row.part.reverse){
+    const p=row.part;
+    const key=JSON.stringify([p.in,p.out]);
+    reverseRanges.set(key,(Math.ceil((p.out-p.in)*audio.sampleRate)+2)*8);
+   }
+   const reverseReserve=[...reverseRanges.values()].reduce((n,v)=>n+v,0);
+   if(native&&reverseReserve>0&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES&&used+estimated+reverseReserve>MAX_SEQUENTIAL_PCM_BYTES&&canDecodeWaveformInMemory(source.blob.size,source.duration)&&await compactNative(source))break;
    if(!canDecodeWaveformInMemory(source.blob.size,source.duration)||!Number.isFinite(estimated)||used+estimated>MAX_SEQUENTIAL_PCM_BYTES){
     const wav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type)
      ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
