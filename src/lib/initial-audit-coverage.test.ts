@@ -84,6 +84,12 @@ it("offers only retained, compatible editor clips for an unfinished archived exp
  const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
  const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[ed],[]);
  expect(archivedDiagnosticExportCandidates(history,modes,[ed])).toEqual([ed]);
+ const unknown={...ed,durationSeconds:null};
+ expect(archivedDiagnosticExportCandidates(history,modes,[unknown])).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[unknown],false,true)).toEqual([unknown]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[unknown],true,true)).toEqual([unknown]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...unknown,bytes:99999}],false,true)).toEqual([]);
+ expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,durationSeconds:12}],false,true)).toEqual([]);
  expect(archivedDiagnosticExportCandidates(history,modes,[ed],true)).toEqual([]);
  expect(archivedDiagnosticExportCandidates(history,modes,[ed],true,true)).toEqual([ed]);
  expect(archivedDiagnosticExportCandidates(history,modes,[{...ed,bytes:99999}],true,true)).toEqual([]);
@@ -475,4 +481,25 @@ it("requires the exact durable journal and independent complete sample count bef
  expect(matchesDurableMp4Decode(history,{...proof,bytes:100001})).toBe(false);
  expect(matchesDurableMp4Decode({...history,entries:[]},proof)).toBe(false);
  expect(matchesDurableMp4Decode({...history,entries:[journal,{...journal,mp4TimelineSamples:119}]},proof)).toBe(false);
+});
+
+
+it("resumes an older accessible WebM of the exact same MP4 before requesting a fresh render",async()=>{
+ const journal={...row,diagnosticClip:true};
+ const history={...h,entries:[journal]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const older={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const newer={...older,checkedAt:125,outputClipId:"native-diagnostic-export-1-125"};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[older,newer]);
+  const samples=linkedDiagnosticRecheckCandidates(history,modes,[editor],[older,newer],true);
+ expect(samples.map(p=>p.output)).toEqual([newer,older]);
+ const sampled=await availableDistinctSavedDiagnosticModes(samples,p=>p.editor,1,async p=>p.output.outputClipId===older.outputClipId,()=>true);
+ expect(sampled[0]?.output).toEqual(older);
+ const full=fullDecodeCandidates(history,modes,[editor],[older,newer],[],[],true);
+ expect(full.map(p=>p.output)).toEqual([newer,older]);
+ const chosen=await availableDistinctSavedDiagnosticModes(unfinishedFullDecodeCandidates(full,true),p=>p.editor,1,async p=>p.output.outputClipId===older.outputClipId,()=>true);
+ expect(chosen[0]?.output).toEqual(older);
+ const checked=fullDecodeCandidates(history,modes,[editor],[older,newer],[],[{output:older,frames:60,checkedAt:130}],true);
+ expect(unfinishedFullDecodeCandidates(checked,true)).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,[editor],[older,newer,{...older,outputBytes:8192}],[],[],true)).toEqual([]);
 });

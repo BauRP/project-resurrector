@@ -126,7 +126,9 @@ export function archivedDiagnosticExportCandidates(history:NativeAuditHistory,mo
  const result:DiagnosticEditorObservation[]=[];
  for(const editor of consistentDiagnosticEditors(editors)){
   if(conflicts.has(editor.captureId))continue;
-  if(editor.durationSeconds===null||editor.durationSeconds<.5||editor.durationSeconds>10||
+  // An explicitly authorized refresh can recover missing metadata from
+  // the original file. Known unsupported durations remain excluded.
+  if((editor.durationSeconds===null?!allowEditorRefresh:editor.durationSeconds<.5||editor.durationSeconds>10)||
     (requireThreePositions&&!allowEditorRefresh&&editor.verifiedSeekFrames!==2))continue;
   if(!pending.some(m=>m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
   const sameId=rows.filter(row=>row&&row["captureId"]===editor.captureId);
@@ -188,19 +190,25 @@ export async function availableDistinctSavedDiagnosticModes<T>(rows:readonly T[]
 /** Prefer two already saved files for the unfinished sampled chain. Exact
  * capture, mode, chronology and durable MP4 evidence must match. */
 export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],includeAlternates=false):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
  const candidates=archivedDiagnosticExportCandidates(history,modes,editors,true,true);
  const valid=consistentDiagnosticExports(exports);
  const result:{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]=[];
  for(const editor of candidates){
   const matching=valid.filter(x=>x.captureId===editor.captureId);
   if(matching.some(x=>x.cameraId!==editor.cameraId||x.width!==editor.width||x.height!==editor.height||x.fps!==editor.fps))continue;
-  const output=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
+  const outputs=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds))
-   .sort((a,b)=>b.checkedAt-a.checkedAt)[0];
-  if(!output||matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
-  if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
-  result.push({editor,output});
+   .sort((a,b)=>b.checkedAt-a.checkedAt);
+  // Preserve the ordinary coverage selector; a storage preflight may
+  // inspect alternative renders of the very same capture before consent.
+  const selected=includeAlternates?[...outputs].sort((a,b)=>Number(b.verifiedSeekFrames===2)-Number(a.verifiedSeekFrames===2)):outputs.slice(0,1);
+  for(const output of selected){
+   if(matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
+   if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
+   if(result.some(p=>p.editor.captureId===editor.captureId&&sameDiagnosticExportFile(p.output,output)))continue;
+   result.push({editor,output});
+  }
  }
  return result;
 }
@@ -293,7 +301,7 @@ export function pendingNativeMp4Mode(history:NativeAuditHistory,modes:readonly A
 
 export interface AuditFullDecodeCandidate {editor:DiagnosticEditorObservation;output:DiagnosticExportObservation;mp4Done:boolean;webmDone:boolean}
 export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[]):AuditFullDecodeCandidate[]{
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[],includeAlternates=false):AuditFullDecodeCandidate[]{
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  const result:AuditFullDecodeCandidate[]=[];
@@ -309,17 +317,21 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   // An independent later render must not erase the proof of an older
   // retained output of this exact capture. Prefer the already decoded
   // linked file, otherwise keep the newest valid output as before.
-  const output=outputs.find(x=>!!matchingWebmDecodeProof(x,webm))??outputs[0];
-  if(!output||related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
+  const preferred=outputs.find(x=>!!matchingWebmDecodeProof(x,webm))??outputs[0];
+  const selected=includeAlternates?outputs:preferred?[preferred]:[];
   const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&agreesWithCaptureTimeline(rows,editor.captureId,x.submitted));
-  result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
+  for(const output of selected){
+   if(related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
+   result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
+  }
  }
  // Prioritize a chain with one stage already completed: resume its
  // remaining decoder instead of starting both on another saved capture.
  // Completed pairs stay available for coverage, but are last in the queue.
  const priority=(x:AuditFullDecodeCandidate)=>x.mp4Done&&x.webmDone?2:x.mp4Done||x.webmDone?0:1;
- return result.sort((a,b)=>priority(a)-priority(b)||b.editor.checkedAt-a.editor.checkedAt).filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId)===i);
+ return result.sort((a,b)=>priority(a)-priority(b)||b.editor.checkedAt-a.editor.checkedAt)
+  .filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId&&(!includeAlternates||sameDiagnosticExportFile(y.output,x.output)))===i);
 }
 /** Select a bounded read-only batch of distinct unfinished modes. A mode
  * with any completed linked pair is already done; never reopen its files

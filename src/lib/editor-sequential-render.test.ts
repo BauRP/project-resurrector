@@ -350,3 +350,14 @@ it("keeps streaming metadata and audio-node failures inside the eligible native 
  expect(preparation.slice(fallback)).toContain("track.node?.disconnect()");
  expect(preparation.slice(fallback)).toContain("continue;");
 });
+
+
+it("subdivides only PCM intervals that exceed the actual remaining budget while retaining both video layers",()=>{
+ const plan=planSequentialVideoRender([{...one,out:8},{...one,mediaId:"upper",track:2,out:8}],[],0,{},{});
+ const audio=[{mediaId:"music",start:0,in:0,out:4}];
+ const result=splitSequentialForWav(plan,audio,(start,end)=>end-start<=1);
+ expect(result.indices).toEqual([0,0,0,0,0]);
+ expect(result.plan.parts.map(p=>[p.timelineStart,p.timelineEnd,p.segment.in,p.segment.out,p.layer?.segment.in,p.layer?.segment.out])).toEqual([[0,1,0,1,0,1],[1,2,1,2,1,2],[2,3,2,3,2,3],[3,4,3,4,3,4],[4,8,4,8,4,8]]);
+ expect(plan.parts).toHaveLength(1);
+ expect(()=>splitSequentialForWav(plan,audio,()=>false)).toThrow("безопасный объём");
+});

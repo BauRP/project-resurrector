@@ -75,3 +75,17 @@ it("refuses contradictory decoded dimensions even if the source byte count match
  expect(completedDiagnosticPipeline(s,[rotated],[output])).toBe(true);
  expect(completedDiagnosticPipeline(s,[rotated,{...rotated,decodedWidth:1280,decodedHeight:720}],[output])).toBe(false);
 });
+
+
+it("interrupts an unresolved resource check without importing, rendering or accepting its late reply",async()=>{
+ const controller=new AbortController(),stage=vi.fn(),d=deps();
+ let reply!:(allowed:boolean)=>void;
+ d.canContinue.mockImplementationOnce(()=>new Promise<boolean>(resolve=>{reply=resolve;}));
+ const pending=runDiagnosticPipeline(status,controller.signal,stage,d);
+ controller.abort();
+ await expect(pending).rejects.toThrow("остановлена");
+ reply(true);
+ expect(d.importClip).not.toHaveBeenCalled();
+ expect(d.render).not.toHaveBeenCalled();
+ expect(stage).not.toHaveBeenCalled();
+});

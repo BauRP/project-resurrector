@@ -14,7 +14,7 @@ import { awaitEditorExportStep } from "./editor-export-deadline";
 import { canExportSegmentThrough, reachedExportTrimEnd, exportTrimStartAligned, exportLayersComplete } from "./editor-export-source-duration";
 import {EXTRA_SEQUENTIAL_TRANSITIONS,transitionGeometry,clipTransitionGeometry} from "./editor-sequential-transition-geometry";
 import {drawPerspectiveVideo} from "./editor-perspective-mesh";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,windowedPcmIntervalBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime,streamingAudioInSync,streamingAudioCutComplete,recoverSequentialAudioSource,createSequentialAudioSourceCache,type SequentialAudioPart,type WindowedWavSource,type SequentialAudioLoader,type PreparedSequentialAudio} from "./editor-sequential-audio";
 
 export interface SequentialPart {
   segment: SimpleVideoSegment;
@@ -60,13 +60,13 @@ export function splitSequentialForAudio(plan:SequentialRenderPlan,audio:Sequenti
 }
 /** Keep long PCM WAV reads bounded in the continuous renderer as well as
  * the frame-window renderer. Internal boundaries never modify the project. */
-export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly SequentialAudioPart[]):{plan:SequentialRenderPlan;indices:number[]}{
+export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly SequentialAudioPart[],fits:(start:number,end:number)=>boolean=()=>true):{plan:SequentialRenderPlan;indices:number[]}{
  const parts:SequentialPart[]=[],indices:number[]=[];
  for(let index=0;index<plan.parts.length;index++){
   const part=plan.parts[index]!,length=part.timelineEnd-part.timelineStart;
   const intersects=audio.some(a=>a.start<part.timelineEnd&&a.start+(a.out-a.in)/(a.speed??1)>part.timelineStart);
   const count=intersects?Math.max(1,Math.ceil(length/4)):1;
-  if(count===1){parts.push(part);indices.push(index);continue;}
+  if(count===1&&(!intersects||fits(part.timelineStart,part.timelineEnd))){parts.push(part);indices.push(index);continue;}
   const slice=(source:SequentialPart,start:number,end:number):SequentialPart=>({...source,segment:{...source.segment,start,in:source.segment.in+(start-source.timelineStart)*source.segment.speed,out:source.segment.in+(end-source.timelineStart)*source.segment.speed},timelineStart:start,timelineEnd:end});
   const boundary=(i:number)=>i===count?part.timelineEnd:part.timelineStart+length*i/count;
   const hasAudio=(i:number)=>audio.some(a=>a.start<boundary(i+1)&&a.start+(a.out-a.in)/(a.speed??1)>boundary(i));
@@ -76,8 +76,19 @@ export function splitSequentialForWav(plan:SequentialRenderPlan,audio:readonly S
    // loading or seek. Keep only the bounded blocks that actually mix PCM.
    if(!hasAudio(i))while(next<count&&!hasAudio(next))next++;
    const start=boundary(i),end=boundary(next);
-   const base=slice(part,start,end);if(part.layer)base.layer=slice(part.layer,start,end);
-   parts.push(base);indices.push(index);i=next;
+   const append=(a:number,b:number):void=>{
+    // Adapt to actual remaining PCM rather than rejecting a legal mix
+    // simply because the default four-second block is too large.
+    const audible=audio.some(p=>p.start<b&&p.start+(p.out-p.in)/(p.speed??1)>a);
+    if(audible&&!fits(a,b)){
+     if(b-a<.5-1e-8)throw Error("Звуковой блок превышает безопасный объём памяти.");
+     const middle=(a+b)/2;append(a,middle);append(middle,b);return;
+    }
+    if(parts.length>=80)throw Error("Слишком много внутренних звуковых блоков.");
+    const base=slice(part,a,b);if(part.layer)base.layer=slice(part.layer,a,b);
+    parts.push(base);indices.push(index);
+   };
+   append(start,end);i=next;
   }
  }
  if(parts.length>80)throw Error("Слишком много внутренних звуковых блоков.");
@@ -595,11 +606,11 @@ export async function renderSequentialVideoWebm(
       const candidates=[...aligned,...allAudio.filter(p=>!aligned.includes(p)&&!p.reverse)];
       const originalSources=sources,originalCount=plan.parts.length;
       let sourceIndices=plan.parts.map((_,i)=>i);
-      const loadAudio=audioLoader,loaded=new Map<string,SequentialAudioSource>();
+      const cachedAudio=createSequentialAudioSourceCache(async id=>recoverSequentialAudioSource(
+        await bounded(audioLoader(id),13500,"Звуковой клип не загрузился"),bounded));
       for(const candidate of candidates){
         if(soundtracks.length>=3)break;
-        let original=loaded.get(candidate.mediaId);
-        if(!original){original=await bounded(loadAudio(candidate.mediaId),13500,"Звуковой клип не загрузился");loaded.set(candidate.mediaId,original);}
+        const original=await cachedAudio.load(candidate.mediaId);
         if(!shouldStreamSequentialAudio(original,audio.sampleRate))continue;
         const split=splitSequentialForAudio(plan,candidate);
         if(!split)continue;
@@ -635,14 +646,18 @@ export async function renderSequentialVideoWebm(
       }
       const streamed=new Set(soundtracks.map(track=>track.part));
       const pcmParts=allAudio.filter(part=>!streamed.has(part));
-      const cachedLoad:SequentialAudioLoader=async id=>{let original=loaded.get(id);if(!original){original=await loadAudio(id);loaded.set(id,original);}return original;};
+      const cachedLoad:SequentialAudioLoader=cachedAudio.load;
       const wav=await prepareWindowedWavSources(pcmParts,cachedLoad,bounded,nativeAudio,audio.sampleRate);
       wavSources=wav.windowed;
-      if(wavSources.length){const split=splitSequentialForWav(plan,wavSources.map(row=>row.part));sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;}
+      preparedAudio=await prepareSequentialAudio(wav.remaining,cachedLoad,audio,bounded,nativeAudio);
+      cachedAudio.clear();
+      if(wavSources.length){
+        const remainingPcm=MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(preparedAudio);
+        const split=splitSequentialForWav(plan,wavSources.map(row=>row.part),(start,end)=>windowedPcmIntervalBytes(wavSources,start,end)<=remainingPcm);
+        sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;
+      }
       // Preserve the caller's original clip index contract after internal cuts.
       sources=async index=>loadSequentialSourceInfo(originalSources,sourceIndices[index]!,originalCount,pendingWork.signal);
-      preparedAudio=await prepareSequentialAudio(wav.remaining,cachedLoad,audio,bounded,nativeAudio);
-      loaded.clear();
       await prepareCurrentWav();
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");

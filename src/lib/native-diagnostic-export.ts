@@ -1,5 +1,5 @@
 import {awaitEditorExportStep} from "./editor-export-deadline";
-import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
+import { MAX_DIAGNOSTIC_EXPORT_BYTES, EXPORT_OBSERVATION_KEY, validExportObservation, readDiagnosticExportObservations, consistentDiagnosticExports, recordDiagnosticExportSampling, sameDiagnosticExportFile, diagnosticExpectedExportDuration, diagnosticExportDurationMatches, type DiagnosticEditorObservation, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 export { diagnosticExportCandidate, readDiagnosticExportObservations, type DiagnosticExportObservation } from "./diagnostic-media-observations";
 import {readPersistedClip,saveRecordedClip,sampledClipBytesMatch,type RecordedClip} from "./clip-persistence";
 import {verifyDecodedVideoBlob,type DecodedVideoEvidence} from "./clip-playback";
@@ -56,7 +56,9 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),outputClipId:id,
  ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
  if(!validExportObservation(evidence))throw Error("Некорректный результат экспорта");
- localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([...readDiagnosticExportObservations().filter(x=>x.captureId!==row.captureId),evidence].slice(-64)));
+ // Independent renders of the same capture remain available for resume;
+ // do not erase the earlier file identity or its sampling/Downloads proof.
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([...readDiagnosticExportObservations().filter(x=>x.outputClipId!==id),evidence].slice(-64)));
  progress(100);
  return evidence;
 }
@@ -83,4 +85,31 @@ export async function refreshDiagnosticExportSampling(row:DiagnosticExportObserv
  const updated=recordDiagnosticExportSampling(row);
  if(!updated)throw Error("Результат экспорта изменился");
  return updated;
+}
+
+
+/** Resume an authorized chain using retained evidence and a real available
+ * WebM before allocating another renderer. An explicit new-export action
+ * still calls runDiagnosticExport directly. */
+export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void,requireThreePositions=false,
+ deps:{observations:()=>DiagnosticExportObservation[];read:(id:string)=>Promise<RecordedClip>;render:(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void)=>Promise<DiagnosticExportObservation>;refresh:(row:DiagnosticExportObservation,signal:AbortSignal)=>Promise<DiagnosticExportObservation>}={
+ observations:readDiagnosticExportObservations,read:readPersistedClip,render:runDiagnosticExport,refresh:refreshDiagnosticExportSampling
+ }):Promise<DiagnosticExportObservation>{
+ active(signal);
+ const candidates=consistentDiagnosticExports(deps.observations()).filter(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.checkedAt>=row.checkedAt&&!!x.outputClipId&&diagnosticExportDurationMatches(row.durationSeconds,x.durationSeconds))
+  .sort((a,b)=>Number(requireThreePositions&&b.verifiedSeekFrames===2)-Number(requireThreePositions&&a.verifiedSeekFrames===2)||b.checkedAt-a.checkedAt);
+ for(const candidate of candidates){
+  active(signal);
+  const clip=await awaitEditorExportStep(deps.read(candidate.outputClipId!).catch(error=>{
+   if(error instanceof Error&&error.message==="Сохранённый видеоклип не найден")return null;
+   throw error;
+  }),13500,signal,"Сохранённый WebM не загрузился");
+  active(signal);
+  if(!clip||clip.id!==candidate.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==candidate.outputBytes)continue;
+  if(!deps.observations().some(x=>sameDiagnosticExportFile(x,candidate)))throw Error("Сохранённый экспорт изменился");
+  const result=requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
+  active(signal);progress(100);return result;
+ }
+ active(signal);
+ return deps.render(row,signal,progress);
 }

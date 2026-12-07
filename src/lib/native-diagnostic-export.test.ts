@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import {beforeEach,describe,it,expect,vi} from "vitest";
-import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations,matchesImportedDiagnosticClip,refreshDiagnosticExportSampling} from "./native-diagnostic-export";
+import {runDiagnosticExport,diagnosticExportPlan,readDiagnosticExportObservations,matchesImportedDiagnosticClip,refreshDiagnosticExportSampling,resumeDiagnosticExport} from "./native-diagnostic-export";
 import type {DiagnosticEditorObservation} from "./native-diagnostic-editor";
+import type {DiagnosticExportObservation} from "./diagnostic-media-observations";
 import type {RecordedClip} from "./clip-persistence";
 const row:DiagnosticEditorObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1};
 const source:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
@@ -112,4 +113,39 @@ it("does not certify a pending storage write after cancellation",async()=>{
  expect(d.decode).not.toHaveBeenCalled();
  expect(readDiagnosticExportObservations()).toEqual([]);
  expect(progress).not.toHaveBeenCalledWith(100);
+});
+
+
+it("preserves the earlier exact render and its evidence when another render of the same MP4 succeeds",async()=>{
+ const now=vi.spyOn(Date,"now").mockReturnValue(1000);
+ try{
+  const first=await runDiagnosticExport(row,new AbortController().signal,()=>{},deps());
+  const checked=await refreshDiagnosticExportSampling(first,new AbortController().signal,{
+   read:async()=>({id:first.outputClipId!,createdAt:1000,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:webm}),
+   decode:async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const})
+  });
+  now.mockReturnValue(2000);
+  const second=await runDiagnosticExport(row,new AbortController().signal,()=>{},deps());
+  expect(first.outputClipId).not.toBe(second.outputClipId);
+  expect(readDiagnosticExportObservations()).toEqual([checked,second]);
+ }finally{now.mockRestore();}
+});
+
+
+it("resumes an accessible earlier export without rendering again and samples it only when required",async()=>{
+ const first={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:10,outputClipId:"native-diagnostic-export-7-10"};
+ const second={...first,checkedAt:20,outputClipId:"native-diagnostic-export-7-20"};
+ const deps={observations:()=>[first,second],read:vi.fn(async(id:string):Promise<RecordedClip>=>{if(id===second.outputClipId)throw Error("Сохранённый видеоклип не найден");return {id,createdAt:10,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:webm};}),render:vi.fn(async()=>second),refresh:vi.fn(async(x:DiagnosticExportObservation)=>({...x,verifiedSeekFrames:2}))};
+ const signal=new AbortController().signal,progress=vi.fn();
+ expect(await resumeDiagnosticExport(row,signal,progress,false,deps)).toEqual(first);
+ expect(deps.render).not.toHaveBeenCalled();expect(deps.refresh).not.toHaveBeenCalled();
+ expect(await resumeDiagnosticExport(row,signal,progress,true,deps)).toEqual({...first,verifiedSeekFrames:2});
+ expect(deps.refresh).toHaveBeenCalledTimes(1);
+ expect(deps.render).not.toHaveBeenCalled();
+ deps.read.mockRejectedValueOnce(Error("Медиатека заблокирована"));
+ await expect(resumeDiagnosticExport(row,signal,progress,false,deps)).rejects.toThrow("Медиатека заблокирована");
+ expect(deps.render).not.toHaveBeenCalled();
+ deps.read.mockRejectedValue(Error("Сохранённый видеоклип не найден"));
+ expect(await resumeDiagnosticExport(row,signal,progress,false,deps)).toEqual(second);
+ expect(deps.render).toHaveBeenCalledTimes(1);
 });

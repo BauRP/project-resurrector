@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {describe,it,expect,vi,beforeEach} from "vitest";
-import {eligibleDiagnosticEditorClip,validDiagnosticEditorSource,importDiagnosticEditorClip,readDiagnosticEditorObservations,refreshArchivedDiagnosticEditor} from "./native-diagnostic-editor";
+import {eligibleDiagnosticEditorClip,validDiagnosticEditorSource,importDiagnosticEditorClip,readDiagnosticEditorObservations,refreshArchivedDiagnosticEditor,resumeDiagnosticEditorClip} from "./native-diagnostic-editor";
 import type {NativeCaptureStatus} from "./native-capture";
 import type {RecordedClip} from "./clip-persistence";
 const status:NativeCaptureStatus={state:"saved",message:"",startedAt:1,captureId:7,diagnosticClip:true,captureServiceActive:false,stabilization:"unknown",stabilizationCaptureResultObserved:false,savedBytes:2048,savedUri:"",videoOnly:true,cameraId:"rear",width:1280,height:720,fps:30,mp4TracksInspected:true,mp4HasVideoTrack:true,mp4FirstFrameDecodable:true,mp4VideoWidth:1280,mp4VideoHeight:720,mp4VideoSamples:60,audioRequested:false};
@@ -115,4 +115,39 @@ it("stops waiting for an in-flight add-only MP4 write and does not certify its l
  await expect(pending).rejects.toThrow("отменена");
  finish();expect(deps.read).not.toHaveBeenCalled();expect(deps.decode).not.toHaveBeenCalled();
  expect(readDiagnosticEditorObservations()).toEqual([]);
+});
+
+
+it("recovers missing archived duration without inventing seek evidence",async()=>{
+ const prior={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:null,checkedAt:1};
+ const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
+ const deps={read:async()=>clip,decode:async()=>({width:1280,height:720,durationSeconds:4,verifiedFirstFrame:true as const,verifiedSeekFrames:1,source:"html-video-loadeddata" as const})};
+ const signal=new AbortController().signal;
+ await expect(refreshArchivedDiagnosticEditor(prior,signal,deps)).rejects.toThrow("не подтверждены");
+ expect(readDiagnosticEditorObservations()).toEqual([]);
+ const result=await refreshArchivedDiagnosticEditor(prior,signal,deps,false);
+ expect(result).toEqual({...prior,durationSeconds:4,verifiedSeekFrames:1});
+ expect(readDiagnosticEditorObservations()).toEqual([result]);
+});
+
+
+it("resumes the exact imported original without reimporting and refreshes only missing metadata",async()=>{
+ const prior={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1,verifiedSeekFrames:2};
+ const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
+ const deps={observations:vi.fn(()=>[prior]),read:vi.fn(async()=>clip),importClip:vi.fn(async()=>prior),refresh:vi.fn(async()=>prior)};
+ const signal=new AbortController().signal;
+ expect(await resumeDiagnosticEditorClip(status,signal,true,deps)).toEqual(prior);
+ expect(deps.importClip).not.toHaveBeenCalled();expect(deps.refresh).not.toHaveBeenCalled();
+ deps.observations.mockReturnValueOnce([{...prior,verifiedSeekFrames:1}]);
+ await resumeDiagnosticEditorClip(status,signal,true,deps);
+ expect(deps.refresh).toHaveBeenCalledTimes(1);
+ deps.read.mockRejectedValueOnce(Error("Сохранённый видеоклип не найден"));
+ await resumeDiagnosticEditorClip(status,signal,true,deps);
+ expect(deps.importClip).toHaveBeenCalledTimes(1);
+ deps.read.mockRejectedValueOnce(Error("Медиатека заблокирована"));
+ await expect(resumeDiagnosticEditorClip(status,signal,true,deps)).rejects.toThrow("Медиатека заблокирована");
+ expect(deps.importClip).toHaveBeenCalledTimes(1);
+ deps.read.mockResolvedValueOnce({...clip,cameraDeviceId:"front"});
+ await expect(resumeDiagnosticEditorClip(status,signal,true,deps)).rejects.toThrow("изменён");
+ expect(deps.importClip).toHaveBeenCalledTimes(1);
 });

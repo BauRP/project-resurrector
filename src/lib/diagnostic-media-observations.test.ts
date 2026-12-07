@@ -64,7 +64,7 @@ it("rejects conflicting evidence for the same saved export even across a newer i
  const first=exported({outputClipId:"native-diagnostic-export-7-110"});
  const second=exported({outputClipId:"native-diagnostic-export-7-130",checkedAt:130,outputBytes:65000});
  installStorage({[EXPORT_OBSERVATION_KEY]:[first,second]});
- expect(readDiagnosticExportObservations()).toEqual([second]);
+ expect(readDiagnosticExportObservations()).toEqual([first,second]);
  installStorage({[EXPORT_OBSERVATION_KEY]:[first,second,{...first,outputBytes:62000},exported({captureId:8,checkedAt:150})]});
  expect(readDiagnosticExportObservations()).toEqual([exported({captureId:8,checkedAt:150})]);
  installStorage({[EXPORT_OBSERVATION_KEY]:[first,{...first,verifiedSeekFrames:2,downloadsVerifiedAt:140}]});
@@ -104,4 +104,33 @@ it("rejects contradictory known source durations even behind unknown or intermed
  installStorage({[EDITOR_OBSERVATION_KEY]:valid});
  expect(diagnosticExportCandidate(7)).toEqual(intermediate);
  expect(consistentDiagnosticEditors(valid)).toEqual(valid);
+});
+
+
+it("offers an unknown-duration original only for explicit duration recovery, preferring an already usable observation",()=>{
+ const unknown=editor({durationSeconds:null,checkedAt:140});
+ installStorage({[EDITOR_OBSERVATION_KEY]:[unknown]});
+ expect(diagnosticExportCandidate(7)).toBeNull();
+ expect(diagnosticExportCandidate(7,true)).toEqual(unknown);
+ expect(diagnosticExportCandidate(8,true)).toBeNull();
+ const known=editor({checkedAt:120});
+ installStorage({[EDITOR_OBSERVATION_KEY]:[known,unknown]});
+ expect(diagnosticExportCandidate(7,true)).toEqual(known);
+ installStorage({[EDITOR_OBSERVATION_KEY]:[editor({durationSeconds:12})]});
+ expect(diagnosticExportCandidate(7,true)).toBeNull();
+ installStorage({[EDITOR_OBSERVATION_KEY]:[unknown,editor({cameraId:"front"})]});
+ expect(diagnosticExportCandidate(7,true)).toBeNull();
+});
+
+
+it("retains distinct output identities across sampling and Downloads updates without duplicating one file",()=>{
+ const older=exported({outputClipId:"native-diagnostic-export-7-110"});
+ const newer=exported({outputClipId:"native-diagnostic-export-7-130",checkedAt:130});
+ installStorage({[EXPORT_OBSERVATION_KEY]:[older,newer,{...newer}]});
+ expect(readDiagnosticExportObservations()).toEqual([older,newer]);
+ const sampled=recordDiagnosticExportSampling(older);
+ expect(sampled).toEqual({...older,verifiedSeekFrames:2});
+ expect(recordDiagnosticDownloadVerification(older,150)).toBe(true);
+ expect(readDiagnosticExportObservations()).toEqual([{...older,verifiedSeekFrames:2,downloadsVerifiedAt:150},newer]);
+ expect(recordDiagnosticDownloadVerification({...newer,outputBytes:1},160)).toBe(false);
 });

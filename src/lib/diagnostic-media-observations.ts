@@ -81,8 +81,9 @@ export function readDiagnosticExportObservations():DiagnosticExportObservation[]
   ()=>true,row=>row.outputClipId?[row.outputClipId,JSON.stringify([row.outputBytes,row.outputWidth,row.outputHeight,row.checkedAt,row.durationSeconds])]:null);
 }
 
-/** One native capture contributes at most one row to each coverage stage.
- * Equal duplicates keep the newest timestamp; conflicting modes are rejected.
+/** Editor/legacy rows are grouped by capture, actual export files by exact
+ * output ID. A conflict in any retained row excludes the entire capture.
+ * Coverage consumers still count distinct modes, not the number of renders.
  */
 function readUniqueRows<T extends {captureId:number;cameraId:string;width:number;height:number;fps:number;checkedAt:number}>(
  storageKey:string,validate:(value:unknown)=>value is T,sameIdentity:(a:T,b:T)=>boolean,
@@ -94,7 +95,7 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
   if(!raw||raw.length>65536)return [];
   const parsed:unknown=JSON.parse(raw);
   if(!Array.isArray(parsed))return [];
-  const identities=new Map<number,T[]>(),byCapture=new Map<number,T>(),conflicted=new Set<number>();
+  const identities=new Map<number,T[]>(),byIdentity=new Map<number|string,T>(),conflicted=new Set<number>();
   const fileIdentities=new Map<string,string>();
   for(const value of parsed.slice(-256)){
    if(!validate(value))continue;
@@ -104,7 +105,7 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
    const conflictingFile=!!file&&fileIdentities.has(file[0])&&fileIdentities.get(file[0])!==file[1];
    if(file)fileIdentities.set(file[0],file[1]);
    if(conflictingFile||(identity&&identity.some(prior=>!sameIdentity(prior,value)))){
-    byCapture.delete(value.captureId);identities.delete(value.captureId);conflicted.add(value.captureId);continue;
+    identities.delete(value.captureId);conflicted.add(value.captureId);continue;
    }
    // Compare all bounded historical measurements: an unknown or intermediate
    // duration must not conceal two contradictory known measurements.
@@ -112,18 +113,25 @@ function readUniqueRows<T extends {captureId:number;cameraId:string;width:number
    // Ineligible observations still participate in identity conflict detection.
    // Filter before selecting the newest usable row, not after deduplication.
    if(!eligible(value))continue;
-   const previous=byCapture.get(value.captureId);
-   if(!previous||value.checkedAt>=previous.checkedAt)byCapture.set(value.captureId,value);
+   const rowKey=file?.[0]??value.captureId;
+   const previous=byIdentity.get(rowKey);
+   if(!previous||value.checkedAt>=previous.checkedAt)byIdentity.set(rowKey,value);
   }
-  return [...byCapture.values()].sort((a,b)=>a.checkedAt-b.checkedAt).slice(-64);
+  return [...byIdentity.values()].filter(row=>!conflicted.has(row.captureId)).sort((a,b)=>a.checkedAt-b.checkedAt).slice(-64);
  }catch{return [];}
 }
-export function diagnosticExportCandidate(captureId:number|undefined):DiagnosticEditorObservation|null{
+export function diagnosticExportCandidate(captureId:number|undefined,allowDurationRecovery=false):DiagnosticEditorObservation|null{
  if(!positive(captureId))return null;
  // All valid observations are checked for conflicting identity, even those
  // that cannot be exported. Keep the latest eligible row for this capture.
- return readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity,r=>
-  r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)[0]??null;
+ const ready=readUniqueRows(EDITOR_OBSERVATION_KEY,validObservation,sameEditorIdentity,r=>
+  r.captureId===captureId&&r.durationSeconds!==null&&r.durationSeconds>=.5&&r.durationSeconds<=10)[0];
+ if(ready)return ready;
+ // Only recover an unknown duration, never an explicitly unsupported
+ // known duration. The render plan still requires actual finite metadata.
+ if(!allowDurationRecovery)return null;
+ const rows=readDiagnosticEditorObservations();
+ return rows.find(r=>r.captureId===captureId&&r.durationSeconds===null)??null;
 }
 
 /** Exact output identity must remain current throughout a read-only recheck. */

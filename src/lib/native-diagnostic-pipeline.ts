@@ -1,3 +1,4 @@
+import {awaitEditorExportStep} from "./editor-export-deadline";
 import type {NativeCaptureStatus} from "./native-capture";
 import type {DiagnosticEditorObservation} from "./native-diagnostic-editor";
 import type {DiagnosticExportObservation} from "./native-diagnostic-export";
@@ -32,7 +33,12 @@ export async function runDiagnosticPipeline(
  }
 ):Promise<DiagnosticExportObservation>{
  const active=()=>{if(signal.aborted)throw Error("Диагностика остановлена");};
- const check=async()=>{active();if(!await deps.canContinue())throw Error("Диагностика отложена: камера или ресурсы заняты");active();};
+ const check=async()=>{
+  active();
+  const allowed=await awaitEditorExportStep(Promise.resolve(deps.canContinue()),18000,signal,"Состояние диагностики не подтверждено").catch(error=>{active();throw error;});
+  active();
+  if(!allowed)throw Error("Диагностика отложена: камера или ресурсы заняты");
+ };
  await check();
  if(status.state!=="saved"||status.diagnosticClip!==true||status.captureServiceActive!==false||
     !Number.isSafeInteger(status.captureId)||(status.captureId??0)<=0)throw Error("Нет завершённой видеопробы");

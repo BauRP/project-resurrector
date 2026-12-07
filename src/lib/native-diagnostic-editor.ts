@@ -95,11 +95,44 @@ export async function importDiagnosticEditorClip(
 /** Re-decode an already imported diagnostic original. The caller must
  * authorize this action and correlate the earlier observation with the native
  * journal. No native camera, fetch, or library write is needed here. */
+/** Resume only the exact previously imported native original. An absent
+ * library copy can be imported again; an existing conflicting copy is
+ * never replaced. A confirmed observation needs no second full decode. */
+export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,signal:AbortSignal,requireThreePositions=false,
+ deps:{observations:()=>DiagnosticEditorObservation[];read:(id:string)=>Promise<RecordedClip>;importClip:(status:NativeCaptureStatus,signal:AbortSignal)=>Promise<DiagnosticEditorObservation>;refresh:(row:DiagnosticEditorObservation,signal:AbortSignal,three:boolean)=>Promise<DiagnosticEditorObservation>}={
+ observations:readDiagnosticEditorObservations,read:readPersistedClip,importClip:importDiagnosticEditorClip,
+ refresh:(row,signal,three)=>refreshArchivedDiagnosticEditor(row,signal,undefined,three)
+ }):Promise<DiagnosticEditorObservation>{
+ ensureActive(signal);
+ if(!eligibleDiagnosticEditorClip(status))throw Error("Диагностический MP4 не подтверждён");
+ const prior=deps.observations().find(x=>x.captureId===status.captureId);
+ if(!prior){
+  const imported=await deps.importClip(status,signal);ensureActive(signal);
+  if(imported.durationSeconds===null)return deps.refresh(imported,signal,requireThreePositions);
+  return imported;
+ }
+ if(!validObservation(prior)||prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||prior.fps!==status.fps||prior.bytes!==status.savedBytes)throw Error("Сохранённая диагностика относится к другому исходному клипу");
+ const clip=await awaitEditorExportStep(deps.read("native-diagnostic-"+prior.captureId).catch(error=>{
+  // Only an explicit missing record permits the add-only import fallback.
+  // A locked database or read error is not evidence that the clip is absent.
+  if(error instanceof Error&&error.message==="Сохранённый видеоклип не найден")return null;
+  throw error;
+ }),13500,signal,"Сохранённый MP4 не загрузился");
+ ensureActive(signal);
+ if(!clip){
+  const imported=await deps.importClip(status,signal);ensureActive(signal);
+  if(imported.durationSeconds===null)return deps.refresh(imported,signal,requireThreePositions);
+  return imported;
+ }
+ if(clip.id!=="native-diagnostic-"+prior.captureId||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)throw Error("Исходный диагностический клип изменён");
+ if(prior.durationSeconds===null||(requireThreePositions&&prior.verifiedSeekFrames!==2))return deps.refresh(prior,signal,requireThreePositions);
+ return prior;
+}
 export async function refreshArchivedDiagnosticEditor(
  prior:DiagnosticEditorObservation,signal:AbortSignal,
  deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
  read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
- }):Promise<DiagnosticEditorObservation>{
+ },requireThreePositions=true):Promise<DiagnosticEditorObservation>{
  ensureActive(signal);
  if(!validObservation(prior))throw Error("Некорректная сохранённая диагностика");
  const id="native-diagnostic-"+prior.captureId;
@@ -108,16 +141,18 @@ export async function refreshArchivedDiagnosticEditor(
  if(clip.id!==id||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||
    clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)
    throw Error("Исходный диагностический клип изменён");
- const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Три позиции MP4 не подтверждены").catch(error=>{ensureActive(signal);throw error;});
+ const failure=requireThreePositions?"Три позиции сохранённого MP4 не подтверждены":"Длительность сохранённого MP4 не подтверждена";
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,failure).catch(error=>{ensureActive(signal);throw error;});
  ensureActive(signal);
- if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||
+ if(decoded.verifiedFirstFrame!==true||(requireThreePositions&&decoded.verifiedSeekFrames!==2)||
    decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||
    decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
    decoded.durationSeconds<.5||decoded.durationSeconds>10||
     !compatibleDiagnosticSourceDuration(prior.durationSeconds,decoded.durationSeconds))
-   throw Error("Три позиции сохранённого MP4 не подтверждены");
+   throw Error(failure);
  const row:DiagnosticEditorObservation={...prior,durationSeconds:prior.durationSeconds??decoded.durationSeconds,
-   verifiedSeekFrames:2};
+   ...((decoded.verifiedSeekFrames!==undefined||prior.verifiedSeekFrames!==undefined)?
+     {verifiedSeekFrames:Math.max(prior.verifiedSeekFrames??0,decoded.verifiedSeekFrames??0)}:{})};
  // checkedAt identifies the original import; sampling the same persisted
  // file must not invalidate an export linked to that earlier import.
  return persistObservation(row);

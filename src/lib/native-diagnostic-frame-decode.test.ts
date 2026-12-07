@@ -60,3 +60,14 @@ it("interrupts an unresolved native decoder immediately and preserves previously
  expect(readDiagnosticFrameDecodeProofs()).toEqual([proof]);
  expect(deps.cancel).toHaveBeenCalled();
 });
+
+
+it("keeps the prior native proof when the durable journal rejects a newer decoder result",async()=>{
+ storage();
+ const deps={decode:vi.fn(async()=>result),cancel:vi.fn(async()=>{}),token:()=>"a".repeat(32)};
+ const first=await runDiagnosticFrameDecode(status,new AbortController().signal,deps);
+ const accept=vi.fn(()=>false);
+ await expect(runDiagnosticFrameDecode(status,new AbortController().signal,deps,accept)).rejects.toThrow("журналом");
+ expect(accept).toHaveBeenCalledTimes(1);
+ expect(readDiagnosticFrameDecodeProofs()).toEqual([first]);
+});

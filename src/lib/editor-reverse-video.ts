@@ -6,7 +6,7 @@ import {awaitEditorExportStep} from "./editor-export-deadline";
 import {isEditorDecodedFrameReady} from "./editor-export-decoded-frame";
 import {canExportSegmentThrough} from "./editor-export-source-duration";
 import {editorOutputContainer,verifyEditorOutputContainer} from "./editor-output-container";
-import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,windowedWavPart,type SequentialAudioPart,type SequentialAudioLoader} from "./editor-sequential-audio";
+import {planSequentialAudio,prepareSequentialAudio,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,MAX_SEQUENTIAL_PCM_BYTES,scheduleSequentialAudio,stopSequentialAudio,windowedWavPart,recoverSequentialAudioSource,createSequentialAudioSourceCache,type SequentialAudioPart,type SequentialAudioLoader} from "./editor-sequential-audio";
 import {releaseExportColor,assertExportColorBudget,validateExportColor} from "./editor-render-color";
 import {makeExportProgressReporter} from "./editor-export-pacing";
 
@@ -367,20 +367,22 @@ export async function renderReverseVideo(plan:ReverseVideoPlan,source:Blob,store
   audio=encoding.sampleRate===undefined?new AudioContext():new AudioContext({sampleRate:encoding.sampleRate});
   if(encoding.sampleRate!==undefined&&audio.sampleRate!==encoding.sampleRate)throw Error("Частота аудиомикшера недоступна.");
   destination=audio.createMediaStreamDestination();
-  const loadAudio:SequentialAudioLoader=async mediaId=>{
+  const cachedAudio=createSequentialAudioSourceCache(async mediaId=>{
    const original=mediaId===part.segment.mediaId?{blob:source,duration:storedDuration??0}:
      await (async()=>{if(!audioLoader)throw Error("Источник отдельного звукового клипа недоступен.");return audioLoader(mediaId);})();
-   const duration=await resolveWindowAudioDuration(original.duration,decodedDurations.get(mediaId),original.blob.type.startsWith("video/"),async()=>{
+   if(!original.blob.type.startsWith("video/"))return recoverSequentialAudioSource(original,guard);
+   const duration=await resolveWindowAudioDuration(original.duration,decodedDurations.get(mediaId),true,async()=>{
     await sourceLease.select(mediaId);
     if(controller.signal.aborted||!video.videoWidth||!video.videoHeight||video.videoWidth*video.videoHeight>plan.sourcePixelLimit)
      throw Error("Исходное видео не подтверждено.");
     return video.duration;
    });
-   if(original.blob.type.startsWith("video/"))decodedDurations.set(mediaId,duration);
+   decodedDurations.set(mediaId,duration);
    return {...original,duration};
-  };
-  const wavSources=await prepareWindowedWavSources(plan.audioParts,loadAudio,guard,nativeAudio,audio.sampleRate);
-  const prepared=await prepareSequentialAudio(wavSources.remaining,loadAudio,audio,guard,nativeAudio);
+  });
+  const wavSources=await prepareWindowedWavSources(plan.audioParts,cachedAudio.load,guard,nativeAudio,audio.sampleRate);
+  const prepared=await prepareSequentialAudio(wavSources.remaining,cachedAudio.load,audio,guard,nativeAudio);
+  cachedAudio.clear();
   const availablePcm=MAX_SEQUENTIAL_PCM_BYTES-preparedAudioBytes(prepared);
   await guard(audio.resume(),3500,"Аудиомикшер не запущен.");
   if(audio.state!=="running")throw Error("Аудиомикшер недоступен.");

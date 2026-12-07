@@ -35,6 +35,49 @@ export function sequentialAudioSlice(part:SequentialAudioPart,start:number,end:n
 }
 export interface SequentialAudioSource{blob:Blob;duration:number}
 export type SequentialAudioLoader=(mediaId:string)=>Promise<SequentialAudioSource>;
+type AudioMetadataGuard=<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>;
+/** Recover metadata from the same local file without decoding whole-file PCM.
+ * Never infer source duration from the selected timeline trim. */
+export async function recoverSequentialAudioSource(source:SequentialAudioSource,guarded:AudioMetadataGuard,
+ inspect:(blob:Blob,guard:AudioMetadataGuard)=>Promise<number>=inspectLocalAudioDuration):Promise<SequentialAudioSource>{
+ if(Number.isFinite(source.duration)&&source.duration>0)return source;
+ if(!/^(audio|video)\//i.test(source.blob.type)||source.blob.size<=0)throw Error("Звуковой клип недоступен.");
+ const duration=await inspect(source.blob,guarded);
+ if(!Number.isFinite(duration)||duration<=0||duration>86400)throw Error("Длительность звукового источника не подтверждена.");
+ return {...source,duration};
+}
+async function inspectLocalAudioDuration(blob:Blob,guarded:AudioMetadataGuard):Promise<number>{
+ // PCM WAV has a bounded, independently parseable header; avoid loading a
+ // long source into a media decoder solely to discover its duration.
+ if(/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(blob.type)){
+  const header=await guarded(readAudioBytes(blob.slice(0,65536)),8000,"Заголовок WAV не прочитан.");
+  const wav=parsePcmWavHeader(header,blob.size);
+  if(wav)return wav.frames/wav.rate;
+ }
+ const element=document.createElement(/^video\//i.test(blob.type)?"video":"audio");
+ const url=URL.createObjectURL(blob);
+ try{
+  element.preload="metadata";element.muted=true;
+  const metadata=new Promise<void>((resolve,reject)=>{
+   element.onloadedmetadata=()=>resolve();element.onerror=()=>reject(Error("Звуковой источник не открылся."));
+   try{element.src=url;element.load();}catch(error){reject(error);}
+  });
+  await guarded(metadata,6500,"Длительность звукового источника не получена.");
+  return element.duration;
+ }finally{
+  element.onloadedmetadata=null;element.onerror=null;
+  try{element.pause();element.removeAttribute("src");element.load();}finally{URL.revokeObjectURL(url);}
+ }
+}
+/** Audio planning and resident PCM preparation reuse one original and its
+ * confirmed metadata. A failed load is never cached. */
+export function createSequentialAudioSourceCache(load:SequentialAudioLoader){
+ const entries=new Map<string,SequentialAudioSource>();
+ return {clear:()=>entries.clear(),load:async(id:string)=>{
+  const known=entries.get(id);if(known)return known;
+  const source=await load(id);entries.set(id,source);return source;
+ }};
+}
 export interface PreparedSequentialAudio{part:SequentialAudioPart;buffer:AudioBuffer}
 export const MAX_SEQUENTIAL_PCM_BYTES=24*1024*1024;
 /** A single forward soundtrack covering the continuous timeline can use a
@@ -226,23 +269,25 @@ export function preparedAudioBytes(rows:readonly PreparedSequentialAudio[]):numb
  * four-second output block of already windowed audio. Native PCM format
  * is not yet known: use the existing accepted upper sample rate and stereo.
  * This is a conservative routing estimate, not a new memory limit. */
+export function windowedPcmIntervalBytes(sources:readonly WindowedWavSource[],start:number,end:number):number{
+ let output=0,scratch=0;
+ for(const source of sources){
+  const p=windowedWavPart(source.part,start,end);
+  if(!p)continue;
+  const speed=p.speed??1,seconds=audioTimelineDuration(p);
+  const rate="resolve" in source?192000:source.wav.rate,channels="resolve" in source?2:source.wav.channels;
+  // Tempo preparation uses one-second chunks. Include sample rounding
+  // independently for every chunk, and one source trim plus read scratch.
+  const chunks=speed===1?1:Math.max(1,Math.ceil(seconds-1e-9));
+  output+=(Math.ceil(seconds*rate)+3*chunks)*channels*4;
+  const transient=speed===1?0:(Math.ceil(Math.min(1,seconds)*speed*rate)+2)*channels*4;
+  scratch=Math.max(scratch,transient+262144);
+ }
+ return output+scratch;
+}
 function estimatedWindowedPcmReserve(sources:readonly WindowedWavSource[]):number{
  const starts=sources.flatMap(({part})=>[part.start,part.start+audioTimelineDuration(part)-4]);
- let peak=0;
- for(const start of starts){
-  let output=0,scratch=0;
-  for(const source of sources){
-   const p=windowedWavPart(source.part,start,start+4);
-   if(!p)continue;
-   const speed=p.speed??1,seconds=audioTimelineDuration(p);
-   const rate="resolve" in source?192000:source.wav.rate,channels="resolve" in source?2:source.wav.channels;
-   output+=(Math.ceil(seconds*rate)+2)*channels*4;
-   const transient=speed===1?0:(Math.ceil(Math.min(1,seconds)*speed*rate)+2)*channels*4;
-   scratch=Math.max(scratch,transient+262144);
-  }
-  peak=Math.max(peak,output+scratch);
- }
- return peak;
+ return starts.reduce((peak,start)=>Math.max(peak,windowedPcmIntervalBytes(sources,start,start+4)),0);
 }
 export async function prepareWindowedWavSources(parts:readonly SequentialAudioPart[],load:SequentialAudioLoader,
  guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,native?:NativeAudioLease,sampleRate=48000):Promise<{windowed:WindowedWavSource[];remaining:SequentialAudioPart[]}>{

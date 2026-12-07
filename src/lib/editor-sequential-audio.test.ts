@@ -1,3 +1,4 @@
+import {recoverSequentialAudioSource,createSequentialAudioSourceCache,windowedPcmIntervalBytes,type WindowedWavSource} from "./editor-sequential-audio";
 import {it,expect,vi} from "vitest";
 import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,streamingAudioCutComplete,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
@@ -417,4 +418,38 @@ it("reserves actual window PCM before choosing whole compressed decodes in a mix
  expect(open).not.toHaveBeenCalled();
  const short=await prepareWindowedWavSources(parts,async id=>id==="wav"?{blob:wav,duration:4}:{blob:compressed,duration:2+4},async task=>task,native,rate);
  expect(short.remaining.map(x=>x.mediaId)).toEqual(["a","b"]);
+});
+
+
+it("recovers missing audio metadata from the original and reuses it across export stages",async()=>{
+ const blob=new Blob(["original"],{type:"audio/mpeg"});
+ const guard=async<T>(task:Promise<T>)=>task;
+ const inspect=vi.fn(async()=>12.5);
+ const read=vi.fn(async()=>({blob,duration:0}));
+ const cache=createSequentialAudioSourceCache(async ()=>recoverSequentialAudioSource(await read(),guard,inspect));
+ const first=await cache.load("music");
+ expect(first).toEqual({blob,duration:12.5});
+ expect(await cache.load("music")).toBe(first);
+ expect(read).toHaveBeenCalledTimes(1);
+ expect(inspect).toHaveBeenCalledTimes(1);
+ expect(inspect).toHaveBeenCalledWith(blob,guard);
+ cache.clear();
+ await cache.load("music");
+ expect(read).toHaveBeenCalledTimes(2);
+ expect(await recoverSequentialAudioSource({blob,duration:10},guard,inspect)).toEqual({blob,duration:10});
+ expect(inspect).toHaveBeenCalledTimes(2);
+ await expect(recoverSequentialAudioSource({blob,duration:0},guard,async()=>Infinity)).rejects.toThrow("не подтверждена");
+ const failed=createSequentialAudioSourceCache(vi.fn(async()=>{throw Error("unavailable");}));
+ await expect(failed.load("x")).rejects.toThrow("unavailable");
+ await expect(failed.load("x")).rejects.toThrow("unavailable");
+});
+
+
+it("budgets only intersecting PCM, including the temporary fast-tempo trim",()=>{
+ const sources:WindowedWavSource[]=[{part:{mediaId:"a",start:0,in:0,out:16,speed:4},duration:16,resolve:async()=>null},
+ {part:{mediaId:"b",start:4,in:0,out:4},blob:new Blob(),wav:{offset:44,frames:32000,rate:8000,channels:1,block:2}}];
+ expect(windowedPcmIntervalBytes(sources,8,12)).toBe(0);
+ expect(windowedPcmIntervalBytes(sources,0,4)).toBeGreaterThan(windowedPcmIntervalBytes(sources,0,.5));
+ expect(windowedPcmIntervalBytes(sources,0,.5)).toBeGreaterThan(windowedPcmIntervalBytes(sources,4,4.5));
+ expect(windowedPcmIntervalBytes(sources,4,8)).toBeLessThan(1024*1024);
 });
