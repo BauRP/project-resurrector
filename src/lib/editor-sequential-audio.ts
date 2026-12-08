@@ -609,9 +609,27 @@ export async function preservePreparedAudioPitch(prepared:PreparedSequentialAudi
  // Reuse identical processed intervals without retaining released source PCM.
  const stretched=new WeakMap<AudioBuffer,Map<string,AudioBuffer>>();
  const yieldWork=()=>guarded(new Promise<void>(resolve=>setTimeout(resolve,0)),3500,"Изменение темпа прервано.");
+ // Process all tempo users of a shared source together. Prefer jobs
+ // that can release more PCM than they allocate before expanding jobs.
+ // The original array indices remain the scheduling order.
+ const jobs=new Map<AudioBuffer,{indices:number[];outputs:Map<string,number>}>();
  for(let i=0;i<prepared.length;i++){
   const row=prepared[i]!,speed=row.part.speed??1;
   if(speed===1)continue;
+  const seconds=row.part.out-row.part.in,duration=seconds/speed;
+  const slice=sequentialAudioSlice(row.part,row.part.start,row.part.start+duration,row.buffer.duration);
+  if(!slice)throw Error("Звуковой интервал недоступен.");
+  const job=jobs.get(row.buffer)??{indices:[],outputs:new Map<string,number>()};
+  job.indices.push(i);
+  job.outputs.set(JSON.stringify([slice.offset,seconds,speed]),stretchedAudioLength(seconds,row.buffer.sampleRate,speed)*row.buffer.numberOfChannels*4);
+  jobs.set(row.buffer,job);
+ }
+ const net=(buffer:AudioBuffer,job:{indices:number[];outputs:Map<string,number>})=>
+   [...job.outputs.values()].reduce((n,v)=>n+v,0)-(job.indices.length===refs.get(buffer)?buffer.length*buffer.numberOfChannels*4:0);
+ const order=[...jobs.entries()].sort(([a,x],[b,y])=>net(a,x)-net(b,y)).flatMap(([,job])=>job.indices);
+ jobs.clear();
+ for(const i of order){
+  const row=prepared[i]!,speed=row.part.speed??1;
   const seconds=row.part.out-row.part.in,duration=seconds/speed;
   const count=stretchedAudioLength(seconds,row.buffer.sampleRate,speed);
   const bytes=count*row.buffer.numberOfChannels*4;

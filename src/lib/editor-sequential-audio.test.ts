@@ -494,3 +494,14 @@ it("prepares tempo for each original before loading the next and preserves inter
  expect(rows.map(r=>r.part.start)).toEqual([0,1,2]);expect(rows.map(r=>r.part.out)).toEqual([.5,.5,.5]);expect(rows[0]?.buffer).toBe(rows[2]?.buffer);
  await expect(preservePreparedAudioPitch([{part,buffer:make(1,rate,rate)}],audio,async task=>task,24*1024*1024-32000)).rejects.toThrow("безопасный объём памяти");
 });
+
+
+it("releases shrinking tempo sources before expanding sources without reordering the timeline",async()=>{
+ const rate=8000,allocations:number[]=[];
+ const make=(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const first=make(1,rate,rate),second=make(1,rate*2,rate);
+ const audio={createBuffer:(c:number,n:number,r:number)=>{allocations.push(n);return make(c,n,r);}} as unknown as AudioContext;
+ const rows=await preservePreparedAudioPitch([{part:{mediaId:"slow",start:0,in:0,out:1,speed:.5},buffer:first},{part:{mediaId:"fast",start:2,in:0,out:2,speed:4},buffer:second}],audio,async task=>task,24*1024*1024-144000);
+ expect(allocations).toEqual([rate/2,rate*2]);
+ expect(rows.map(r=>r.part.mediaId)).toEqual(["slow","fast"]);expect(rows.map(r=>r.part.out)).toEqual([2,.5]);
+});

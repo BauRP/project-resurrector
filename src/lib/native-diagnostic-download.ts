@@ -22,7 +22,7 @@ export function latestDownloadableDiagnosticExport(rows:readonly DiagnosticExpor
 /** Prefer unfinished publications, then the most recent confirmed export.
  * An explicit selection never silently falls back to another capture. */
 export function downloadableDiagnosticExports(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation[]{
- return consistentDiagnosticExports(rows).filter(row=>!!row.outputClipId)
+ return consistentDiagnosticExports(rows).filter(row=>!!row.outputClipId&&row.durationSeconds!==null)
   .sort((a,b)=>Number(!!a.downloadsVerifiedAt)-Number(!!b.downloadsVerifiedAt)||b.checkedAt-a.checkedAt);
 }
 export function selectedDiagnosticDownload(rows:readonly DiagnosticExportObservation[],id:string):DiagnosticExportObservation|null{
@@ -68,7 +68,7 @@ export async function availableDiagnosticDownloadBatch(rows:readonly DiagnosticE
  return result;
 }
 export function matchesDiagnosticDownloadClip(clip:RecordedClip,row:DiagnosticExportObservation):boolean{
- return validExportObservation(row)&&!!row.outputClipId&&clip.id===row.outputClipId&&clip.mode==="diagnostic-export"&&clip.profile==="VP8"&&
+ return validExportObservation(row)&&row.durationSeconds!==null&&!!row.outputClipId&&clip.id===row.outputClipId&&clip.mode==="diagnostic-export"&&clip.profile==="VP8"&&
     clip.blob.type==="video/webm"&&clip.blob.size===row.outputBytes&&clip.blob.size<=MAX_DIAGNOSTIC_EXPORT_BYTES;
 }
 export async function publishDiagnosticDownload(row:DiagnosticExportObservation,signal:AbortSignal,
@@ -78,7 +78,7 @@ export async function publishDiagnosticDownload(row:DiagnosticExportObservation,
  }):Promise<{filename:string;bytes:number;journalSaved:boolean}>{
  const active=()=>{if(signal.aborted)throw Error("Передача отменена");};
  active();
- if(!validExportObservation(row)||!row.outputClipId)throw Error("Нет связанного файла экспорта");
+ if(!validExportObservation(row)||!row.outputClipId||row.durationSeconds===null)throw Error("Нет подтверждённой длительности файла экспорта");
  const current=()=>readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row));
  if(!current())throw Error("Сохранённый экспорт изменён");
  const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Сохранённый WebM не загружен");
@@ -113,7 +113,8 @@ export async function publishDiagnosticDownload(row:DiagnosticExportObservation,
    active();
    if(!current())throw Error("Сохранённый экспорт изменён");
    const result=await bounded(deps.send({action:"finish",token}),30000,"Android не подтвердил передачу");
-   active();
+   // Cancellation stops subsequent transfers, not a public commit already
+   // acknowledged by Android. Persist this exact receipt to avoid duplicates.
    if(result.verified!==true||result.bytes!==clip.blob.size||result.filename!=="MULTICAM-diagnostic-"+token+".webm")
       throw Error("Downloads не подтвердил файл");
    finished=true;

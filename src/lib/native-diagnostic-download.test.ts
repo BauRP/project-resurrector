@@ -99,3 +99,36 @@ it("chooses accessible unpublished captures before consent, including an older f
  let alive=true;
  await expect(availableDiagnosticDownloadBatch([newer,row],async()=>{alive=false;return true;},()=>alive)).rejects.toThrow("отменена");
 });
+
+
+it("keeps provisional exports available for private recovery but out of public download batches",async()=>{
+ const provisional={...row,durationSeconds:null};
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([provisional]));
+ expect(downloadableDiagnosticExports([provisional])).toEqual([]);
+ expect(selectedDiagnosticDownload([provisional],id)).toBeNull();
+ expect(pendingDiagnosticDownloadBatch([provisional])).toEqual([]);
+ expect(matchesDiagnosticDownloadClip(clip,provisional)).toBe(false);
+ const available=vi.fn(async()=>true);
+ expect(await availableDiagnosticDownloadBatch([provisional],available,()=>true)).toEqual([]);
+ expect(available).not.toHaveBeenCalled();
+ const send=vi.fn(async()=>({accepted:true}));
+ await expect(publishDiagnosticDownload(provisional,new AbortController().signal,{read:async()=>clip,send,token:()=>token})).rejects.toThrow("длительности");
+ expect(send).not.toHaveBeenCalled();
+});
+
+it("records the exact committed public file if cancellation happens during native finish",async()=>{
+ const controller=new AbortController();let enter!:()=>void,finish!:(value:{verified:boolean;bytes:number;filename:string})=>void;
+ const entered=new Promise<void>(resolve=>{enter=resolve;});
+ const ack=new Promise<{verified:boolean;bytes:number;filename:string}>(resolve=>{finish=resolve;});
+ const send=vi.fn(async(c:{action:string})=>{
+  if(c.action==="begin")return {accepted:true};
+  if(c.action==="append")return {written:2048};
+  if(c.action==="finish"){enter();return ack;}
+  return {};
+ });
+ const pending=publishDiagnosticDownload(row,controller.signal,{read:async()=>clip,send,token:()=>token});
+ await entered;controller.abort();finish({verified:true,bytes:2048,filename:"MULTICAM-diagnostic-"+token+".webm"});
+ expect(await pending).toMatchObject({journalSaved:true,bytes:2048});
+ expect(readDiagnosticExportObservations()[0]?.downloadsVerifiedAt).toBeGreaterThanOrEqual(row.checkedAt);
+ expect(send.mock.calls.map(([c])=>c.action)).toEqual(["begin","append","finish"]);
+});
