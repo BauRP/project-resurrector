@@ -108,7 +108,7 @@ export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,sign
  const prior=deps.observations().find(x=>x.captureId===status.captureId);
  if(!prior){
   const imported=await deps.importClip(status,signal);ensureActive(signal);
-  if(imported.durationSeconds===null)return deps.refresh(imported,signal,requireThreePositions);
+  if(imported.durationSeconds===null||(requireThreePositions&&imported.verifiedSeekFrames!==2))return deps.refresh(imported,signal,requireThreePositions);
   return imported;
  }
  if(!validObservation(prior)||prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||prior.fps!==status.fps||prior.bytes!==status.savedBytes)throw Error("Сохранённая диагностика относится к другому исходному клипу");
@@ -116,7 +116,7 @@ export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,sign
  ensureActive(signal);
  if(!clip){
   const imported=await deps.importClip(status,signal);ensureActive(signal);
-  if(imported.durationSeconds===null)return deps.refresh(imported,signal,requireThreePositions);
+  if(imported.durationSeconds===null||(requireThreePositions&&imported.verifiedSeekFrames!==2))return deps.refresh(imported,signal,requireThreePositions);
   return imported;
  }
  if(clip.id!=="native-diagnostic-"+prior.captureId||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)throw Error("Исходный диагностический клип изменён");

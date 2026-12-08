@@ -1149,7 +1149,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const modes=readModes();
      const exact=mode?selectAuditPipelineMode(modes,mode):null;
      if(mode&&!exact)throw Error("Режим больше недоступен");
-     const readPairs=(scope:readonly AuditPipelineMode[])=>fullDecodeCandidates(history,scope,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),sampleOnly?[]:readDiagnosticFrameDecodeProofs(),sampleOnly?[]:readDiagnosticWebmDecodeProofs(),true);
+     const readPairs=(scope:readonly AuditPipelineMode[])=>fullDecodeCandidates(history,scope,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),sampleOnly?[]:readDiagnosticFrameDecodeProofs(),sampleOnly?[]:readDiagnosticWebmDecodeProofs(),true,true);
      const scope=exact?[exact]:modes;
      const candidates=readPairs(scope);
      const unfinished=sampleOnly?unfinishedWebmSamplingCandidates(candidates,scope):unfinishedFullDecodeCandidates(candidates,webmOnly);
@@ -1176,7 +1176,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        return;
      }
      const description=queue.map(p=>"CAM "+p.editor.cameraId+" · "+p.editor.width+"×"+p.editor.height+" · "+p.editor.fps+" FPS").join("\n");
-     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец сохранённых WebM":"Завершить полное декодирование сохранённых "+(webmOnly?"WebM":"MP4 и WebM"))+" ("+total+" режимов)?\n"+description+"\nНовая съёмка, экспорт и публичное сохранение не запускаются. Уже подтверждённые стадии пропускаются. Можно остановить проверку."))return;
+     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец сохранённых WebM":"Завершить полное декодирование сохранённых "+(webmOnly?"WebM":"MP4 и WebM"))+" ("+total+" режимов)?\n"+description+"\nПри необходимости длительность WebM восстанавливается из сохранённого файла. Новая съёмка, экспорт и публичное сохранение не запускаются. Уже подтверждённые стадии пропускаются. Можно остановить проверку."))return;
      if(!active())return;
      for(const planned of queue){
        const latest=await check();
@@ -1189,6 +1189,14 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const pair=current.find(p=>p.editor.captureId===planned.editor.captureId&&p.editor.checkedAt===planned.editor.checkedAt&&p.editor.bytes===planned.editor.bytes&&p.editor.durationSeconds===planned.editor.durationSeconds&&p.editor.decodedWidth===planned.editor.decodedWidth&&p.editor.decodedHeight===planned.editor.decodedHeight&&sameDiagnosticExportFile(p.output,planned.output));
        if(!pair)throw Error("Сохранённая пара изменилась");
        const prefix="Режим "+(completed+1)+"/"+total+": ";
+       let output=pair.output;
+       if(output.durationSeconds===null){
+         if(mounted.current)setEditorTrialNotice(prefix+"восстанавливаем длительность WebM…");
+         const {recoverDiagnosticExportDuration}=await import("@/lib/native-diagnostic-export");
+         if(!active())throw Error("Диагностика остановлена");
+         output=await recoverDiagnosticExportDuration(output,pair.editor,controller.signal,sampleOnly);
+         await check();
+       }
        if(!sampleOnly&&!webmOnly&&!pair.mp4Done){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование MP4…");
          if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
@@ -1201,15 +1209,15 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          if(mounted.current)setEditorTrialNotice(prefix+"три позиции WebM…");
          const {refreshDiagnosticExportSampling}=await import("@/lib/native-diagnostic-export");
          if(!active())throw Error("Диагностика остановлена");
-         await refreshDiagnosticExportSampling(pair.output,controller.signal);
+         if(output.verifiedSeekFrames!==2)output=await refreshDiagnosticExportSampling(output,controller.signal);
        }else if(!pair.webmDone){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование WebM…");
          const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
          if(!active())throw Error("Диагностика остановлена");
-         await runDiagnosticWebmDecode(pair.output,controller.signal);
+         await runDiagnosticWebmDecode(output,controller.signal);
        }
        if(!active())throw Error("Диагностика остановлена");
-       if(!readPairs([selected]).some(p=>p.editor.captureId===pair.editor.captureId&&sameDiagnosticExportFile(p.output,pair.output)&&(sampleOnly?p.output.verifiedSeekFrames===2:p.webmDone&&(webmOnly||p.mp4Done))))throw Error("Выбранная стадия WebM не подтверждена");
+       if(!readPairs([selected]).some(p=>p.editor.captureId===pair.editor.captureId&&sameDiagnosticExportFile(p.output,output)&&(sampleOnly?p.output.verifiedSeekFrames===2:p.webmDone&&(webmOnly||p.mp4Done))))throw Error("Выбранная стадия WebM не подтверждена");
        completed++;
        window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
      }

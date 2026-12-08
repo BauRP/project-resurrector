@@ -2,7 +2,7 @@ import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnost
 import {validDiagnosticFrameDecodeProof,matchesCompleteMp4Timeline,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import {consistentDiagnosticEditors,consistentDiagnosticExports,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {consistentDiagnosticEditors,consistentDiagnosticExports,diagnosticExpectedExportDuration,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 import {durableDiagnosticClip} from "./native-diagnostic-sequence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
@@ -301,7 +301,7 @@ export function pendingNativeMp4Mode(history:NativeAuditHistory,modes:readonly A
 
 export interface AuditFullDecodeCandidate {editor:DiagnosticEditorObservation;output:DiagnosticExportObservation;mp4Done:boolean;webmDone:boolean}
 export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[],includeAlternates=false):AuditFullDecodeCandidate[]{
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],mp4:readonly DiagnosticFrameDecodeProof[],webm:readonly DiagnosticWebmDecodeProof[],includeAlternates=false,allowDurationRecovery=false):AuditFullDecodeCandidate[]{
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  const result:AuditFullDecodeCandidate[]=[];
@@ -313,7 +313,7 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   const related=consistentDiagnosticExports(exports).filter(x=>x.captureId===editor.captureId);
   if(related.some(x=>!same(x)))continue;
   const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
-    diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)).sort((a,b)=>b.checkedAt-a.checkedAt);
+    (diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)||(allowDurationRecovery&&x.durationSeconds===null&&diagnosticExpectedExportDuration(editor.durationSeconds)!==null))).sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||b.checkedAt-a.checkedAt);
   // An independent later render must not erase the proof of an older
   // retained output of this exact capture. Prefer the already decoded
   // linked file, otherwise keep the newest valid output as before.
@@ -323,14 +323,14 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&agreesWithCaptureTimeline(rows,editor.captureId,x.submitted));
   for(const output of selected){
    if(related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
-   result.push({editor,output,mp4Done,webmDone:!!matchingWebmDecodeProof(output,webm)});
+   result.push({editor,output,mp4Done,webmDone:output.durationSeconds!==null&&!!matchingWebmDecodeProof(output,webm)});
   }
  }
  // Prioritize a chain with one stage already completed: resume its
  // remaining decoder instead of starting both on another saved capture.
  // Completed pairs stay available for coverage, but are last in the queue.
  const priority=(x:AuditFullDecodeCandidate)=>x.mp4Done&&x.webmDone?2:x.mp4Done||x.webmDone?0:1;
- return result.sort((a,b)=>priority(a)-priority(b)||b.editor.checkedAt-a.editor.checkedAt)
+ return result.sort((a,b)=>priority(a)-priority(b)||Number(a.output.durationSeconds===null)-Number(b.output.durationSeconds===null)||b.editor.checkedAt-a.editor.checkedAt)
   .filter((x,i,all)=>all.findIndex(y=>y.editor.captureId===x.editor.captureId&&(!includeAlternates||sameDiagnosticExportFile(y.output,x.output)))===i);
 }
 /** Select a bounded read-only batch of distinct unfinished modes. A mode
@@ -345,7 +345,7 @@ export function unfinishedFullDecodeCandidates(candidates:readonly AuditFullDeco
 /** Sample only the retained export, independent of the MP4 seek or full
  * decoder stage. The caller supplies candidates for the same current plan. */
 export function unfinishedWebmSamplingCandidates(candidates:readonly AuditFullDecodeCandidate[],modes:readonly AuditPipelineMode[]):AuditFullDecodeCandidate[]{
- return candidates.filter(p=>p.output.verifiedSeekFrames!==2&&modes.some(m=>m.recorded&&m.exportVerified&&!m.webmThreePositions&&m.cameraId===p.editor.cameraId&&m.size===p.editor.width+"x"+p.editor.height&&m.fps===p.editor.fps));
+ return candidates.filter(p=>(p.output.durationSeconds===null||p.output.verifiedSeekFrames!==2)&&modes.some(m=>m.recorded&&(m.exportVerified||p.output.durationSeconds===null)&&!m.webmThreePositions&&m.cameraId===p.editor.cameraId&&m.size===p.editor.width+"x"+p.editor.height&&m.fps===p.editor.fps));
 }
 export function pendingFullDecodeBatch(candidates:readonly AuditFullDecodeCandidate[],limit=3):AuditFullDecodeCandidate[]{
  return distinctSavedDiagnosticModes(unfinishedFullDecodeCandidates(candidates),p=>p.editor,limit);

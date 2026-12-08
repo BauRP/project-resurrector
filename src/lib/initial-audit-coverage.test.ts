@@ -503,3 +503,21 @@ it("resumes an older accessible WebM of the exact same MP4 before requesting a f
  expect(unfinishedFullDecodeCandidates(checked,true)).toEqual([]);
  expect(fullDecodeCandidates(history,modes,[editor],[older,newer,{...older,outputBytes:8192}],[],[],true)).toEqual([]);
 });
+
+
+it("offers unknown-duration WebM only to an authorized recovery queue, never to completed coverage",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const unknown={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:null,checkedAt:120,outputClipId:"native-diagnostic-export-1-120",verifiedSeekFrames:2};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[unknown]);
+ expect(modes[0]?.exportVerified).toBe(false);
+ const priorProof={output:unknown,frames:60,checkedAt:130};
+ expect(fullDecodeCandidates(history,modes,[editor],[unknown],[],[priorProof])).toEqual([]);
+ const queue=fullDecodeCandidates(history,modes,[editor],[unknown],[],[priorProof],true,true);
+ expect(queue).toHaveLength(1);expect(queue[0]?.webmDone).toBe(false);
+ expect(unfinishedFullDecodeCandidates(queue,true)).toEqual(queue);
+ expect(unfinishedWebmSamplingCandidates(queue,modes)).toEqual(queue);
+ const recovered={...unknown,durationSeconds:2};
+ expect(fullDecodeCandidates(history,modes,[editor],[recovered],[],[priorProof])[0]?.webmDone).toBe(false);
+ expect(fullDecodeCandidates(history,modes,[editor],[{...unknown,durationSeconds:1}],[],[],true,true)).toEqual([]);
+});

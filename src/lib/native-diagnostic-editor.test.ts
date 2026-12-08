@@ -151,3 +151,18 @@ it("resumes the exact imported original without reimporting and refreshes only m
  await expect(resumeDiagnosticEditorClip(status,signal,true,deps)).rejects.toThrow("изменён");
  expect(deps.importClip).toHaveBeenCalledTimes(1);
 });
+
+
+it("completes missing seek positions of a newly restored import before starting the requested three-position export",async()=>{
+ const prior={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1,verifiedSeekFrames:1};
+ const complete={...prior,verifiedSeekFrames:2};
+ const read=vi.fn(async()=>{throw Error("Сохранённый видеоклип не найден");});
+ const importClip=vi.fn(async()=>prior),refresh=vi.fn(async()=>complete);
+ const signal=new AbortController().signal;
+ expect(await resumeDiagnosticEditorClip(status,signal,true,{observations:()=>[],read,importClip,refresh})).toEqual(complete);
+ expect(refresh).toHaveBeenCalledWith(prior,signal,true);
+ expect(await resumeDiagnosticEditorClip(status,signal,false,{observations:()=>[],read,importClip,refresh})).toEqual(prior);
+ expect(refresh).toHaveBeenCalledTimes(1);
+ expect(await resumeDiagnosticEditorClip(status,signal,true,{observations:()=>[prior],read,importClip,refresh})).toEqual(complete);
+ expect(refresh).toHaveBeenCalledTimes(2);
+});
