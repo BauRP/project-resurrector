@@ -468,4 +468,7 @@ it("uses bounded PCM WAV trims when a whole decode and reverse copy exceed the p
  expect(rows[0]?.buffer).toBe(rows[1]?.buffer);expect(rows[0]?.buffer.length).toBe(32*rate);
  expect(rows[0]?.buffer.getChannelData(0)[0]).toBe(-.25);expect(rows[0]?.buffer.getChannelData(0)[32*rate-1]).toBe(.25);
  expect(rows.map(r=>r.part.start)).toEqual([0,32]);
+ const slowed=await prepareSequentialAudio([{mediaId:"wav-peak",start:0,in:2,out:10,speed:.25}],async()=>({blob,duration:40}),audio,async task=>task);
+ expect(decodeAudioData).not.toHaveBeenCalled();expect(slowed).toHaveLength(1);
+ expect(slowed[0]?.buffer.length).toBe(32*rate);expect(slowed[0]?.part.out).toBe(32);
 });

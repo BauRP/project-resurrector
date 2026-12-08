@@ -2,7 +2,7 @@ import {matchingWebmDecodeProof,type DiagnosticWebmDecodeProof} from "./diagnost
 import {validDiagnosticFrameDecodeProof,matchesCompleteMp4Timeline,type DiagnosticFrameDecodeProof} from "./native-diagnostic-frame-decode";
 import type {CameraAuditCheckpoint} from "./first-run-camera-audit";
 import type {NativeAuditHistory} from "./native-audit-report";
-import {consistentDiagnosticEditors,consistentDiagnosticExports,diagnosticExpectedExportDuration,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
+import {consistentDiagnosticEditors,consistentDiagnosticExports,validExportObservation,diagnosticExpectedExportDuration,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 import {durableDiagnosticClip} from "./native-diagnostic-sequence";
 export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
@@ -301,6 +301,26 @@ export function pendingNativeMp4Mode(history:NativeAuditHistory,modes:readonly A
  const matches=modes.filter(m=>m.recorded&&m.cameraId===status.cameraId&&m.size===status.width+"x"+status.height&&m.fps===status.fps);
  const mode=matches.length===1?matches[0]:undefined;
  return mode&&!(sampleOnly?mode.editorThreePositions:mode.fullMp4Verified)&&durableDiagnosticClip(history,id,mode,status.savedBytes)?mode:null;
+}
+
+/** A selected retained export can recover missing metadata only from the
+ * exact earlier imported original backed by a finalized native journal.
+ * A known incompatible duration, conflicting capture or stale chronology
+ * is not a recovery candidate. No camera operation is needed. */
+export function savedDiagnosticExportSource(history:NativeAuditHistory,output:DiagnosticExportObservation,
+ editors:readonly DiagnosticEditorObservation[]):DiagnosticEditorObservation|null{
+ if(!validExportObservation(output)||!output.outputClipId)return null;
+ const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
+ if(conflictingAuditCaptureIds(rows).has(output.captureId))return null;
+ const eligible=consistentDiagnosticEditors(editors).filter(editor=>editor.captureId===output.captureId&&
+   editor.cameraId===output.cameraId&&editor.width===output.width&&editor.height===output.height&&editor.fps===output.fps&&
+   editor.checkedAt<=output.checkedAt&&(editor.durationSeconds===null||diagnosticExpectedExportDuration(editor.durationSeconds)!==null)&&
+   (output.durationSeconds===null||editor.durationSeconds===null||diagnosticExportDurationMatches(editor.durationSeconds,output.durationSeconds))&&
+   durableDiagnosticClip(history,editor.captureId,{cameraId:editor.cameraId,size:editor.width+"x"+editor.height,fps:editor.fps,recorded:true},editor.bytes)&&
+   rows.some(row=>row["captureId"]===editor.captureId&&row["state"]==="saved"&&row["diagnosticClip"]===true&&
+     row["audioRequested"]===false&&row["savedBytes"]===editor.bytes&&row["cameraId"]===editor.cameraId&&row["width"]===editor.width&&
+     row["height"]===editor.height&&row["fps"]===editor.fps&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row)));
+ return eligible.sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||b.checkedAt-a.checkedAt)[0]??null;
 }
 
 export interface AuditFullDecodeCandidate {editor:DiagnosticEditorObservation;output:DiagnosticExportObservation;mp4Done:boolean;webmDone:boolean}

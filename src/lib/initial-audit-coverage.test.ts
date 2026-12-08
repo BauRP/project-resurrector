@@ -1,5 +1,5 @@
 import {auditFullDecodeCoverage,fullDecodeCandidates,pendingFullDecodeBatch,pendingArchivedMp4Modes,archivedMp4ModeConfirmed,archivedMp4DecodeCandidates,unfinishedFullDecodeCandidates,archivedMp4SamplingCandidates,unfinishedWebmSamplingCandidates} from "./initial-audit-coverage";
-import {auditFullMp4Modes,pendingNativeMp4Mode,matchesDurableMp4Decode} from "./initial-audit-coverage";
+import {auditFullMp4Modes,pendingNativeMp4Mode,matchesDurableMp4Decode,savedDiagnosticExportSource} from "./initial-audit-coverage";
 import type {NativeCaptureStatus} from "./native-capture";
 import {describe,it,expect} from "vitest";
 import {auditRecordingCoverage,auditMediaCoverage,auditPipelineModes,pendingAuditPipelineModes,archivedDiagnosticExportCandidates,auditSampledCoverage,sampledPlanComplete,selectAuditPipelineMode,auditPipelineScope,linkedDiagnosticRecheckCandidates,distinctSavedDiagnosticModes,availableDistinctSavedDiagnosticModes} from "./initial-audit-coverage";
@@ -526,4 +526,20 @@ it("offers unknown-duration WebM only to an authorized recovery queue, never to 
  const recovered={...unknown,durationSeconds:2};
  expect(fullDecodeCandidates(history,modes,[editor],[recovered],[],[priorProof])[0]?.webmDone).toBe(false);
  expect(fullDecodeCandidates(history,modes,[editor],[{...unknown,durationSeconds:1}],[],[],true,true)).toEqual([]);
+});
+
+
+it("finds the exact earlier durable source for explicit recovery of a selected legacy WebM",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:null,checkedAt:110};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:null,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ expect(savedDiagnosticExportSource(history,output,[editor])).toEqual(editor);
+ const measured={...editor,durationSeconds:4};
+ expect(savedDiagnosticExportSource(history,output,[editor,measured])).toEqual(measured);
+ expect(savedDiagnosticExportSource(history,output,[{...editor,checkedAt:121}])).toBeNull();
+ expect(savedDiagnosticExportSource(history,output,[{...editor,checkedAt:99}])).toBeNull();
+ expect(savedDiagnosticExportSource(history,output,[{...editor,bytes:100001}])).toBeNull();
+ expect(savedDiagnosticExportSource(history,output,[{...editor,durationSeconds:11}])).toBeNull();
+ expect(savedDiagnosticExportSource(history,output,[measured,{...measured,durationSeconds:6}])).toBeNull();
+ expect(savedDiagnosticExportSource({...history,entries:[...history.entries,{...row,diagnosticClip:true,savedBytes:100001}]},output,[editor])).toBeNull();
 });

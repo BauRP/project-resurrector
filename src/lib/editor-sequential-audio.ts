@@ -488,12 +488,19 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
     reverseRanges.set(key,(Math.ceil((p.out-p.in)*audio.sampleRate)+2)*8);
    }
    const reverseReserve=[...reverseRanges.values()].reduce((n,v)=>n+v,0);
-   if(native&&reverseReserve>0&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES&&used+estimated+reverseReserve>MAX_SEQUENTIAL_PCM_BYTES&&canDecodeWaveformInMemory(source.blob.size,source.duration)&&await compactNative(source))break;
+   const tempoRanges=new Map<string,number>();
+   for(const row of group){
+    const p=row.part,speed=p.speed??1;
+    if(speed!==1&&Number.isFinite(speed)&&speed>=.25&&speed<=4)
+     tempoRanges.set(JSON.stringify([p.in,p.out,!!p.reverse,speed]),(Math.ceil((p.out-p.in)/speed*audio.sampleRate)+2)*8);
+   }
+   const peakReserve=reverseReserve+[...tempoRanges.values()].reduce((n,v)=>n+v,0);
+   if(native&&peakReserve>0&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES&&used+estimated+peakReserve>MAX_SEQUENTIAL_PCM_BYTES&&canDecodeWaveformInMemory(source.blob.size,source.duration)&&await compactNative(source))break;
    const isWav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type);
    const wholeFits=canDecodeWaveformInMemory(source.blob.size,source.duration)&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES;
    // A valid PCM WAV can use the existing bounded trim reader when whole
-   // decode plus reverse copies would exceed the same memory ceiling.
-   const peakWav=isWav&&wholeFits&&reverseReserve>0&&used+estimated+reverseReserve>MAX_SEQUENTIAL_PCM_BYTES
+   // decode plus reverse/tempo copies would exceed the same memory ceiling.
+   const peakWav=isWav&&wholeFits&&peakReserve>0&&used+estimated+peakReserve>MAX_SEQUENTIAL_PCM_BYTES
      ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
    const usePeakWav=peakWav!==null&&Math.abs(peakWav.frames/peakWav.rate-source.duration)<=.25;
    if(!wholeFits||usePeakWav){
