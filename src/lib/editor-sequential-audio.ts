@@ -453,6 +453,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  const groups=new Map<string,{part:SequentialAudioPart;index:number}[]>();
  parts.forEach((part,index)=>{const group=groups.get(part.mediaId)??[];group.push({part,index});groups.set(part.mediaId,group);});
  for(const group of groups.values()){
+ const priorUsed=used;
  const compactNative=async(source:SequentialAudioSource):Promise<boolean>=>{
   const video=/^video\/(mp4|webm)(;|$)/i.test(source.blob.type);
   const compressed=/^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type);
@@ -581,20 +582,25 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    prepared[index]={part:trim.part,buffer:reversedBuffer};
   }else prepared[index]={part,buffer};
  }
- if(trimForward||group.every(row=>row.part.reverse)){
-  const id=group[0]!.part.mediaId,decoded=buffers.get(id);
-  if(decoded){used-=decoded.length*decoded.numberOfChannels*4;buffers.delete(id);}
- }
- }
+ // Finish this source's tempo processing before decoding another
+ // source. Drop temporary references to the original and compact copies;
+ // retain only prepared rows, with previous sources charged to the budget.
  buffers.clear();reversed.clear();
- return preservePreparedAudioPitch(prepared.filter(Boolean),audio,guarded);
+ const indices=group.map(row=>row.index).filter(index=>!!prepared[index]);
+ const rows=indices.map(index=>prepared[index]!);
+ for(const index of indices)delete prepared[index];
+ const processed=await preservePreparedAudioPitch(rows,audio,guarded,priorUsed);
+ for(let i=0;i<indices.length;i++)prepared[indices[i]!]=processed[i]!;
+ used=priorUsed+preparedAudioBytes(processed);
+ }
+ return prepared.filter(Boolean);
 }
 /** Stretch the already trimmed/direction-correct PCM before scheduling.
  * Count unique buffers and release their references when the last user
  * is replaced; never silently fall back to pitch-changing playback. */
 export async function preservePreparedAudioPitch(prepared:PreparedSequentialAudio[],audio:AudioContext,
- guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>):Promise<PreparedSequentialAudio[]>{
- const refs=new Map<AudioBuffer,number>();let used=0;
+ guarded:<T>(task:Promise<T>,ms:number,message:string)=>Promise<T>,reservedBytes=0):Promise<PreparedSequentialAudio[]>{
+ const refs=new Map<AudioBuffer,number>();let used=reservedBytes;
  for(const row of prepared){
   const previous=refs.get(row.buffer)??0;
   if(!previous)used+=row.buffer.length*row.buffer.numberOfChannels*4;

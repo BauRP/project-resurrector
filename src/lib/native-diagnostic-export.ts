@@ -48,17 +48,18 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const decoded=await awaitEditorExportStep(deps.decode(saved.blob,signal),20000,signal,"Декодирование WebM не подтверждено");
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.width!==1280||decoded.height!==720)throw Error("Размер или первый кадр WebM не подтверждён");
- // A decoded first frame is not evidence that the requested trim was
- // rendered to its end. Reject unknown, prematurely truncated or excessive
- // duration rather than mark the practical export chain complete.
- if(!diagnosticExportDurationMatches(row.durationSeconds,decoded.durationSeconds))
+ // Preserve a byte-verified, first-frame-readable output with unknown
+ // duration for later recovery, but never complete the export stage yet.
+ // A measured incompatible duration is still rejected outright.
+ if(decoded.durationSeconds!==null&&!diagnosticExportDurationMatches(row.durationSeconds,decoded.durationSeconds))
    throw Error("Длительность экспортированного WebM не соответствует выбранной обрезке");
  const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),outputClipId:id,
- ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
+ ...(decoded.durationSeconds===null?{verifiedSeekFrames:0}:decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
  if(!validExportObservation(evidence))throw Error("Некорректный результат экспорта");
  // Independent renders of the same capture remain available for resume;
  // do not erase the earlier file identity or its sampling/Downloads proof.
  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([...readDiagnosticExportObservations().filter(x=>x.outputClipId!==id),evidence].slice(-64)));
+ if(evidence.durationSeconds===null)throw Error("Длительность экспортированного WebM не подтверждена; сохранённый файл доступен для продолжения");
  progress(100);
  return evidence;
 }

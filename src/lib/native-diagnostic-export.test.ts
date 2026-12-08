@@ -169,3 +169,19 @@ it("recovers an unknown WebM duration in place using the actual saved file and e
  expect(readDiagnosticExportObservations()).toEqual([result]);
  expect(render).not.toHaveBeenCalled();expect(refresh).not.toHaveBeenCalled();
 });
+
+
+it("retains an unconfirmed saved WebM for duration recovery instead of rendering a duplicate",async()=>{
+ const d=deps(),signal=new AbortController().signal,progress=vi.fn();
+ // Use an explicit decoder returning unknown duration (the ordinary
+ // fixture's inferred return type has a numeric duration).
+ await expect(runDiagnosticExport(row,signal,progress,{...d,decode:async()=>({width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const})})).rejects.toThrow("Длительность");
+ expect(progress).not.toHaveBeenCalledWith(100);
+ const saved=readDiagnosticExportObservations();
+ expect(saved).toHaveLength(1);expect(saved[0]).toMatchObject({durationSeconds:null,verifiedSeekFrames:0,captureId:7,outputBytes:4096});
+ const render=vi.fn(async()=>saved[0]!),refresh=vi.fn(async()=>saved[0]!);
+ const result=await resumeDiagnosticExport(row,signal,progress,true,{observations:readDiagnosticExportObservations,read:d.read,render,refresh,recover:(r,s,signal,three)=>recoverDiagnosticExportDuration(r,s,signal,three,{read:d.read,decode:async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const})})});
+ expect(result).toMatchObject({outputClipId:saved[0]!.outputClipId,durationSeconds:2,verifiedSeekFrames:2});
+ expect(d.render).toHaveBeenCalledTimes(1);expect(d.save).toHaveBeenCalledTimes(1);expect(render).not.toHaveBeenCalled();
+ expect(readDiagnosticExportObservations()).toEqual([result]);expect(progress).toHaveBeenLastCalledWith(100);
+});

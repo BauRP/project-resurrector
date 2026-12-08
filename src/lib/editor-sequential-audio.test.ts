@@ -481,3 +481,16 @@ it("compacts larger-than-half trims when actual tempo output fits only after rel
  expect(shouldCompactSequentialSource(18*MiB,15*MiB,8*MiB,12*MiB)).toBe(false);
  expect(shouldCompactSequentialSource(15*MiB,15*MiB,8*MiB,17*MiB)).toBe(false);
 });
+
+
+it("prepares tempo for each original before loading the next and preserves interleaved timeline order",async()=>{
+ const rate=8000,events:string[]=[];
+ const make=(channels:number,length:number,sampleRate:number)=>{const data=Array.from({length:channels},()=>new Float32Array(length));return {length,numberOfChannels:channels,sampleRate,duration:length/sampleRate,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const audio={sampleRate:rate,decodeAudioData:vi.fn(async()=>{events.push("decode");return make(1,rate,rate);}),createBuffer:(channels:number,length:number,sampleRate:number)=>{events.push("allocate");return make(channels,length,sampleRate);}} as unknown as AudioContext;
+ const part={mediaId:"a",start:0,in:0,out:1,speed:2};
+ const parts=[part,{...part,mediaId:"b",start:1},{...part,start:2}];
+ const rows=await prepareSequentialAudio(parts,async id=>{events.push("load:"+id);return {blob:new Blob([new Uint8Array(1024)],{type:"audio/wav"}),duration:1};},audio,async task=>task);
+ expect(events).toEqual(["load:a","decode","allocate","load:b","decode","allocate"]);
+ expect(rows.map(r=>r.part.start)).toEqual([0,1,2]);expect(rows.map(r=>r.part.out)).toEqual([.5,.5,.5]);expect(rows[0]?.buffer).toBe(rows[2]?.buffer);
+ await expect(preservePreparedAudioPitch([{part,buffer:make(1,rate,rate)}],audio,async task=>task,24*1024*1024-32000)).rejects.toThrow("безопасный объём памяти");
+});
