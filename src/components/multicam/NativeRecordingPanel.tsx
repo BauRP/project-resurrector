@@ -7,7 +7,7 @@ import { createSerializedAsyncActions } from "@/lib/serialized-preview-operation
 import { isFreshNativeFrame } from "@/lib/native-preview-freshness";
 import { validNativeSelection, declaredAvcRecordingSupport, retainNativeCameraSelection, declaredPhysicalCameraMembers, nativeCaptureSelectionIsCurrent, uniquePublicCameraProfiles, nativeRecorderModeAllowed } from "@/lib/native-mode-selection";
 import { runDiagnosticPipeline, completedDiagnosticPipeline } from "@/lib/native-diagnostic-pipeline";
-import { diagnosticExportCandidate, readDiagnosticEditorObservations, readDiagnosticExportObservations, sameDiagnosticExportFile } from "@/lib/diagnostic-media-observations";
+import { diagnosticExportCandidate, diagnosticExportDurationMatches, readDiagnosticEditorObservations, readDiagnosticExportObservations, sameDiagnosticExportFile } from "@/lib/diagnostic-media-observations";
 import { eligibleDiagnosticEditorClip } from "@/lib/native-diagnostic-editor";
 import { readDiagnosticWebmDecodeProofs,matchingWebmDecodeProof } from "@/lib/diagnostic-full-decode-evidence";
 import { currentDiagnosticFrameDecodeProof,runDiagnosticFrameDecode,readDiagnosticFrameDecodeProofs } from "@/lib/native-diagnostic-frame-decode";
@@ -525,7 +525,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          queue=await availableDistinctSavedDiagnosticModes(pairs,p=>p.editor,requestedCount,async p=>{
            // Only files whose sampled stage remains unfinished need to
            // be reopened. Retained historical proof needs no second read.
-           if(p.editor.verifiedSeekFrames!==2){
+           if(p.editor.durationSeconds===null||p.editor.verifiedSeekFrames!==2){
              const original=await read("native-diagnostic-"+p.editor.captureId);
              if(!original||!matchesImportedDiagnosticClip(original,p.editor))return false;
            }
@@ -558,7 +558,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
            const [{refreshArchivedDiagnosticEditor},{refreshDiagnosticExportSampling,recoverDiagnosticExportDuration}]=await Promise.all([
              import("@/lib/native-diagnostic-editor"),import("@/lib/native-diagnostic-export")]);
            for(const planned of queue){
-             const timer=window.setTimeout(()=>controller.abort(),45000);
+             const timer=window.setTimeout(()=>controller.abort(),planned.editor.durationSeconds===null||planned.editor.verifiedSeekFrames!==2&&(planned.output.durationSeconds===null||planned.output.verifiedSeekFrames!==2)?90000:45000);
              try{
                await check();
                const requested={cameraId:planned.editor.cameraId,size:planned.editor.width+"x"+planned.editor.height,fps:planned.editor.fps};
@@ -567,7 +567,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
                if(!pair)throw Error("Сохранённая пара изменилась");
                const prefix="Режим "+(completed+1)+"/"+queue.length+": ";
                let editor=pair.editor;
-               if(pair.editor.verifiedSeekFrames!==2){
+               if(pair.editor.durationSeconds===null||pair.editor.verifiedSeekFrames!==2){
                  if(mounted.current)setEditorTrialNotice(prefix+"проверяем сохранённый MP4…");
                  editor=await refreshArchivedDiagnosticEditor(pair.editor,controller.signal);
                }
@@ -575,9 +575,12 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
                if(pair.output.durationSeconds===null){
                  if(mounted.current)setEditorTrialNotice(prefix+"восстанавливаем длительность сохранённого WebM…");
                  await recoverDiagnosticExportDuration(pair.output,editor,controller.signal,true);
-               }else if(pair.output.verifiedSeekFrames!==2){
-                 if(mounted.current)setEditorTrialNotice(prefix+"проверяем сохранённый WebM…");
-                 await refreshDiagnosticExportSampling(pair.output,controller.signal);
+               }else{
+                 if(!diagnosticExportDurationMatches(editor.durationSeconds,pair.output.durationSeconds))throw Error("Длительность сохранённого WebM не соответствует исходнику");
+                 if(pair.output.verifiedSeekFrames!==2){
+                   if(mounted.current)setEditorTrialNotice(prefix+"проверяем сохранённый WebM…");
+                   await refreshDiagnosticExportSampling(pair.output,controller.signal);
+                 }
                }
                if(!allowed()||controller.signal.aborted)throw Error("Диагностика остановлена");
                const updated=readModes(history,selection.camera);
@@ -1193,7 +1196,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      const read=(id:string)=>awaitEditorExportStep(readOptionalPersistedClip(id),13500,controller.signal,"Сохранённый файл не загрузился");
      const nativeMatches=(latest:Status,p:typeof candidates[number])=>eligibleDiagnosticEditorClip(latest)&&latest.captureId===p.editor.captureId&&latest.savedBytes===p.editor.bytes&&latest.cameraId===p.editor.cameraId&&latest.width===p.editor.width&&latest.height===p.editor.height&&latest.fps===p.editor.fps;
      const queue=await availableDistinctSavedDiagnosticModes(unfinished,p=>p.editor,mode?1:3,async p=>{
-       if(!sampleOnly&&!webmOnly&&!p.mp4Done&&!nativeMatches(sourceStatus,p)){
+       if(p.editor.durationSeconds===null||(!sampleOnly&&!webmOnly&&!p.mp4Done&&!nativeMatches(sourceStatus,p))){
          const original=await read("native-diagnostic-"+p.editor.captureId);
          if(!original||!matchesImportedDiagnosticClip(original,p.editor))return false;
        }
@@ -1210,10 +1213,10 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        return;
      }
      const description=queue.map(p=>"CAM "+p.editor.cameraId+" · "+p.editor.width+"×"+p.editor.height+" · "+p.editor.fps+" FPS").join("\n");
-     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец сохранённых WebM":"Завершить полное декодирование сохранённых "+(webmOnly?"WebM":"MP4 и WebM"))+" ("+total+" режимов)?\n"+description+"\nПри необходимости длительность WebM восстанавливается из сохранённого файла. Новая съёмка, экспорт и публичное сохранение не запускаются. Уже подтверждённые стадии пропускаются. Можно остановить проверку."))return;
+     if(!window.confirm((sampleOnly?"Проверить начало, середину и конец сохранённых WebM":"Завершить полное декодирование сохранённых "+(webmOnly?"WebM":"MP4 и WebM"))+" ("+total+" режимов)?\n"+description+"\nПри необходимости длительность MP4 и WebM восстанавливается из сохранённых файлов. Новая съёмка, экспорт и публичное сохранение не запускаются. Уже подтверждённые стадии пропускаются. Можно остановить проверку."))return;
      if(!active())return;
      for(const planned of queue){
-       const latest=await check();
+       let latest=await check();
        const selected=selectAuditPipelineMode(readModes(),{cameraId:planned.editor.cameraId,size:planned.editor.width+"x"+planned.editor.height,fps:planned.editor.fps});
        if(!selected)throw Error("Выбранный режим изменился");
        const current=readPairs([selected]);
@@ -1223,14 +1226,22 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        const pair=current.find(p=>p.editor.captureId===planned.editor.captureId&&p.editor.checkedAt===planned.editor.checkedAt&&p.editor.bytes===planned.editor.bytes&&p.editor.durationSeconds===planned.editor.durationSeconds&&p.editor.decodedWidth===planned.editor.decodedWidth&&p.editor.decodedHeight===planned.editor.decodedHeight&&sameDiagnosticExportFile(p.output,planned.output));
        if(!pair)throw Error("Сохранённая пара изменилась");
        const prefix="Режим "+(completed+1)+"/"+total+": ";
-       let output=pair.output;
+       let editor=pair.editor,output=pair.output;
+       if(editor.durationSeconds===null){
+         if(mounted.current)setEditorTrialNotice(prefix+"восстанавливаем длительность MP4…");
+         const {refreshArchivedDiagnosticEditor}=await import("@/lib/native-diagnostic-editor");
+         if(!active())throw Error("Диагностика остановлена");
+         editor=await refreshArchivedDiagnosticEditor(editor,controller.signal,undefined,false);
+         latest=await check();
+       }
        if(output.durationSeconds===null){
          if(mounted.current)setEditorTrialNotice(prefix+"восстанавливаем длительность WebM…");
          const {recoverDiagnosticExportDuration}=await import("@/lib/native-diagnostic-export");
          if(!active())throw Error("Диагностика остановлена");
-         output=await recoverDiagnosticExportDuration(output,pair.editor,controller.signal,sampleOnly);
-         await check();
+         output=await recoverDiagnosticExportDuration(output,editor,controller.signal,sampleOnly);
+         latest=await check();
        }
+       if(!diagnosticExportDurationMatches(editor.durationSeconds,output.durationSeconds))throw Error("Длительность сохранённого WebM не соответствует исходнику");
        if(!sampleOnly&&!webmOnly&&!pair.mp4Done){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование MP4…");
          if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
@@ -1244,7 +1255,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          const {refreshDiagnosticExportSampling}=await import("@/lib/native-diagnostic-export");
          if(!active())throw Error("Диагностика остановлена");
          if(output.verifiedSeekFrames!==2)output=await refreshDiagnosticExportSampling(output,controller.signal);
-       }else if(!pair.webmDone){
+       }else if(!matchingWebmDecodeProof(output,readDiagnosticWebmDecodeProofs())){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование WebM…");
          const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
          if(!active())throw Error("Диагностика остановлена");

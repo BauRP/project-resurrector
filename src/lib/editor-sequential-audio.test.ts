@@ -1,4 +1,4 @@
-import {recoverSequentialAudioSource,createSequentialAudioSourceCache,windowedPcmIntervalBytes,type WindowedWavSource} from "./editor-sequential-audio";
+import {recoverSequentialAudioSource,createSequentialAudioSourceCache,windowedPcmIntervalBytes,shouldCompactSequentialSource,type WindowedWavSource} from "./editor-sequential-audio";
 import {it,expect,vi} from "vitest";
 import {planSequentialAudio,sequentialAudioSlice,scheduleSequentialAudio,stopSequentialAudio,reverseSequentialAudioBuffer,reverseAudioTrimWindow,prepareSequentialAudio,parsePcmWavHeader,readPcmWavTrim,preservePreparedAudioPitch,fullTimelineStreamingAudio,mixedTimelineStreamingAudio,fullTimelineStreamingAudioParts,cutAlignedStreamingAudioParts,streamingAudioCoversInterval,windowedWavPart,prepareWindowedWavSources,readWindowedWavAudio,preparedAudioBytes,streamingAudioInSync,streamingAudioCutComplete,shouldStreamSequentialAudio,nativeWindowedAudioFallbackAllowed,streamingAudioSourceTime} from "./editor-sequential-audio";
 const clip={mediaId:"music",kind:"audio" as const,track:1,start:2,in:5,out:9,speed:1,reverse:false};
@@ -471,4 +471,13 @@ it("uses bounded PCM WAV trims when a whole decode and reverse copy exceed the p
  const slowed=await prepareSequentialAudio([{mediaId:"wav-peak",start:0,in:2,out:10,speed:.25}],async()=>({blob,duration:40}),audio,async task=>task);
  expect(decodeAudioData).not.toHaveBeenCalled();expect(slowed).toHaveLength(1);
  expect(slowed[0]?.buffer.length).toBe(32*rate);expect(slowed[0]?.part.out).toBe(32);
+});
+
+
+it("compacts larger-than-half trims when actual tempo output fits only after releasing the source",()=>{
+ const MiB=1024*1024;
+ expect(shouldCompactSequentialSource(15*MiB,15*MiB,8*MiB,12*MiB)).toBe(true);
+ expect(shouldCompactSequentialSource(15*MiB,15*MiB,8*MiB,0)).toBe(false);
+ expect(shouldCompactSequentialSource(18*MiB,15*MiB,8*MiB,12*MiB)).toBe(false);
+ expect(shouldCompactSequentialSource(15*MiB,15*MiB,8*MiB,17*MiB)).toBe(false);
 });

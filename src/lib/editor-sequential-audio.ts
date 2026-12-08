@@ -159,6 +159,14 @@ export function reverseSequentialAudioBuffer(audio:AudioContext,source:AudioBuff
  }
  return result;
 }
+/** Choose compact PCM copies only if their allocation fits before the
+ * original is released. The retained trim may be larger than half when
+ * that is necessary to fit the later tempo output. */
+export function shouldCompactSequentialSource(used:number,size:number,copies:number,tempoBytes:number):boolean{
+ const helpsTempo=tempoBytes>0&&copies<size&&used+tempoBytes>MAX_SEQUENTIAL_PCM_BYTES&&
+   used-size+copies+tempoBytes<=MAX_SEQUENTIAL_PCM_BYTES;
+ return (copies<=size/2||helpsTempo)&&used+copies<=MAX_SEQUENTIAL_PCM_BYTES;
+}
 /** Preserve fractional source offsets within the sample-aligned trim. */
 export function reverseAudioTrimWindow(part:SequentialAudioPart,source:Pick<AudioBuffer,"length"|"sampleRate">){
  const rate=source.sampleRate;
@@ -549,7 +557,17 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
     ranges.set(JSON.stringify([trim.first,trim.end,!!row.part.reverse]),(trim.end-trim.first)*buffer.numberOfChannels*4);
    }
    const copies=[...ranges.values()].reduce((a,b)=>a+b,0);
-   trimForward=copies<=size/2&&used+copies<=MAX_SEQUENTIAL_PCM_BYTES;
+   // Some forward tempo edits retain more than half of their original
+   // source but still save enough PCM to fit the stretched result.
+   // Use actual decoded rate/channels and keep the same peak ceiling.
+   const tempoCopies=new Map<string,number>();
+   for(const row of group){
+    const p=row.part,speed=p.speed??1;
+    if(speed!==1)tempoCopies.set(JSON.stringify([p.in,p.out,!!p.reverse,speed]),
+     stretchedAudioLength(p.out-p.in,buffer.sampleRate,speed)*buffer.numberOfChannels*4);
+   }
+   const tempoBytes=[...tempoCopies.values()].reduce((n,v)=>n+v,0);
+   trimForward=shouldCompactSequentialSource(used,size,copies,tempoBytes);
   }
   if(part.out>buffer.duration+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   if(part.reverse||trimForward){

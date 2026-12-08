@@ -515,7 +515,9 @@ it("offers unknown-duration WebM only to an authorized recovery queue, never to 
  const sampledEditor={...editor,verifiedSeekFrames:2};
  expect(linkedDiagnosticRecheckCandidates(history,modes,[sampledEditor],[unknown],true)).toEqual([]);
  expect(linkedDiagnosticRecheckCandidates(history,modes,[sampledEditor],[unknown],true,true)).toEqual([{editor:sampledEditor,output:unknown}]);
- expect(linkedDiagnosticRecheckCandidates(history,modes,[{...sampledEditor,durationSeconds:null}],[unknown],true,true)).toEqual([]);
+ const unknownSource={...sampledEditor,durationSeconds:null};
+ expect(linkedDiagnosticRecheckCandidates(history,modes,[unknownSource],[unknown],true)).toEqual([]);
+ expect(linkedDiagnosticRecheckCandidates(history,modes,[unknownSource],[unknown],true,true)).toEqual([{editor:unknownSource,output:unknown}]);
  expect(auditPipelineModes(passport,history,modes.map(m=>({cameraId:m.cameraId,size:m.size,fps:m.fps,recorded:m.recorded})),[editor],[{...unknown,checkedAt:99}])[0]?.webmDurationRecoverable).toBeUndefined();
  const priorProof={output:unknown,frames:60,checkedAt:130};
  expect(fullDecodeCandidates(history,modes,[editor],[unknown],[],[priorProof])).toEqual([]);
@@ -542,4 +544,21 @@ it("finds the exact earlier durable source for explicit recovery of a selected l
  expect(savedDiagnosticExportSource(history,output,[{...editor,durationSeconds:11}])).toBeNull();
  expect(savedDiagnosticExportSource(history,output,[measured,{...measured,durationSeconds:6}])).toBeNull();
  expect(savedDiagnosticExportSource({...history,entries:[...history.entries,{...row,diagnosticClip:true,savedBytes:100001}]},output,[editor])).toBeNull();
+});
+
+
+it("resumes pairs with unknown original duration without awarding stored WebM proof prematurely",()=>{
+ const history={...h,entries:[{...row,diagnosticClip:true}]};
+ const editor={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:null,checkedAt:110,verifiedSeekFrames:2};
+ const output={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120",verifiedSeekFrames:2};
+ const proof={output,frames:60,checkedAt:130};
+ const modes=auditPipelineModes(passport,history,[{cameraId:"rear",size:"1280x720",fps:30,recorded:true}],[editor],[output],{mp4:[],webm:[proof]});
+ expect(modes[0]).toMatchObject({exportVerified:false,webmDurationRecoverable:true,fullWebmVerified:false,chainThreePositions:false});
+ expect(fullDecodeCandidates(history,modes,[editor],[output],[],[proof])).toEqual([]);
+ const queue=fullDecodeCandidates(history,modes,[editor],[output],[],[proof],true,true);
+ expect(queue).toEqual([{editor,output,mp4Done:false,webmDone:false}]);
+ expect(unfinishedWebmSamplingCandidates(queue,modes)).toEqual(queue);
+ expect(linkedDiagnosticRecheckCandidates(history,modes,[editor],[output],true,true)).toEqual([{editor,output}]);
+ expect(fullDecodeCandidates(history,modes,[editor],[{...output,durationSeconds:3}],[],[],true,true)).toEqual([]);
+ expect(fullDecodeCandidates(history,modes,[{...editor,durationSeconds:4}],[output],[],[proof])[0]?.webmDone).toBe(true);
 });
