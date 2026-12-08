@@ -453,3 +453,19 @@ it("budgets only intersecting PCM, including the temporary fast-tempo trim",()=>
  expect(windowedPcmIntervalBytes(sources,0,.5)).toBeGreaterThan(windowedPcmIntervalBytes(sources,4,4.5));
  expect(windowedPcmIntervalBytes(sources,4,8)).toBeLessThan(1024*1024);
 });
+
+
+it("uses bounded PCM WAV trims when a whole decode and reverse copy exceed the peak budget",async()=>{
+ const rate=8000,frames=40*rate,bytes=new ArrayBuffer(44+frames*2),v=new DataView(bytes);
+ const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+ tag(0,"RIFF");v.setUint32(4,bytes.byteLength-8,true);tag(8,"WAVE");tag(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,"data");v.setUint32(40,frames*2,true);
+ v.setInt16(44+2*rate*2,8192,true);v.setInt16(44+(34*rate-1)*2,-8192,true);
+ const blob=new Blob([bytes],{type:"audio/wav"}),decodeAudioData=vi.fn(async()=>{throw Error("whole decode must not run");});
+ const audio={sampleRate:48000,decodeAudioData,createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const part={mediaId:"wav-peak",start:0,in:2,out:34,reverse:true};
+ const rows=await prepareSequentialAudio([part,{...part,start:32}],async()=>({blob,duration:40}),audio,async task=>task);
+ expect(decodeAudioData).not.toHaveBeenCalled();expect(rows).toHaveLength(2);
+ expect(rows[0]?.buffer).toBe(rows[1]?.buffer);expect(rows[0]?.buffer.length).toBe(32*rate);
+ expect(rows[0]?.buffer.getChannelData(0)[0]).toBe(-.25);expect(rows[0]?.buffer.getChannelData(0)[32*rate-1]).toBe(.25);
+ expect(rows.map(r=>r.part.start)).toEqual([0,32]);
+});

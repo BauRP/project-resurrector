@@ -489,8 +489,15 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    }
    const reverseReserve=[...reverseRanges.values()].reduce((n,v)=>n+v,0);
    if(native&&reverseReserve>0&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES&&used+estimated+reverseReserve>MAX_SEQUENTIAL_PCM_BYTES&&canDecodeWaveformInMemory(source.blob.size,source.duration)&&await compactNative(source))break;
-   if(!canDecodeWaveformInMemory(source.blob.size,source.duration)||!Number.isFinite(estimated)||used+estimated>MAX_SEQUENTIAL_PCM_BYTES){
-    const wav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type)
+   const isWav=/^audio\/(wav|wave|x-wav|vnd\.wave)(;|$)/i.test(source.blob.type);
+   const wholeFits=canDecodeWaveformInMemory(source.blob.size,source.duration)&&Number.isFinite(estimated)&&used+estimated<=MAX_SEQUENTIAL_PCM_BYTES;
+   // A valid PCM WAV can use the existing bounded trim reader when whole
+   // decode plus reverse copies would exceed the same memory ceiling.
+   const peakWav=isWav&&wholeFits&&reverseReserve>0&&used+estimated+reverseReserve>MAX_SEQUENTIAL_PCM_BYTES
+     ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
+   const usePeakWav=peakWav!==null&&Math.abs(peakWav.frames/peakWav.rate-source.duration)<=.25;
+   if(!wholeFits||usePeakWav){
+    const wav=usePeakWav?peakWav:isWav
      ?parsePcmWavHeader(await guarded(readAudioBytes(source.blob.slice(0,65536)),8000,"Заголовок WAV не прочитан"),source.blob.size):null;
     if(!wav||!Number.isFinite(source.duration)||Math.abs(wav.frames/wav.rate-source.duration)>.25){
      if(await compactNative(source))break;

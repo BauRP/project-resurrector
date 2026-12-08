@@ -30,7 +30,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]){
  const planned=plannedRecordingKeys(passport);
  const editorModes=new Set<string>(),exportModes=new Set<string>();
- const sampledEditorModes=new Set<string>(),sampledWebmModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>();
+ const sampledEditorModes=new Set<string>(),sampledWebmModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>(),recoverableWebmModes=new Set<string>();
  const validEditors=consistentDiagnosticEditors(editors);
  const validExports=consistentDiagnosticExports(exports);
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
@@ -56,6 +56,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
    const linked=outputRows.filter(x=>x.checkedAt>=editor.checkedAt&&
      diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds));
    if(linked.length)exportModes.add(k);
+   if(diagnosticExpectedExportDuration(editor.durationSeconds)!==null&&outputRows.some(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&x.durationSeconds===null))recoverableWebmModes.add(k);
    if(linked.some(x=>typeof x.downloadsVerifiedAt==="number"))downloadModes.add(k);
    if(linked.some(x=>x.verifiedSeekFrames===2)){
     sampledWebmModes.add(k);
@@ -63,7 +64,7 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
    }
   }
  }
- return {editorModes,exportModes,sampledEditorModes,sampledWebmModes,sampledChainModes,downloadModes};
+ return {editorModes,exportModes,sampledEditorModes,sampledWebmModes,sampledChainModes,downloadModes,recoverableWebmModes};
 }
 export function auditMediaCoverage(passport:CameraAuditCheckpoint,history:NativeAuditHistory,
  editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[]):AuditMediaCoverage{
@@ -86,6 +87,8 @@ export interface AuditPipelineMode extends InitialAuditMode {
  editorThreePositions:boolean;chainThreePositions:boolean;
  /** Independent sampled export stage; not proof that both files were sampled. */
  webmThreePositions?:boolean;
+ /** Saved metadata may be recoverable; this is not proof of an export. */
+ webmDurationRecoverable?:boolean;
  /** Historical publication of a linked export, not proof of current file existence. */
  downloadsPublished?:boolean;
  /** Historical full decoder evidence, independent of sampled stages. */
@@ -107,6 +110,7 @@ export function auditPipelineModes(passport:CameraAuditCheckpoint|null|undefined
     exportVerified:mode.recorded&&sets?.exportModes.has(k)===true,
     editorThreePositions:mode.recorded&&sets?.sampledEditorModes.has(k)===true,
     webmThreePositions:mode.recorded&&sets?.sampledWebmModes.has(k)===true,
+    ...(mode.recorded&&sets?.recoverableWebmModes.has(k)?{webmDurationRecoverable:true}:{}),
     chainThreePositions:mode.recorded&&sets?.sampledChainModes.has(k)===true,
     downloadsPublished:mode.recorded&&sets?.downloadModes.has(k)===true,
     ...(full?{fullMp4Verified:mode.recorded&&fullMp4?.has(k)===true,fullWebmVerified:mode.recorded&&fullWebm.has(k),fullChainVerified:mode.recorded&&fullChain.has(k)}:{})};
@@ -190,7 +194,7 @@ export async function availableDistinctSavedDiagnosticModes<T>(rows:readonly T[]
 /** Prefer two already saved files for the unfinished sampled chain. Exact
  * capture, mode, chronology and durable MP4 evidence must match. */
 export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,modes:readonly AuditPipelineMode[],
- editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],includeAlternates=false):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
+ editors:readonly DiagnosticEditorObservation[],exports:readonly DiagnosticExportObservation[],includeAlternates=false,allowDurationRecovery=false):{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]{
  const candidates=archivedDiagnosticExportCandidates(history,modes,editors,true,true);
  const valid=consistentDiagnosticExports(exports);
  const result:{editor:DiagnosticEditorObservation;output:DiagnosticExportObservation}[]=[];
@@ -198,14 +202,14 @@ export function linkedDiagnosticRecheckCandidates(history:NativeAuditHistory,mod
   const matching=valid.filter(x=>x.captureId===editor.captureId);
   if(matching.some(x=>x.cameraId!==editor.cameraId||x.width!==editor.width||x.height!==editor.height||x.fps!==editor.fps))continue;
   const outputs=matching.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
-    diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds))
-   .sort((a,b)=>b.checkedAt-a.checkedAt);
+    (diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)||(allowDurationRecovery&&x.durationSeconds===null&&diagnosticExpectedExportDuration(editor.durationSeconds)!==null)))
+   .sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||b.checkedAt-a.checkedAt);
   // Preserve the ordinary coverage selector; a storage preflight may
   // inspect alternative renders of the very same capture before consent.
-  const selected=includeAlternates?[...outputs].sort((a,b)=>Number(b.verifiedSeekFrames===2)-Number(a.verifiedSeekFrames===2)):outputs.slice(0,1);
+  const selected=includeAlternates?[...outputs].sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||Number(b.verifiedSeekFrames===2)-Number(a.verifiedSeekFrames===2)):outputs.slice(0,1);
   for(const output of selected){
    if(matching.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
-   if(editor.verifiedSeekFrames===2&&output.verifiedSeekFrames===2)continue;
+   if(editor.verifiedSeekFrames===2&&output.durationSeconds!==null&&output.verifiedSeekFrames===2)continue;
    if(result.some(p=>p.editor.captureId===editor.captureId&&sameDiagnosticExportFile(p.output,output)))continue;
    result.push({editor,output});
   }
