@@ -31,6 +31,7 @@ final class NativeDiagnosticFrameDecoder {
         MediaCodec codec = null;
         boolean started = false;
         int submitted = 0, decoded = 0, width = 0, height = 0;
+        long firstPts = Long.MAX_VALUE, lastPts = -1L;
         boolean inputEnded = false, outputEnded = false, invalidOutput = false;
         String reason = "decoder_incomplete";
         HashSet<Long> inputs = new HashSet<>();
@@ -81,6 +82,7 @@ final class NativeDiagnosticFrameDecoder {
                             buffer.clear();
                             int size=extractor.readSampleData(buffer,0);
                             if(size<=0||size>buffer.capacity())throw new IllegalStateException("Сэмпл не прочитан");
+                            firstPts=Math.min(firstPts,pts); lastPts=Math.max(lastPts,pts);
                             pending.add(pts);
                             codec.queueInputBuffer(slot,0,size,pts,0);
                             submitted++;
@@ -112,6 +114,14 @@ final class NativeDiagnosticFrameDecoder {
             result.put("submitted",submitted);result.put("decoded",decoded);
             result.put("inputEnded",inputEnded);result.put("outputEnded",outputEnded);
             result.put("complete",complete);result.put("reason",reason);
+            // Only expose a measured track duration, corroborated by a
+            // complete traversal near both timeline boundaries. No FPS guess.
+            if(webm&&complete&&duration>0L&&firstPts>=0L&&firstPts<=250000L&&
+                lastPts>firstPts&&Math.abs(lastPts-duration)<=250000L){
+                result.put("durationUs",duration);
+                result.put("firstPtsUs",firstPts);
+                result.put("lastPtsUs",lastPts);
+            }
             return result;
         }finally{
             if(codec!=null){

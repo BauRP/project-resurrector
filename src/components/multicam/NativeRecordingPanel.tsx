@@ -958,8 +958,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
  };
  // Explicit file selection can refer to legacy WebM without a measured
  // duration. Restore only the original linked source and the chosen output.
- const recoverSelectedWebm=async(row:ReturnType<typeof readDiagnosticExportObservations>[number],signal:AbortSignal,active:()=>boolean,three:boolean)=>{
-   if(row.durationSeconds!==null)return row;
+ const selectedWebmSource=async(row:ReturnType<typeof readDiagnosticExportObservations>[number],signal:AbortSignal,active:()=>boolean)=>{
    if(!active())throw Error("Диагностика остановлена");
    const history=await awaitEditorExportStep(bridge.auditHistory(),8000,signal,"Журнал исходной записи не получен");
    let source=savedDiagnosticExportSource(history,row,readDiagnosticEditorObservations());
@@ -975,10 +974,16 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      source=await refreshArchivedDiagnosticEditor(source,signal,undefined,false);
      await check();
    }
+   return source;
+ };
+ const recoverSelectedWebm=async(row:ReturnType<typeof readDiagnosticExportObservations>[number],signal:AbortSignal,active:()=>boolean,three:boolean)=>{
+   if(row.durationSeconds!==null)return row;
+   const source=await selectedWebmSource(row,signal,active);
    const {recoverDiagnosticExportDuration}=await import("@/lib/native-diagnostic-export");
    if(!active())throw Error("Диагностика остановлена");
    const recovered=await recoverDiagnosticExportDuration(row,source,signal,three);
-   await check();
+   const latest=await awaitEditorExportStep(bridge.status(),8000,signal,"Состояние Android не подтверждено");
+   if(!active()||latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
    return recovered;
  };
  const recheckDiagnosticWebm=async(requestedId:string)=>{
@@ -1047,10 +1052,18 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
      if(!mounted.current||document.hidden||controller.signal.aborted||!lease.isCurrent()||!safety.proceed||
        latest.captureServiceActive!==false||nativeDiagnosticAvailability(latest.state)!=="free")throw Error("Диагностика отложена");
      const allowed=()=>mounted.current&&!document.hidden&&!controller.signal.aborted&&lease.isCurrent();
-     const output=await recoverSelectedWebm(row,controller.signal,allowed,false);
+     const source=row.durationSeconds===null?await selectedWebmSource(row,controller.signal,allowed):undefined;
+     let output=row;
+     if(source){
+       const {recoverDiagnosticExportDuration}=await import("@/lib/native-diagnostic-export");
+       try{output=await recoverDiagnosticExportDuration(row,source,controller.signal,false);}
+       catch(error){if(!allowed()||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw error;}
+       const current=await awaitEditorExportStep(bridge.status(),8000,controller.signal,"Состояние Android не подтверждено");
+       if(!allowed()||current.captureServiceActive!==false||nativeDiagnosticAvailability(current.state)!=="free")throw Error("Диагностика отложена");
+     }
      const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
      if(!allowed())throw Error("Диагностика остановлена");
-     const proof=await runDiagnosticWebmDecode(output,controller.signal);
+     const proof=await runDiagnosticWebmDecode(output,controller.signal,undefined,source);
      if(mounted.current)setEditorTrialNotice("Android декодировал все "+proof.frames+" видеосэмплов WebM. Качество изображения и звук не оценивались.");
      window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
    }catch{if(mounted.current)setEditorTrialNotice("Полное декодирование WebM не подтверждено. Исходный файл сохранён.");}
@@ -1238,10 +1251,11 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          if(mounted.current)setEditorTrialNotice(prefix+"восстанавливаем длительность WebM…");
          const {recoverDiagnosticExportDuration}=await import("@/lib/native-diagnostic-export");
          if(!active())throw Error("Диагностика остановлена");
-         output=await recoverDiagnosticExportDuration(output,editor,controller.signal,sampleOnly);
+         try{output=await recoverDiagnosticExportDuration(output,editor,controller.signal,sampleOnly);}
+         catch(error){if(sampleOnly||!active()||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,output)))throw error;}
          latest=await check();
        }
-       if(!diagnosticExportDurationMatches(editor.durationSeconds,output.durationSeconds))throw Error("Длительность сохранённого WebM не соответствует исходнику");
+       if(output.durationSeconds!==null&&!diagnosticExportDurationMatches(editor.durationSeconds,output.durationSeconds))throw Error("Длительность сохранённого WebM не соответствует исходнику");
        if(!sampleOnly&&!webmOnly&&!pair.mp4Done){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование MP4…");
          if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
@@ -1255,11 +1269,12 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
          const {refreshDiagnosticExportSampling}=await import("@/lib/native-diagnostic-export");
          if(!active())throw Error("Диагностика остановлена");
          if(output.verifiedSeekFrames!==2)output=await refreshDiagnosticExportSampling(output,controller.signal);
-       }else if(!matchingWebmDecodeProof(output,readDiagnosticWebmDecodeProofs())){
+       }else if(output.durationSeconds===null||!matchingWebmDecodeProof(output,readDiagnosticWebmDecodeProofs())){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование WebM…");
          const {runDiagnosticWebmDecode}=await import("@/lib/native-diagnostic-webm-decode");
          if(!active())throw Error("Диагностика остановлена");
-         await runDiagnosticWebmDecode(output,controller.signal);
+         const proof=await runDiagnosticWebmDecode(output,controller.signal,undefined,editor);
+         output=proof.output;
        }
        if(!active())throw Error("Диагностика остановлена");
        if(!readPairs([selected]).some(p=>p.editor.captureId===pair.editor.captureId&&sameDiagnosticExportFile(p.output,output)&&(sampleOnly?p.output.verifiedSeekFrames===2:p.webmDone&&(webmOnly||p.mp4Done))))throw Error("Выбранная стадия WebM не подтверждена");

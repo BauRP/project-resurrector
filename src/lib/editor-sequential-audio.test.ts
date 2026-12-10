@@ -505,3 +505,14 @@ it("releases shrinking tempo sources before expanding sources without reordering
  expect(allocations).toEqual([rate/2,rate*2]);
  expect(rows.map(r=>r.part.mediaId)).toEqual(["slow","fast"]);expect(rows.map(r=>r.part.out)).toEqual([2,.5]);
 });
+
+
+it("reserves shared exact PCM windows only once without merging distinct sources or tempo",()=>{
+ const blob=new Blob(["pcm"],{type:"audio/wav"});
+ const source:WindowedWavSource={part:{mediaId:"music",start:0,in:0,out:4},blob,wav:{offset:0,frames:192000,rate:48000,channels:2,block:4}};
+ const single=windowedPcmIntervalBytes([source],0,4);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,mediaId:"alias"}}],0,4)).toBe(single);
+ expect(windowedPcmIntervalBytes([source,{...source,blob:new Blob(["pcm"],{type:"audio/wav"})}],0,4)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,reverse:true}}],0,4)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,speed:2}}],0,4)).toBeGreaterThan(single);
+});
