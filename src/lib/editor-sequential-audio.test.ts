@@ -547,3 +547,14 @@ it("resolves interleaved native audio sources once per window while keeping mixe
  expect(rows.map(row=>row.part.mediaId)).toEqual(["a","b","a"]);
  expect(rows[0]?.buffer).toBe(rows[2]?.buffer);
 });
+
+
+it("reserves identical tempo geometry once but keeps different fractional cuts and sources independent",()=>{
+ const blob=new Blob(["pcm"],{type:"audio/wav"});
+ const source:WindowedWavSource={part:{mediaId:"music",start:0,in:0,out:4,speed:2},blob,wav:{offset:0,frames:192000,rate:48000,channels:2,block:4}};
+ const single=windowedPcmIntervalBytes([source],0,2);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,mediaId:"alias"}}],0,2)).toBe(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,start:.001}}],0,2)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,reverse:true}}],0,2)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,blob:new Blob(["pcm"],{type:"audio/wav"})}],0,2)).toBeGreaterThan(single);
+});

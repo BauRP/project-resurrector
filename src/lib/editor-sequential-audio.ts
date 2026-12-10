@@ -290,15 +290,15 @@ export function windowedPcmIntervalBytes(sources:readonly WindowedWavSource[],st
   // Tempo preparation uses one-second chunks. Include sample rounding
   // independently for every chunk, and one source trim plus read scratch.
   const chunks=speed===1?1:Math.max(1,Math.ceil(seconds-1e-9));
-  if(speed===1){
-   // The block reader now resolves each resolver group exactly once.
-   // Identical ranges in that group necessarily share the same PCM
-   // object and cache entry, even if other groups evict native slots.
-   // Keep upper-bound rate/channels for unresolved formats, and never
-   // merge distinct resolvers or tempo chunks on an estimate alone.
+  {
+   // Resolve each native source once per block. Identical normal-speed
+   // ranges share the actual PCM cache. Tempo chunks are deduplicated
+   // only for identical original trim and timeline geometry, which
+   // ensures identical fractional offsets and one-second chunk boundaries.
    const deferred="resolve" in source;
    const identity=deferred?source.resolve:source.blob;
-   const key=JSON.stringify([p.in,p.out,!!p.reverse,speed,deferred?source.duration:source.wav]);
+   const key=JSON.stringify([p.in,p.out,!!p.reverse,speed,deferred?source.duration:source.wav,
+     speed===1?null:[source.part.start,source.part.in,source.part.out]]);
    const keys=seen.get(identity)??new Set<string>();
    if(keys.has(key))continue;
    keys.add(key);seen.set(identity,keys);

@@ -158,16 +158,21 @@ it("recovers an unknown WebM duration in place using the actual saved file and e
  const read=vi.fn(async()=>clip);
  const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:1,source:"html-video-loadeddata" as const}));
  const signal=new AbortController().signal;
- await expect(recoverDiagnosticExportDuration(prior,row,signal,true,{read,decode})).rejects.toThrow("не подтверждены");
- expect(readDiagnosticExportObservations()).toEqual([prior]);
  decode.mockResolvedValueOnce({...await decode(),durationSeconds:1});
  await expect(recoverDiagnosticExportDuration(prior,row,signal,false,{read,decode})).rejects.toThrow("не подтверждены");
  expect(readDiagnosticExportObservations()).toEqual([prior]);
- const render=vi.fn(async()=>prior),refresh=vi.fn(async()=>prior);
- const result=await resumeDiagnosticExport(row,signal,()=>{},false,{observations:readDiagnosticExportObservations,read,render,refresh,recover:(r,s,signal,three)=>recoverDiagnosticExportDuration(r,s,signal,three,{read,decode})});
- expect(result).toEqual({...prior,durationSeconds:2,verifiedSeekFrames:1});
+ await expect(recoverDiagnosticExportDuration(prior,row,signal,true,{read,decode})).rejects.toThrow("не подтверждены");
+ const partial={...prior,durationSeconds:2,verifiedSeekFrames:1};
+ expect(readDiagnosticExportObservations()).toEqual([partial]);
+ const render=vi.fn(async()=>prior);
+ const refresh=vi.fn(async(r:DiagnosticExportObservation,s:AbortSignal)=>refreshDiagnosticExportSampling(r,s,{read,decode:async()=>({...await decode(),durationSeconds:2,verifiedSeekFrames:2})}));
+ const recover=vi.fn(async()=>prior),progress=vi.fn();
+ const result=await resumeDiagnosticExport(row,signal,progress,true,{observations:readDiagnosticExportObservations,read,render,refresh,recover});
+ expect(result).toEqual({...partial,verifiedSeekFrames:2});
  expect(readDiagnosticExportObservations()).toEqual([result]);
- expect(render).not.toHaveBeenCalled();expect(refresh).not.toHaveBeenCalled();
+ expect(render).not.toHaveBeenCalled();expect(recover).not.toHaveBeenCalled();
+ expect(refresh).toHaveBeenCalledWith(partial,signal);
+ expect(progress).toHaveBeenLastCalledWith(100);
 });
 
 
@@ -244,4 +249,23 @@ it("does not certify a new export belonging to another capture or a cancelled sa
  await expect(resumeDiagnosticExport(row,controller.signal,progress,false,{...base,render:async()=>({...fresh,captureId:8,outputClipId:"native-diagnostic-export-8-10"})})).rejects.toThrow("не соответствует");
  await expect(resumeDiagnosticExport(row,controller.signal,progress,true,base)).rejects.toThrow("отменён");
  expect(progress).not.toHaveBeenCalledWith(100);
+});
+
+
+it("recovers an acknowledged-error write only by reopening and verifying the exact committed file",async()=>{
+ const d=deps(),signal=new AbortController().signal,progress=vi.fn();
+ const result=await runDiagnosticExport(row,signal,progress,{...d,save:async clip=>{await d.save(clip);throw Error("Потеря подтверждения записи");}});
+ expect(d.save).toHaveBeenCalledTimes(1);expect(d.render).toHaveBeenCalledTimes(1);
+ expect(readDiagnosticExportObservations()).toEqual([result]);
+ expect(progress).toHaveBeenLastCalledWith(100);
+});
+
+it("never confirms a failed write without a readable exact output",async()=>{
+ const d=deps(),progress=vi.fn();
+ await expect(runDiagnosticExport(row,new AbortController().signal,progress,{...d,save:async()=>{throw Error("Запись не удалась");},read:async id=>{
+  if(id===source.id)return source;
+  throw Error("Сохранённый видеоклип не найден");
+ }})).rejects.toThrow("Запись не удалась");
+ expect(d.decode).not.toHaveBeenCalled();expect(progress).not.toHaveBeenCalledWith(100);
+ expect(readDiagnosticExportObservations()).toEqual([]);
 });

@@ -124,9 +124,12 @@ it("recovers missing archived duration without inventing seek evidence",async()=
  const deps={read:async()=>clip,decode:async()=>({width:1280,height:720,durationSeconds:4,verifiedFirstFrame:true as const,verifiedSeekFrames:1,source:"html-video-loadeddata" as const})};
  const signal=new AbortController().signal;
  await expect(refreshArchivedDiagnosticEditor(prior,signal,deps)).rejects.toThrow("не подтверждены");
- expect(readDiagnosticEditorObservations()).toEqual([]);
- const result=await refreshArchivedDiagnosticEditor(prior,signal,deps,false);
- expect(result).toEqual({...prior,durationSeconds:4,verifiedSeekFrames:1});
+ const partial={...prior,durationSeconds:4,verifiedSeekFrames:1};
+ expect(readDiagnosticEditorObservations()).toEqual([partial]);
+ const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,sampledDurationSeconds:4,source:"html-video-loadeddata" as const}));
+ const result=await refreshArchivedDiagnosticEditor(partial,signal,{read:deps.read,decode});
+ expect(decode).toHaveBeenCalledWith(clip.blob,signal,4);
+ expect(result).toEqual({...partial,verifiedSeekFrames:2});
  expect(readDiagnosticEditorObservations()).toEqual([result]);
 });
 

@@ -146,13 +146,20 @@ export async function refreshArchivedDiagnosticEditor(
     Number.isFinite(measured)&&measured>=.5&&measured<=10&&compatibleDiagnosticSourceDuration(prior.durationSeconds,measured));
  const positionsMatch=decoded.sampledDurationSeconds===undefined||
    (duration!==null&&Number.isFinite(decoded.sampledDurationSeconds)&&Math.abs(decoded.sampledDurationSeconds-duration)<=.25);
- if(decoded.verifiedFirstFrame!==true||(requireThreePositions&&decoded.verifiedSeekFrames!==2)||
+ if(decoded.verifiedFirstFrame!==true||
    decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||!durationMatches||!positionsMatch)
    throw Error(failure);
+ // A previously unknown duration is useful independent evidence even
+ // when the requested seek pass is incomplete. For an already known
+ // duration, an unsuccessful seek must not replace existing evidence.
+ const incomplete=requireThreePositions&&decoded.verifiedSeekFrames!==2;
+ if(incomplete&&prior.durationSeconds!==null)throw Error(failure);
  const row:DiagnosticEditorObservation={...prior,durationSeconds:duration,
    ...((decoded.verifiedSeekFrames!==undefined||prior.verifiedSeekFrames!==undefined)?
      {verifiedSeekFrames:Math.max(prior.verifiedSeekFrames??0,decoded.verifiedSeekFrames??0)}:{})};
  // checkedAt identifies the original import; sampling the same persisted
  // file must not invalidate an export linked to that earlier import.
- return persistObservation(row);
+ const updated=persistObservation(row);
+ if(incomplete)throw Error(failure+"; измеренная длительность сохранена");
+ return updated;
 }

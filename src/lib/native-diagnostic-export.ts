@@ -39,11 +39,18 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  const output:RecordedClip & {kind:"video";name:string}={id,createdAt:Date.now(),camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:rendered.blob,kind:"video",name:"Диагностика экспорта "+row.captureId+".webm"};
  // A storage write may finish after cancellation; do not certify or
  // delete it automatically. Its original and previous proof remain intact.
- await awaitEditorExportStep(deps.save(output),13500,signal,"Сохранение WebM не подтверждено");
+ // A rejected acknowledgement can follow an already committed add-only
+ // transaction. Read the exact new ID rather than rerendering or retrying
+ // the write. Cancellation must still terminate before any certification.
+ let writeFailure:unknown;
+ try{await awaitEditorExportStep(deps.save(output),13500,signal,"Сохранение WebM не подтверждено");}
+ catch(error){active(signal);writeFailure=error;}
  active(signal);
- const saved=await awaitEditorExportStep(deps.read(id),13500,signal,"Сохранённый WebM не загрузился");
+ const saved=await awaitEditorExportStep(readOptionalPersistedClip(id,deps.read),13500,signal,"Сохранённый WebM не загрузился");
  active(signal);
- if(saved.id!==id||saved.mode!=="diagnostic-export"||saved.profile!=="VP8"||!await awaitEditorExportStep(sampledClipBytesMatch(rendered.blob,saved.blob),8000,signal,"Сохранённые байты WebM не подтверждены"))throw Error("Сохранённый результат экспорта отличается");
+ if(!saved)throw writeFailure??Error("Сохранённый WebM не найден");
+ if(saved.id!==id||saved.mode!=="diagnostic-export"||saved.profile!=="VP8"||
+    saved.blob.type!=="video/webm"||!await awaitEditorExportStep(sampledClipBytesMatch(rendered.blob,saved.blob),8000,signal,"Сохранённые байты WebM не подтверждены"))throw Error("Сохранённый результат экспорта отличается");
  active(signal);
  const decoded=await awaitEditorExportStep(deps.decode(saved.blob,signal),20000,signal,"Декодирование WebM не подтверждено");
  active(signal);
@@ -106,9 +113,14 @@ export async function recoverDiagnosticExportDuration(row:DiagnosticExportObserv
  if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
  const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Длительность WebM не подтверждена");
  active(signal);
- if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds)||(requireThreePositions&&decoded.verifiedSeekFrames!==2))throw Error("Длительность или позиции WebM не подтверждены");
+ if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds))throw Error("Длительность или позиции WebM не подтверждены");
  const updated=recordRecoveredDiagnosticExportDuration(row,source,decoded.durationSeconds,decoded.verifiedSeekFrames);
  if(!updated)throw Error("Результат экспорта изменился");
+ // Duration and sampled positions are separate evidence. Preserve the
+ // measured duration even when only one seek succeeded, and resume the
+ // missing positions with the known measurement on the same file.
+ if(requireThreePositions&&updated.verifiedSeekFrames!==2)
+   throw Error("Три позиции WebM не подтверждены; измеренная длительность сохранена");
  return updated;
 }
 
