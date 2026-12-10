@@ -1078,7 +1078,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         if(!entry)throw Error("Исходный клип не найден");
         webmOutputSize(config);
         const persisted=await readPersistedClip(entry.mediaId);
-        return renderSimpleVideoWebm(plan,persisted.blob,config,signal,progress);
+        return renderSimpleVideoWebm(plan,persisted.blob,config,signal,progress,persisted.duration);
       }
       if (!source || !entry || signal.aborted) throw new Error("Видео недоступно или экспорт отменён");
       const saved=await readPersistedClip(entry.mediaId);

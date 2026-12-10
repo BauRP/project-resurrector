@@ -21,7 +21,7 @@ const active=(signal:AbortSignal)=>{if(signal.aborted)throw Error("Экспор�
 export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void,deps:{
  read:(id:string)=>Promise<RecordedClip>;
  save:(clip:RecordedClip)=>Promise<void>;
- render:(plan:SimpleRenderPlan,source:Blob,config:EditorExportConfig,signal:AbortSignal,progress:(n:number)=>void)=>Promise<EditorRenderResult>;
+ render:(plan:SimpleRenderPlan,source:Blob,config:EditorExportConfig,signal:AbortSignal,progress:(n:number)=>void,storedOriginalDuration?:number)=>Promise<EditorRenderResult>;
  decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>;
 }={read:readPersistedClip,save:saveRecordedClip,render:renderSimpleVideoWebm,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true)}):Promise<DiagnosticExportObservation>{
  active(signal);
@@ -30,7 +30,7 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  active(signal);
  if(!matchesImportedDiagnosticClip(source,row))
   throw Error("Исходный диагностический клип изменён");
- const rendered=await deps.render(plan,source.blob,CONFIG,signal,n=>{if(!signal.aborted&&Number.isFinite(n))progress(Math.max(0,Math.min(90,Math.floor(n*.9))));});
+ const rendered=await deps.render(plan,source.blob,CONFIG,signal,n=>{if(!signal.aborted&&Number.isFinite(n))progress(Math.max(0,Math.min(90,Math.floor(n*.9))));},row.durationSeconds??undefined);
  active(signal);
  if(rendered.blob.type!=="video/webm"||rendered.blob.size<1024||rendered.blob.size>MAX_DIAGNOSTIC_EXPORT_BYTES)throw Error("Результат WebM не подтверждён");
  // Separate output, never replace original or existing render. Explicit

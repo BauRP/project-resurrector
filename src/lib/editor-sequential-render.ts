@@ -352,6 +352,10 @@ export async function renderSequentialVideoWebm(
   if(layerVideo){layerVideo.playsInline=true;layerVideo.preload="auto";layerVideo.muted=false;layerVideo.style.cssText=video.style.cssText;}
   let layerUrl:string|null=null,layerGain:GainNode|null=null;
   let currentUrl:string|null=null;
+  const originalSources=sources,originalCount=plan.parts.length;
+  let sourceIndices=plan.parts.map((_,i)=>i);
+  let currentOriginal:SequentialSourceInfo|null=null,currentOriginalIndex=-1;
+  let layerOriginal:{blob:Blob;duration:number}|null=null,layerOriginalIndex=-1,layerMediaId:string|null=null;
   let audio:AudioContext|null=null, stream:MediaStream|null=null, recorder:MediaRecorder|null=null;
   let sourceGain:GainNode|null=null,audioDest:MediaStreamAudioDestinationNode|null=null;
   let preparedAudio:PreparedSequentialAudio[]=[],blockAudio:PreparedSequentialAudio[]=[],scheduled:AudioBufferSourceNode[]=[];
@@ -388,13 +392,18 @@ export async function renderSequentialVideoWebm(
     // can be revoked as soon as its video element changes source.
     // An IndexedDB clip read can hang after an Android Activity change.
     // Abort the WAIT even when the underlying storage promise cannot cancel.
-    const original=await bounded(loadSequentialSourceInfo(sources,index,plan.parts.length,
+    const originalIndex=sourceIndices[index]!;
+    // Only internal subdivisions of the same original plan entry may
+    // reuse its live decoder. Independent entries must load their source.
+    const reuse=!!currentOriginal&&!!currentUrl&&currentOriginalIndex===originalIndex&&!video.error;
+    const original=reuse&&currentOriginal?currentOriginal:await bounded(loadSequentialSourceInfo(originalSources,originalIndex,originalCount,
       pendingWork.signal),13500,"Исходный клип слишком долго загружается.");
     if(stopped||signal.aborted)throw Error("Экспорт отменён");
+    video.pause();
+    if(!reuse){
     const nextUrl=URL.createObjectURL(original.blob);
     const previousUrl=currentUrl;
     currentUrl=nextUrl;
-    video.pause();
     // Subscribe before load(): old Chromium can emit cached metadata as soon
     // as the new object URL is assigned to the video element.
     const metadata=new Promise<void>((resolve,reject)=>{
@@ -404,12 +413,14 @@ export async function renderSequentialVideoWebm(
     video.src=nextUrl;video.load();
     if(previousUrl)URL.revokeObjectURL(previousUrl);
     await bounded(metadata,6500,"Истекло время открытия клипа.");
+    currentOriginal=original;currentOriginalIndex=originalIndex;
+    }
     if(video.videoWidth<=0||video.videoHeight<=0 ||
        !canExportSegmentThrough(video.duration,original.duration,current.segment.out))
       throw Error("Сохранённый клип слишком короткий или не содержит декодируемого видео.");
-    if(current.segment.in>0){
+    if(video.seeking||Math.abs(video.currentTime-current.segment.in)>1e-6){
       await bounded(new Promise<void>((resolve,reject)=>{
-        video.onseeked=()=>resolve();
+        video.onseeked=()=>{if(!video.seeking&&exportTrimStartAligned(video.currentTime,current.segment.in,current.segment.speed))resolve();};
         video.onerror=()=>reject(Error("Ошибка перемотки клипа"));
         video.currentTime=current.segment.in;
       }),5500,"Клип не удалось перемотать.");
@@ -433,14 +444,21 @@ export async function renderSequentialVideoWebm(
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
     if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
     if(layerVideo){
-      layerVideo.pause();layerVideo.removeAttribute("src");layerVideo.load();
-      if(layerUrl){URL.revokeObjectURL(layerUrl);layerUrl=null;}
+      layerVideo.pause();
       if(layerGain)layerGain.gain.value=0;
+      const reuseLayer=!!current.layer&&!!layerOriginal&&!!layerUrl&&
+        layerOriginalIndex===originalIndex&&layerMediaId===current.layer.segment.mediaId&&!layerVideo.error;
+      if(!reuseLayer){
+        layerVideo.removeAttribute("src");layerVideo.load();
+        if(layerUrl){URL.revokeObjectURL(layerUrl);layerUrl=null;}
+        layerOriginal=null;layerOriginalIndex=-1;layerMediaId=null;
+      }
       if(current.layer){
         const layer=current.layer;
         if(!audioLoader)throw Error("Источник второго видеослоя недоступен.");
-        const originalLayer=await bounded(audioLoader(layer.segment.mediaId),13500,"Второй видеослой не загрузился.");
+        const originalLayer=reuseLayer&&layerOriginal?layerOriginal:await bounded(audioLoader(layer.segment.mediaId),13500,"Второй видеослой не загрузился.");
         if(!originalLayer.blob.type.startsWith("video/")||originalLayer.blob.size<1024)throw Error("Некорректный второй видеослой.");
+        if(!reuseLayer){
         layerUrl=URL.createObjectURL(originalLayer.blob);
         const metadataLayer=new Promise<void>((resolve,reject)=>{
           layerVideo.onloadedmetadata=()=>resolve();
@@ -448,12 +466,14 @@ export async function renderSequentialVideoWebm(
         });
         layerVideo.src=layerUrl;layerVideo.load();
         await bounded(metadataLayer,6500,"Истекло время открытия второго видеослоя.");
+        layerOriginal=originalLayer;layerOriginalIndex=originalIndex;layerMediaId=layer.segment.mediaId;
+        }
         if(!layerVideo.videoWidth||!layerVideo.videoHeight||layerVideo.videoWidth*layerVideo.videoHeight>1920*1080||
            video.videoWidth*video.videoHeight>1920*1080||
            !canExportSegmentThrough(layerVideo.duration,originalLayer.duration,layer.segment.out))
           throw Error("Два видеослоя поддерживаются до 1080p каждый с точной длительностью.");
-        if(layer.segment.in>0)await bounded(new Promise<void>((resolve,reject)=>{
-          layerVideo.onseeked=()=>resolve();layerVideo.onerror=()=>reject(Error("Ошибка перемотки второго слоя"));
+        if(layerVideo.seeking||Math.abs(layerVideo.currentTime-layer.segment.in)>1e-6)await bounded(new Promise<void>((resolve,reject)=>{
+          layerVideo.onseeked=()=>{if(!layerVideo.seeking&&exportTrimStartAligned(layerVideo.currentTime,layer.segment.in,layer.segment.speed))resolve();};layerVideo.onerror=()=>reject(Error("Ошибка перемотки второго слоя"));
           layerVideo.currentTime=layer.segment.in;
         }),5500,"Не удалось перемотать второй слой.");
         if(!isEditorDecodedFrameReady(layerVideo))await bounded(new Promise<void>((resolve,reject)=>{
@@ -604,8 +624,6 @@ export async function renderSequentialVideoWebm(
       const allAudio=plan.audioParts;
       const aligned=cutAlignedStreamingAudioParts(allAudio,plan.duration,plan.parts.flatMap(p=>[p.timelineStart,p.timelineEnd]));
       const candidates=[...aligned,...allAudio.filter(p=>!aligned.includes(p)&&!p.reverse)];
-      const originalSources=sources,originalCount=plan.parts.length;
-      let sourceIndices=plan.parts.map((_,i)=>i);
       const cachedAudio=createSequentialAudioSourceCache(async id=>recoverSequentialAudioSource(
         await bounded(audioLoader(id),13500,"Звуковой клип не загрузился"),bounded));
       for(const candidate of candidates){
@@ -656,8 +674,7 @@ export async function renderSequentialVideoWebm(
         const split=splitSequentialForWav(plan,wavSources.map(row=>row.part),(start,end)=>windowedPcmIntervalBytes(wavSources,start,end)<=remainingPcm);
         sourceIndices=split.indices.map(index=>sourceIndices[index]!);plan=split.plan;
       }
-      // Preserve the caller's original clip index contract after internal cuts.
-      sources=async index=>loadSequentialSourceInfo(originalSources,sourceIndices[index]!,originalCount,pendingWork.signal);
+      // loadPart uses the original source indices for each internal cut.
       await prepareCurrentWav();
     }
     await bounded(audio.resume(),3500,"Аудиосистема недоступна.");
@@ -715,6 +732,7 @@ export async function renderSequentialVideoWebm(
     video.onended=null;video.onloadedmetadata=null;video.onseeked=null;video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     video.removeAttribute("src");video.load();video.remove();
     if(currentUrl)URL.revokeObjectURL(currentUrl);
+    currentOriginal=null;layerOriginal=null;
     if(layerVideo){layerVideo.pause();layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;layerVideo.removeAttribute("src");layerVideo.load();layerVideo.remove();}
     if(layerUrl)URL.revokeObjectURL(layerUrl);
     for(const {element,node,url} of soundtracks){

@@ -18,6 +18,7 @@ describe("diagnostic export through the real NLE render contract",()=>{
   const proof=await runDiagnosticExport(row,new AbortController().signal,progress,d);
   expect(diagnosticExportPlan(row).duration).toBe(2);
   expect(d.render).toHaveBeenCalledTimes(1);
+  expect(d.render).toHaveBeenCalledWith(expect.anything(),source.blob,expect.anything(),expect.anything(),expect.anything(),4);
   expect(d.save.mock.calls[0]?.[0].id).not.toBe(source.id);
   expect(d.read).toHaveBeenCalledTimes(2);
   expect(d.decode).toHaveBeenCalledWith(webm,expect.anything());

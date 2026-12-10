@@ -361,3 +361,17 @@ it("subdivides only PCM intervals that exceed the actual remaining budget while 
  expect(plan.parts).toHaveLength(1);
  expect(()=>splitSequentialForWav(plan,audio,()=>false)).toThrow("безопасный объём");
 });
+
+
+it("reuses only the same original plan entry through internal audio cuts while retaining seek and decoder validation",()=>{
+ const plan=planSequentialVideoRender([{...one,out:12},{...two,start:12,in:0,out:4}],[],0,{},{});
+ const split=splitSequentialForWav(plan,[{mediaId:"music",start:0,in:0,out:16}]);
+ expect(split.indices).toEqual([0,0,0,1]);
+ const code=readFileSync("src/lib/editor-sequential-render.ts","utf8");
+ expect(code).toContain("currentOriginalIndex===originalIndex&&!video.error");
+ expect(code).toContain("layerOriginalIndex===originalIndex&&layerMediaId===current.layer.segment.mediaId&&!layerVideo.error");
+ expect(code).toContain("loadSequentialSourceInfo(originalSources,originalIndex,originalCount");
+ expect(code).toContain("if(video.seeking||Math.abs(video.currentTime-current.segment.in)>1e-6)");
+ expect(code).toContain("if(!exportTrimStartAligned(video.currentTime,current.segment.in,current.segment.speed))");
+ expect(code).toContain("currentOriginal=null;layerOriginal=null");
+});

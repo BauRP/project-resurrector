@@ -4,7 +4,7 @@ import type { EditorExportConfig } from "./editor-render-bridge";
 import { shouldPaintExportFrame, makeExportProgressReporter } from "./editor-export-pacing";
 import { isEditorDecodedFrameReady } from "./editor-export-decoded-frame";
 import { awaitEditorExportStep } from "./editor-export-deadline";
-import { reachedExportTrimEnd, exportTrimStartAligned } from "./editor-export-source-duration";
+import { canExportSegmentThrough, reachedExportTrimEnd, exportTrimStartAligned } from "./editor-export-source-duration";
 /** Offline WebM video render of ONE source clip using the local Canvas/MediaRecorder
  * encoder and a real WebAudio track. Not a fake timer and not a full NLE.
  * Avoids silent loss of multi-layer video/audio, transitions and unsupported FX.
@@ -126,7 +126,7 @@ export function configureEditorMediaPitch(media:{preservesPitch?:boolean;webkitP
 }
 export async function renderSimpleVideoWebm(
   plan:SimpleRenderPlan, source:Blob, config:EditorExportConfig,
-  signal:AbortSignal, progress:(n:number)=>void,
+  signal:AbortSignal, progress:(n:number)=>void, storedOriginalDuration?:number,
 ):Promise<{blob:Blob;filename:string}>{
   if(signal.aborted)throw Error("Экспорт отменён");
   const output=webmOutputSize(config),encoding=webmEncodingOptions(config);
@@ -175,7 +175,8 @@ export async function renderSimpleVideoWebm(
     }),5500,"Исходное видео не открылось");
     if(halted)throw Error("Экспорт прерван при открытии видео");
     if(!video.videoWidth||!video.videoHeight)throw Error("Видеодорожка не декодируется");
-    if(plan.segment.out>video.duration+.12)throw Error("Монтаж выходит за пределы исходного файла");
+    if(!canExportSegmentThrough(video.duration,storedOriginalDuration,plan.segment.out))
+      throw Error("Монтаж выходит за пределы исходного файла или длительность не подтверждена");
     if(plan.segment.in>0)
       await guarded(new Promise<void>((resolve,reject)=>{
         video.onseeked=()=>resolve();
