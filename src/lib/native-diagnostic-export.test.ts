@@ -286,3 +286,26 @@ it("retains measured WebM duration but never certifies seeks sampled against inc
   expect(readDiagnosticExportObservations()).toEqual([result]);
  }
 });
+
+
+it("tries an independent retained export after incomplete seek evidence but never hides a storage error or renders a duplicate",async()=>{
+ const first:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:10,outputClipId:"native-diagnostic-export-7-10"};
+ const second={...first,checkedAt:20,outputClipId:"native-diagnostic-export-7-20"};
+ const signal=new AbortController().signal,progress=vi.fn(),render=vi.fn(async()=>first);
+ const read=vi.fn(async(id:string):Promise<RecordedClip>=>({id,createdAt:10,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:webm}));
+ const decode=async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const});
+ const refresh=vi.fn(async(r:DiagnosticExportObservation,s:AbortSignal)=>refreshDiagnosticExportSampling(r,s,{read,decode:async()=>({...await decode(),verifiedSeekFrames:r.outputClipId===second.outputClipId?1:2})}));
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([first,second]));
+ const deps={observations:readDiagnosticExportObservations,read,render,refresh};
+ expect(await resumeDiagnosticExport(row,signal,progress,true,deps)).toEqual({...first,verifiedSeekFrames:2});
+ expect(refresh.mock.calls.map(([r])=>r.outputClipId)).toEqual([second.outputClipId,first.outputClipId]);
+ expect(render).not.toHaveBeenCalled();
+ expect(readDiagnosticExportObservations()).toEqual([{...first,verifiedSeekFrames:2},second]);
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([second]));
+ progress.mockClear();
+ await expect(resumeDiagnosticExport(row,signal,progress,true,deps)).rejects.toThrow("не подтверждены");
+ expect(render).not.toHaveBeenCalled();expect(progress).not.toHaveBeenCalledWith(100);
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([first,second]));
+ await expect(resumeDiagnosticExport(row,signal,progress,true,{...deps,refresh:async()=>{throw Error("Медиатека заблокирована");}})).rejects.toThrow("Медиатека заблокирована");
+ expect(render).not.toHaveBeenCalled();
+});

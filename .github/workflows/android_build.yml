@@ -210,12 +210,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+          BUILD_COMMIT_SHA: ${{ github.sha }}
         shell: bash
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
+          import re
           import urllib.error
           import urllib.request
           from pathlib import Path
@@ -223,7 +225,9 @@ jobs:
           token = os.environ["GITHUB_TOKEN"]
           repository = os.environ["GITHUB_REPOSITORY"]
           run_number = os.environ["GITHUB_RUN_NUMBER"]
-          ref_name = os.environ.get("GITHUB_REF_NAME", "main")
+          build_sha = os.environ["BUILD_COMMIT_SHA"]
+          if not re.fullmatch(r"[0-9a-f]{40}", build_sha):
+              raise RuntimeError("Invalid build commit SHA")
           apk_path = Path("output/multi-cam-pov-release.apk")
           aab_path = Path("output/multi-cam-pov-release.aab")
           headers = {
@@ -235,9 +239,9 @@ jobs:
           tag_name = f"v1.0.{run_number}"
           release_data = json.dumps({
               "tag_name": tag_name,
-              "target_commitish": ref_name,
+              "target_commitish": build_sha,
               "name": f"APK Build #{run_number}",
-              "body": "Автоматическая сборка Multi-Cam Studio.",
+              "body": f"Автоматическая сборка Multi-Cam Studio. Commit: {build_sha}",
               "draft": False,
               "prerelease": True,
           }).encode("utf-8")
@@ -253,6 +257,14 @@ jobs:
               existing_url = f"{release_url}/tags/{tag_name}"
               with urllib.request.urlopen(urllib.request.Request(existing_url, headers=headers)) as response:
                   release = json.loads(response.read().decode("utf-8"))
+
+          # GitHub ignores target_commitish if the tag already exists.
+          # Verify the actual tag before attaching either signed artifact.
+          tag_url = f"https://api.github.com/repos/{repository}/git/ref/tags/{tag_name}"
+          with urllib.request.urlopen(urllib.request.Request(tag_url, headers=headers)) as response:
+              tag = json.loads(response.read().decode("utf-8"))
+          if tag["object"]["type"] != "commit" or tag["object"]["sha"] != build_sha:
+              raise RuntimeError(f"Release tag {tag_name} does not point to the built commit")
 
           upload_url = release["upload_url"].split("{")[0]
           download_url = ""
@@ -273,12 +285,24 @@ jobs:
               except urllib.error.HTTPError as error:
                   if error.code != 422:
                       raise
-                  print(f"Asset {path.name} already exists in release {tag_name}")
+                  # A duplicate name is not proof that the existing APK/AAB
+                  # contains these bytes. Never replace or certify a mismatch.
+                  assets_url = f"{release_url}/{release['id']}/assets?per_page=100"
+                  with urllib.request.urlopen(urllib.request.Request(assets_url, headers=headers)) as response:
+                      assets = json.loads(response.read().decode("utf-8"))
+                  digest = "sha256:" + hashlib.sha256(data).hexdigest()
+                  matches = [a for a in assets if a.get("name") == path.name]
+                  if len(matches) != 1 or matches[0].get("size") != len(data) or matches[0].get("digest") != digest:
+                      raise RuntimeError(f"Existing release asset {path.name} is not the built file")
+                  if path.suffix == ".apk":
+                      download_url = matches[0].get("browser_download_url", "")
+                  print(f"Verified existing asset {path.name} in release {tag_name}")
 
           summary = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary:
               with open(summary, "a", encoding="utf-8") as file:
                   file.write("## Готовый APK\n\n")
+                  file.write(f"- Commit: `{build_sha}`\n")
                   file.write(f"- Workflow artifact: `multi-cam-pov-{run_number}`\n")
                   if download_url:
                       file.write(f"- [Скачать APK из GitHub Release]({download_url})\n")

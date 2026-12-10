@@ -80,6 +80,10 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  return evidence;
 }
 
+/** Only an actual insufficient decoding result is eligible for trying an
+ * independent retained export. Storage, cancellation and identity failures
+ * must stop the operation, not be hidden behind another render. */
+class IncompleteDiagnosticExportEvidence extends Error {}
 /** Re-open an already rendered diagnostic WebM and sample it without a new
  * renderer, media write, capture, or public-file publication. */
 export async function refreshDiagnosticExportSampling(row:DiagnosticExportObservation,signal:AbortSignal,
@@ -102,7 +106,7 @@ export async function refreshDiagnosticExportSampling(row:DiagnosticExportObserv
    Number.isFinite(measured)&&measured>0&&measured<=4&&Math.abs(measured-row.durationSeconds)<=.25;
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||decoded.width!==row.outputWidth||
  decoded.height!==row.outputHeight||!positionsMatch||!durationMatches)
-   throw Error("Три позиции WebM не подтверждены");
+   throw new IncompleteDiagnosticExportEvidence("Три позиции WebM не подтверждены");
  const updated=recordDiagnosticExportSampling(row);
  if(!updated)throw Error("Результат экспорта изменился");
  return updated;
@@ -122,14 +126,14 @@ export async function recoverDiagnosticExportDuration(row:DiagnosticExportObserv
  if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
  const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Длительность WebM не подтверждена");
  active(signal);
- if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds))throw Error("Длительность или позиции WebM не подтверждены");
+ if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds))throw new IncompleteDiagnosticExportEvidence("Длительность или позиции WebM не подтверждены");
  const updated=recordRecoveredDiagnosticExportDuration(row,source,decoded.durationSeconds,diagnosticExportSeekFrames(decoded));
  if(!updated)throw Error("Результат экспорта изменился");
  // Duration and sampled positions are separate evidence. Preserve the
  // measured duration even when only one seek succeeded, and resume the
  // missing positions with the known measurement on the same file.
  if(requireThreePositions&&updated.verifiedSeekFrames!==2)
-   throw Error("Три позиции WebM не подтверждены; измеренная длительность сохранена");
+   throw new IncompleteDiagnosticExportEvidence("Три позиции WebM не подтверждены; измеренная длительность сохранена");
  return updated;
 }
 
@@ -143,13 +147,22 @@ export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,sig
  active(signal);
  const candidates=consistentDiagnosticExports(deps.observations()).filter(x=>x.captureId===row.captureId&&x.cameraId===row.cameraId&&x.width===row.width&&x.height===row.height&&x.fps===row.fps&&x.checkedAt>=row.checkedAt&&!!x.outputClipId&&(diagnosticExportDurationMatches(row.durationSeconds,x.durationSeconds)||(x.durationSeconds===null&&diagnosticExpectedExportDuration(row.durationSeconds)!==null)))
   .sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||Number(requireThreePositions&&b.verifiedSeekFrames===2)-Number(requireThreePositions&&a.verifiedSeekFrames===2)||b.checkedAt-a.checkedAt);
+ let incomplete:IncompleteDiagnosticExportEvidence|undefined;
  for(const candidate of candidates){
   active(signal);
   const clip=await awaitEditorExportStep(readOptionalPersistedClip(candidate.outputClipId!,deps.read),13500,signal,"Сохранённый WebM не загрузился");
   active(signal);
   if(!clip||clip.id!==candidate.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||clip.blob.type!=="video/webm"||clip.blob.size!==candidate.outputBytes)continue;
   if(!deps.observations().some(x=>sameDiagnosticExportFile(x,candidate)))throw Error("Сохранённый экспорт изменился");
-  const result=candidate.durationSeconds===null?await (deps.recover??recoverDiagnosticExportDuration)(candidate,row,signal,requireThreePositions):requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
+  let result:DiagnosticExportObservation;
+  try{
+   result=candidate.durationSeconds===null?await (deps.recover??recoverDiagnosticExportDuration)(candidate,row,signal,requireThreePositions):requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
+  }catch(error){
+   active(signal);
+   if(!(error instanceof IncompleteDiagnosticExportEvidence))throw error;
+   incomplete=error;
+   continue;
+  }
   active(signal);
   // Only the explicitly missing duration may change. A refresh must
   // not silently substitute any other file geometry or mode, or claim
@@ -161,6 +174,9 @@ export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,sig
   progress(100);return result;
  }
  active(signal);
+ // At least one readable retained output still needs proof. Preserve it
+ // for later recovery; never allocate a duplicate render on that basis.
+ if(incomplete)throw incomplete;
  // A newly rendered file follows the same completion contract as a
  // retained file. The renderer's 100% is not the sampled-chain 100%.
  const rendered=await deps.render(row,signal,n=>{
