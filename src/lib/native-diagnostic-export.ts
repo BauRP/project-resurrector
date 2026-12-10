@@ -140,5 +140,20 @@ export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,sig
   progress(100);return result;
  }
  active(signal);
- return deps.render(row,signal,progress);
+ // A newly rendered file follows the same completion contract as a
+ // retained file. The renderer's 100% is not the sampled-chain 100%.
+ const rendered=await deps.render(row,signal,n=>{
+   if(!signal.aborted&&Number.isFinite(n))progress(Math.max(0,Math.min(99,n)));
+ });
+ active(signal);
+ if(!validExportObservation(rendered)||!rendered.outputClipId||
+    rendered.captureId!==row.captureId||rendered.cameraId!==row.cameraId||
+    rendered.width!==row.width||rendered.height!==row.height||rendered.fps!==row.fps||
+    rendered.checkedAt<row.checkedAt||!diagnosticExportDurationMatches(row.durationSeconds,rendered.durationSeconds))
+   throw Error("Результат экспорта не соответствует исходнику");
+ const result=requireThreePositions&&rendered.verifiedSeekFrames!==2?await deps.refresh(rendered,signal):rendered;
+ active(signal);
+ if(!sameDiagnosticExportFile(rendered,result)||(requireThreePositions&&result.verifiedSeekFrames!==2))
+   throw Error("Результат экспорта изменился или не подтверждены три позиции");
+ progress(100);return result;
 }

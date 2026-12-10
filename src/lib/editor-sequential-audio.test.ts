@@ -518,11 +518,16 @@ it("reserves shared exact PCM windows only once without merging distinct sources
 });
 
 
-it("reserves deferred native windows independently before decoder object identity is known",()=>{
+it("reserves identical ranges of a once-resolved native group once, without merging different sources or directions",()=>{
  const resolve=async()=>null;
  const source:WindowedWavSource={part:{mediaId:"native",start:0,in:0,out:4},duration:4,resolve};
  const single=windowedPcmIntervalBytes([source],0,4);
- expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part}}],0,4)).toBeGreaterThan(single);
+ expect(single).toBeGreaterThanOrEqual(4*192000*2*4);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part}}],0,4)).toBe(single);
+ expect(windowedPcmIntervalBytes([source,{...source,resolve:async()=>null}],0,4)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,reverse:true}}],0,4)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,in:1,out:4}}],0,4)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,speed:2}}],0,4)).toBeGreaterThan(single);
 });
 
 

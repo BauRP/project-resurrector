@@ -214,3 +214,34 @@ it("does not complete a resumed chain with missing seek proof or a changed outpu
  }
  expect(progress).not.toHaveBeenCalledWith(100);expect(render).not.toHaveBeenCalled();
 });
+
+
+it("completes a fresh sampled-chain export only after actual seek evidence on the same new file",async()=>{
+ const fresh:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:10,outputClipId:"native-diagnostic-export-7-10",verifiedSeekFrames:1};
+ const signal=new AbortController().signal,progress=vi.fn();
+ const render=vi.fn(async(_source:DiagnosticEditorObservation,_signal:AbortSignal,report:(n:number)=>void)=>{report(100);return fresh;});
+ const refresh=vi.fn(async(_output:DiagnosticExportObservation)=>{expect(progress).not.toHaveBeenCalledWith(100);return {...fresh,verifiedSeekFrames:2};});
+ const dependencies={observations:()=>[],read:async()=>{throw Error("unexpected read");},render,refresh};
+ const result=await resumeDiagnosticExport(row,signal,progress,true,dependencies);
+ expect(result).toEqual({...fresh,verifiedSeekFrames:2});
+ expect(render).toHaveBeenCalledTimes(1);expect(refresh).toHaveBeenCalledWith(fresh,signal);
+ expect(progress.mock.calls.map(([n])=>n)).toEqual([99,100]);
+ progress.mockClear();
+ await expect(resumeDiagnosticExport(row,signal,progress,true,{...dependencies,refresh:async()=>fresh})).rejects.toThrow("не подтверждены три позиции");
+ expect(progress).not.toHaveBeenCalledWith(100);
+ progress.mockClear();
+ await expect(resumeDiagnosticExport(row,signal,progress,true,{...dependencies,refresh:async()=>({...fresh,verifiedSeekFrames:2,outputBytes:8192})})).rejects.toThrow("изменился");
+ expect(progress).not.toHaveBeenCalledWith(100);
+ progress.mockClear();refresh.mockClear();
+ expect(await resumeDiagnosticExport(row,signal,progress,false,dependencies)).toEqual(fresh);
+ expect(refresh).not.toHaveBeenCalled();expect(progress).toHaveBeenLastCalledWith(100);
+});
+
+it("does not certify a new export belonging to another capture or a cancelled sampling pass",async()=>{
+ const fresh:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:10,outputClipId:"native-diagnostic-export-7-10"};
+ const progress=vi.fn(),controller=new AbortController();
+ const base={observations:()=>[],read:async()=>{throw Error("unexpected read");},render:async()=>fresh,refresh:async()=>{controller.abort();return {...fresh,verifiedSeekFrames:2};}};
+ await expect(resumeDiagnosticExport(row,controller.signal,progress,false,{...base,render:async()=>({...fresh,captureId:8,outputClipId:"native-diagnostic-export-8-10"})})).rejects.toThrow("не соответствует");
+ await expect(resumeDiagnosticExport(row,controller.signal,progress,true,base)).rejects.toThrow("отменён");
+ expect(progress).not.toHaveBeenCalledWith(100);
+});
