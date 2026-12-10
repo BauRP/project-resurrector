@@ -591,9 +591,18 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
     break;
    }
    const size=buffer.length*buffer.numberOfChannels*4;
-   if(buffer.numberOfChannels<1||buffer.numberOfChannels>2||!Number.isFinite(size)||size<=0||used+size>MAX_SEQUENTIAL_PCM_BYTES||
-      !Number.isFinite(buffer.duration)||buffer.duration>source.duration+.25)
+   if(![1,2].includes(buffer.numberOfChannels)||!Number.isSafeInteger(buffer.length)||buffer.length<=0||
+      !Number.isFinite(size)||size<=0||!Number.isFinite(buffer.duration)||buffer.duration<=0||
+      buffer.duration>source.duration+.25)
     throw Error("Декодированный звук превышает безопасный объём.");
+   // A browser may decode at a larger actual rate/channel count than
+   // planned. Do not retain this buffer or fail a legal compact trim
+   // solely because the whole-file PCM does not fit the remaining budget.
+   if(used+size>MAX_SEQUENTIAL_PCM_BYTES){
+    buffer=undefined;
+    if(await compactNative(source,false))break;
+    throw Error("Декодированный звук превышает безопасный объём.");
+   }
    // WebView can return a readable but prematurely shortened decoded
    // buffer. Recover the requested trim through the exact native source
    // rather than silently dropping its tail. A known audible source

@@ -142,7 +142,7 @@ it("resumes the exact imported original without reimporting and refreshes only m
  expect(await resumeDiagnosticEditorClip(status,signal,true,deps)).toEqual(prior);
  expect(deps.importClip).not.toHaveBeenCalled();expect(deps.refresh).not.toHaveBeenCalled();
  deps.observations.mockReturnValueOnce([{...prior,verifiedSeekFrames:1}]);
- await resumeDiagnosticEditorClip(status,signal,true,deps);
+ expect(await resumeDiagnosticEditorClip(status,signal,true,deps)).toEqual(prior);
  expect(deps.refresh).toHaveBeenCalledTimes(1);
  deps.read.mockRejectedValueOnce(Error("Сохранённый видеоклип не найден"));
  await resumeDiagnosticEditorClip(status,signal,true,deps);
@@ -222,4 +222,21 @@ it("reuses the earlier exact import measurement when the original is restored wi
  expect(resumed).toHaveBeenCalledWith(blob,signal,2);
  expect(result).toEqual({...prior,verifiedSeekFrames:2});
  expect(readDiagnosticEditorObservations()).toEqual([result]);
+});
+
+
+it("recovers an old unknown MP4 duration through the exact saved native original and rejects substituted completion",async()=>{
+ const prior:import("./native-diagnostic-editor").DiagnosticEditorObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:null,checkedAt:1};
+ const complete={...prior,durationSeconds:2,verifiedSeekFrames:2};
+ const nativeStatus={...status,mp4DurationMs:2000,mp4TimelineCompleted:true,mp4TimelineSamples:60,mp4TailFrameDecodable:true};
+ const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
+ const importClip=vi.fn(async()=>complete),refresh=vi.fn(async()=>complete);
+ const signal=new AbortController().signal;
+ const deps={observations:()=>[prior],read:async()=>clip,importClip,refresh};
+ expect(await resumeDiagnosticEditorClip(nativeStatus,signal,true,deps)).toEqual(complete);
+ expect(importClip).toHaveBeenCalledTimes(1);expect(refresh).not.toHaveBeenCalled();
+ await expect(resumeDiagnosticEditorClip(nativeStatus,signal,true,{...deps,importClip:async()=>({...complete,captureId:8})})).rejects.toThrow("другому исходному");
+ await expect(resumeDiagnosticEditorClip(nativeStatus,signal,true,{...deps,importClip:async()=>({...complete,checkedAt:2})})).rejects.toThrow("другому исходному");
+ await expect(resumeDiagnosticEditorClip(nativeStatus,signal,true,{...deps,importClip:async()=>({...complete,verifiedSeekFrames:1}),refresh:async()=>({...complete,verifiedSeekFrames:1})})).rejects.toThrow("не подтверждена");
+ await expect(resumeDiagnosticEditorClip(nativeStatus,signal,true,{...deps,observations:()=>[{...complete,durationSeconds:4}]})).rejects.toThrow("другому исходному");
 });

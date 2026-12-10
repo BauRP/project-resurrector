@@ -17,6 +17,14 @@ export function validDiagnosticEditorSource(s:NativeCaptureStatus,source:NativeD
  typeof source.path==="string"&&/^\/[^\r\n]+\/native-video\/[^/\r\n]+\.mp4$/.test(source.path)&&
  !source.path.split("/").some(p=>p===".."||p===".");
 }
+/** Duration from the actual finalized Android MP4, not the requested
+ * recording length. Only an eligible completely traversed file qualifies. */
+function measuredNativeDiagnosticDuration(status:NativeCaptureStatus):number|undefined{
+ const seconds=(status.mp4DurationMs??0)/1000;
+ return eligibleDiagnosticEditorClip(status)&&Number.isSafeInteger(status.mp4DurationMs)&&seconds>=.5&&seconds<=10&&
+   status.mp4TimelineCompleted===true&&Number.isSafeInteger(status.mp4TimelineSamples)&&
+   (status.mp4TimelineSamples??0)>=2?seconds:undefined;
+}
 function persistObservation(row:DiagnosticEditorObservation):DiagnosticEditorObservation{
  if(!validObservation(row))throw Error("Некорректные результаты редактора");
  const rows=readDiagnosticEditorObservations();
@@ -84,9 +92,7 @@ export async function importDiagnosticEditorClip(
  // Android measured the finalized MP4 itself, not the requested capture
  // length. Use that measurement only for a fully traversed saved timeline
  // after exact source identity and byte read-back have been checked.
- const nativeDuration=Number.isSafeInteger(status.mp4DurationMs)&&duration>=.5&&duration<=10&&
-   status.mp4TimelineCompleted===true&&Number.isSafeInteger(status.mp4TimelineSamples)&&
-   (status.mp4TimelineSamples??0)>=2?duration:undefined;
+ const nativeDuration=measuredNativeDiagnosticDuration(status);
  const prior=readDiagnosticEditorObservations().find(row=>row.captureId===captureId);
  if(prior&&(prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||
     prior.fps!==status.fps||prior.bytes!==source.bytes||
@@ -129,23 +135,38 @@ export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,sign
  }):Promise<DiagnosticEditorObservation>{
  ensureActive(signal);
  if(!eligibleDiagnosticEditorClip(status))throw Error("Диагностический MP4 не подтверждён");
+ const nativeDuration=measuredNativeDiagnosticDuration(status);
+ const matchesStatus=(row:DiagnosticEditorObservation)=>validObservation(row)&&
+   row.captureId===status.captureId&&row.cameraId===status.cameraId&&row.width===status.width&&
+   row.height===status.height&&row.fps===status.fps&&row.bytes===status.savedBytes&&
+   (nativeDuration===undefined||compatibleDiagnosticSourceDuration(row.durationSeconds,nativeDuration));
+ const matchesPrior=(row:DiagnosticEditorObservation,prior:DiagnosticEditorObservation)=>
+   row.checkedAt===prior.checkedAt&&row.decodedWidth===prior.decodedWidth&&row.decodedHeight===prior.decodedHeight&&
+   (prior.durationSeconds===null||row.durationSeconds===prior.durationSeconds);
+ const complete=async(row:DiagnosticEditorObservation,prior?:DiagnosticEditorObservation)=>{
+   ensureActive(signal);
+   if(!matchesStatus(row)||(prior&&!matchesPrior(row,prior)))throw Error("Сохранённая диагностика относится к другому исходному клипу");
+   const result=row.durationSeconds===null||(requireThreePositions&&row.verifiedSeekFrames!==2)?
+     await deps.refresh(row,signal,requireThreePositions):row;
+   ensureActive(signal);
+   if(!matchesStatus(result)||!matchesPrior(result,row)||result.durationSeconds===null||
+      result.durationSeconds<.5||result.durationSeconds>10||(requireThreePositions&&result.verifiedSeekFrames!==2))
+     throw Error("Результат редактора изменился или не подтверждена требуемая стадия MP4");
+   return result;
+ };
  const prior=deps.observations().find(x=>x.captureId===status.captureId);
- if(!prior){
-  const imported=await deps.importClip(status,signal);ensureActive(signal);
-  if(imported.durationSeconds===null||(requireThreePositions&&imported.verifiedSeekFrames!==2))return deps.refresh(imported,signal,requireThreePositions);
-  return imported;
- }
- if(!validObservation(prior)||prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||prior.fps!==status.fps||prior.bytes!==status.savedBytes)throw Error("Сохранённая диагностика относится к другому исходному клипу");
+ if(!prior)return complete(await deps.importClip(status,signal));
+ if(!matchesStatus(prior))throw Error("Сохранённая диагностика относится к другому исходному клипу");
  const clip=await awaitEditorExportStep(readOptionalPersistedClip("native-diagnostic-"+prior.captureId,deps.read),13500,signal,"Сохранённый MP4 не загрузился");
  ensureActive(signal);
- if(!clip){
-  const imported=await deps.importClip(status,signal);ensureActive(signal);
-  if(imported.durationSeconds===null||(requireThreePositions&&imported.verifiedSeekFrames!==2))return deps.refresh(imported,signal,requireThreePositions);
-  return imported;
- }
+ if(!clip)return complete(await deps.importClip(status,signal),prior);
  if(clip.id!=="native-diagnostic-"+prior.captureId||clip.mode!=="diagnostic"||clip.profile!=="Camera2"||clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)throw Error("Исходный диагностический клип изменён");
- if(prior.durationSeconds===null||(requireThreePositions&&prior.verifiedSeekFrames!==2))return deps.refresh(prior,signal,requireThreePositions);
- return prior;
+ // An old editor observation may lack duration while the exact original
+ // Android journal now has a measured value. Re-open native bytes through
+ // the existing add-only/readback importer, never record the camera again.
+ if(prior.durationSeconds===null&&nativeDuration!==undefined)
+   return complete(await deps.importClip(status,signal),prior);
+ return complete(prior);
 }
 export async function refreshArchivedDiagnosticEditor(
  prior:DiagnosticEditorObservation,signal:AbortSignal,

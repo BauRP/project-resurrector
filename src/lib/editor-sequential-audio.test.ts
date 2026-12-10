@@ -589,3 +589,20 @@ it("recovers a prematurely shortened browser audio decode using the same native 
  const video=new Blob(["video"],{type:"video/mp4"});
  await expect(prepareSequentialAudio([part],async()=>({blob:video,duration:4}),audio,async task=>task,{open:async()=>null,close:()=>{}})).rejects.toThrow("короче");
 });
+
+
+it("recovers an unexpectedly large browser PCM allocation through bounded native trim without retaining full PCM",async()=>{
+ const rate=8000,frames=rate*4;
+ const make=(channels:number,length:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(length));return {length,numberOfChannels:channels,sampleRate:r,duration:length/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const blob=new Blob(["compressed"],{type:"audio/mpeg"});
+ const oversized={length:4000000,numberOfChannels:2,duration:4,sampleRate:1000000} as AudioBuffer;
+ const audio={sampleRate:rate,decodeAudioData:vi.fn(async()=>oversized),createBuffer:make} as unknown as AudioContext;
+ const read=vi.fn(async(start:number,end:number)=>new ArrayBuffer(end-start)),release=vi.fn(async()=>{});
+ const open=vi.fn(async()=>({size:frames*2,frames,rate,channels:1,read,release}));
+ const part={mediaId:"music",start:0,in:2,out:3};
+ const rows=await prepareSequentialAudio([part],async()=>({blob,duration:4}),audio,async task=>task,{open,close:()=>{}});
+ expect(open).toHaveBeenCalledWith(blob,4);
+ expect(read).toHaveBeenCalledWith(32000,48000);
+ expect(preparedAudioBytes(rows)).toBe(32000);expect(release).toHaveBeenCalledTimes(1);
+ await expect(prepareSequentialAudio([part],async()=>({blob,duration:4}),audio,async task=>task)).rejects.toThrow("безопасный объём");
+});
