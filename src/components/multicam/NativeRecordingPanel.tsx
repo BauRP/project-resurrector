@@ -1259,7 +1259,7 @@ export function NativeRecordingPanel({ previewIntervalMs = 250 }: { previewInter
        if(!sampleOnly&&!webmOnly&&!pair.mp4Done){
          if(mounted.current)setEditorTrialNotice(prefix+"полное декодирование MP4…");
          if(nativeMatches(latest,pair))await runDiagnosticFrameDecode(latest,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));
-         else{const {decodeArchivedDiagnosticMp4}=await import("@/lib/native-diagnostic-archived-decode");if(!active())throw Error("Диагностика остановлена");await decodeArchivedDiagnosticMp4(pair.editor,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));}
+         else{const {decodeArchivedDiagnosticMp4}=await import("@/lib/native-diagnostic-archived-decode");if(!active())throw Error("Диагностика остановлена");await decodeArchivedDiagnosticMp4(editor,controller.signal,undefined,proof=>matchesDurableMp4Decode(history,proof));}
          if(mounted.current)setFrameProofs(readDiagnosticFrameDecodeProofs());
          window.dispatchEvent(new Event(AUDIT_EVIDENCE_CHANGED));
        }

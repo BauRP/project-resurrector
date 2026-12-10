@@ -125,8 +125,8 @@ export async function resumeDiagnosticEditorClip(status:NativeCaptureStatus,sign
 }
 export async function refreshArchivedDiagnosticEditor(
  prior:DiagnosticEditorObservation,signal:AbortSignal,
- deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
- read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
+ deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal,knownDuration?:number)=>Promise<DecodedVideoEvidence>}={
+ read:readPersistedClip,decode:(blob,signal,knownDuration)=>verifyDecodedVideoBlob(blob,signal,8500,true,knownDuration),
  },requireThreePositions=true):Promise<DiagnosticEditorObservation>{
  ensureActive(signal);
  if(!validObservation(prior))throw Error("Некорректная сохранённая диагностика");
@@ -137,15 +137,19 @@ export async function refreshArchivedDiagnosticEditor(
    clip.cameraDeviceId!==prior.cameraId||clip.blob.type!=="video/mp4"||clip.blob.size!==prior.bytes)
    throw Error("Исходный диагностический клип изменён");
  const failure=requireThreePositions?"Три позиции сохранённого MP4 не подтверждены":"Длительность сохранённого MP4 не подтверждена";
- const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,failure).catch(error=>{ensureActive(signal);throw error;});
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal,prior.durationSeconds??undefined),20000,signal,failure).catch(error=>{ensureActive(signal);throw error;});
  ensureActive(signal);
+ const measured=decoded.durationSeconds;
+ const duration=prior.durationSeconds??measured;
+ const durationMatches=duration!==null&&Number.isFinite(duration)&&duration>=.5&&duration<=10&&
+   (measured===null?prior.durationSeconds!==null&&decoded.sampledDurationSeconds===prior.durationSeconds:
+    Number.isFinite(measured)&&measured>=.5&&measured<=10&&compatibleDiagnosticSourceDuration(prior.durationSeconds,measured));
+ const positionsMatch=decoded.sampledDurationSeconds===undefined||
+   (duration!==null&&Number.isFinite(decoded.sampledDurationSeconds)&&Math.abs(decoded.sampledDurationSeconds-duration)<=.25);
  if(decoded.verifiedFirstFrame!==true||(requireThreePositions&&decoded.verifiedSeekFrames!==2)||
-   decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||
-   decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
-   decoded.durationSeconds<.5||decoded.durationSeconds>10||
-    !compatibleDiagnosticSourceDuration(prior.durationSeconds,decoded.durationSeconds))
+   decoded.width!==prior.decodedWidth||decoded.height!==prior.decodedHeight||!durationMatches||!positionsMatch)
    throw Error(failure);
- const row:DiagnosticEditorObservation={...prior,durationSeconds:prior.durationSeconds??decoded.durationSeconds,
+ const row:DiagnosticEditorObservation={...prior,durationSeconds:duration,
    ...((decoded.verifiedSeekFrames!==undefined||prior.verifiedSeekFrames!==undefined)?
      {verifiedSeekFrames:Math.max(prior.verifiedSeekFrames??0,decoded.verifiedSeekFrames??0)}:{})};
  // checkedAt identifies the original import; sampling the same persisted

@@ -166,3 +166,20 @@ it("completes missing seek positions of a newly restored import before starting 
  expect(await resumeDiagnosticEditorClip(status,signal,true,{observations:()=>[prior],read,importClip,refresh})).toEqual(complete);
  expect(refresh).toHaveBeenCalledTimes(2);
 });
+
+
+it("uses measured original duration for actual archived seeks without claiming new duration metadata",async()=>{
+ const prior={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,bytes:2048,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:1,verifiedSeekFrames:0};
+ const clip:RecordedClip={id:"native-diagnostic-7",createdAt:1,camera:1,cameraDeviceId:"rear",mode:"diagnostic",profile:"Camera2",playbackRate:1,blob:new Blob([new Uint8Array(2048)],{type:"video/mp4"})};
+ const evidence={width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const};
+ const decode=vi.fn(async()=>({...evidence,sampledDurationSeconds:4}));
+ const signal=new AbortController().signal;
+ const result=await refreshArchivedDiagnosticEditor(prior,signal,{read:async()=>clip,decode});
+ expect(decode).toHaveBeenCalledWith(clip.blob,signal,4);
+ expect(result).toEqual({...prior,verifiedSeekFrames:2});
+ for(const invalid of [evidence,{...evidence,sampledDurationSeconds:3},{...evidence,sampledDurationSeconds:4,durationSeconds:3}]){
+  await expect(refreshArchivedDiagnosticEditor(prior,signal,{read:async()=>clip,decode:async()=>invalid})).rejects.toThrow("не подтверждены");
+ }
+ await expect(refreshArchivedDiagnosticEditor({...prior,durationSeconds:null},signal,{read:async()=>clip,decode})).rejects.toThrow("не подтверждены");
+ expect(readDiagnosticEditorObservations()).toEqual([result]);
+});

@@ -281,7 +281,7 @@ export function windowedPcmIntervalBytes(sources:readonly WindowedWavSource[],st
  let output=0,scratch=0;
  // Identical PCM windows already share one decoded buffer in the mixer.
  // Count only identical source references and exact trim/format identities.
- const seen=new Map<Blob|NativePcmSource|DeferredWindowedAudio["resolve"],Set<string>>();
+ const seen=new Map<Blob|NativePcmSource,Set<string>>();
  for(const source of sources){
   const p=windowedWavPart(source.part,start,end);
   if(!p)continue;
@@ -290,12 +290,14 @@ export function windowedPcmIntervalBytes(sources:readonly WindowedWavSource[],st
   // Tempo preparation uses one-second chunks. Include sample rounding
   // independently for every chunk, and one source trim plus read scratch.
   const chunks=speed===1?1:Math.max(1,Math.ceil(seconds-1e-9));
-  const identity="resolve" in source?source.resolve:source.blob;
-  const key=JSON.stringify([p.in,p.out,!!p.reverse,speed,"resolve" in source?null:source.wav]);
-  const keys=seen.get(identity)??new Set<string>();
-  if(speed===1){
+  if(speed===1&&!("resolve" in source)){
+   // Deferred native decoders can be evicted and reopened while a
+   // block is being prepared. Their PCM object identity is not known
+   // yet, so retain the conservative per-part reserve until resolved.
+   const key=JSON.stringify([p.in,p.out,!!p.reverse,speed,source.wav]);
+   const keys=seen.get(source.blob)??new Set<string>();
    if(keys.has(key))continue;
-   keys.add(key);seen.set(identity,keys);
+   keys.add(key);seen.set(source.blob,keys);
   }
   output+=(Math.ceil(seconds*rate)+3*chunks)*channels*4;
   const transient=speed===1?0:(Math.ceil(Math.min(1,seconds)*speed*rate)+2)*channels*4;
