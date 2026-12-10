@@ -186,3 +186,25 @@ it("uses measured original duration for actual archived seeks without claiming n
  await expect(refreshArchivedDiagnosticEditor({...prior,durationSeconds:null},signal,{read:async()=>clip,decode})).rejects.toThrow("не подтверждены");
  expect(readDiagnosticEditorObservations()).toEqual([result]);
 });
+
+
+it("imports an exact Android-measured MP4 even when WebView duration metadata is unavailable",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ let stored:RecordedClip|undefined;
+ const nativeStatus={...status,mp4DurationMs:2000,mp4TimelineCompleted:true,mp4TimelineSamples:60,mp4TailFrameDecodable:true};
+ const signal=new AbortController().signal;
+ const evidence={width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const};
+ const decode=vi.fn(async()=>({...evidence,sampledDurationSeconds:2}));
+ const deps={source:async()=>source,load:async()=>blob,save:async(clip:RecordedClip)=>{stored??=clip;},read:async()=>stored!,decode};
+ const first=await importDiagnosticEditorClip(nativeStatus,signal,deps);
+ expect(decode).toHaveBeenCalledWith(blob,signal,2);
+ expect(first.durationSeconds).toBe(2);expect(first.verifiedSeekFrames).toBe(2);
+ await expect(importDiagnosticEditorClip(nativeStatus,signal,{...deps,decode:async()=>({...evidence,durationSeconds:3})})).rejects.toThrow("измерению Android");
+ expect(readDiagnosticEditorObservations()).toEqual([first]);
+ localStorage.clear();
+ const partial=await importDiagnosticEditorClip(nativeStatus,signal,{...deps,decode:async()=>evidence});
+ expect(partial.durationSeconds).toBe(2);expect(partial.verifiedSeekFrames).toBe(0);
+ localStorage.clear();
+ const unknown=await importDiagnosticEditorClip(status,signal,{...deps,decode:async()=>evidence});
+ expect(unknown.durationSeconds).toBeNull();expect(unknown.verifiedSeekFrames).toBe(0);
+});

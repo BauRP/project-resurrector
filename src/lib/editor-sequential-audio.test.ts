@@ -558,3 +558,16 @@ it("reserves identical tempo geometry once but keeps different fractional cuts a
  expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part,reverse:true}}],0,2)).toBeGreaterThan(single);
  expect(windowedPcmIntervalBytes([source,{...source,blob:new Blob(["pcm"],{type:"audio/wav"})}],0,2)).toBeGreaterThan(single);
 });
+
+
+it("reserves a shared sample-aligned WAV buffer once while keeping fractional trim offsets independent",()=>{
+ const blob=new Blob(["pcm"],{type:"audio/wav"});
+ const source:WindowedWavSource={part:{mediaId:"music",start:0,in:.000001,out:1.000001},blob,wav:{offset:0,frames:96000,rate:48000,channels:2,block:4}};
+ const alias={...source,part:{...source.part,mediaId:"alias",in:.000002,out:1.000002}};
+ const distinct={...source,part:{...source.part,in:.001,out:1.001}};
+ const single=windowedPcmIntervalBytes([source],0,2);
+ expect(single).toBe(48001*2*4+262144);
+ expect(windowedPcmIntervalBytes([source,alias],0,2)).toBe(single);
+ expect(windowedPcmIntervalBytes([source,distinct],0,2)).toBeGreaterThan(single);
+ expect(windowedPcmIntervalBytes([source,{...alias,part:{...alias.part,reverse:true}}],0,2)).toBeGreaterThan(single);
+});

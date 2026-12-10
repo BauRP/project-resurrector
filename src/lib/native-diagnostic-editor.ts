@@ -43,7 +43,7 @@ export async function importDiagnosticEditorClip(
  load:(source:NativeDiagnosticEditorSource,signal:AbortSignal)=>Promise<Blob>;
  save:(clip:RecordedClip)=>Promise<void>;
  read:(id:string)=>Promise<RecordedClip>;
- decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>;
+ decode:(blob:Blob,signal:AbortSignal,knownDuration?:number)=>Promise<DecodedVideoEvidence>;
  }={
  source:captureId=>nativeCapture.diagnosticEditorSource({captureId}),
  load:async(source,signal)=>{
@@ -52,7 +52,7 @@ export async function importDiagnosticEditorClip(
   const blob=await response.blob();
   return blob.type==="video/mp4"?blob:blob.slice(0,blob.size,"video/mp4");
  },
- save:saveRecordedClip,read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
+ save:saveRecordedClip,read:readPersistedClip,decode:(blob,signal,knownDuration)=>verifyDecodedVideoBlob(blob,signal,8500,true,knownDuration),
  }):Promise<DiagnosticEditorObservation>{
  if(!eligibleDiagnosticEditorClip(status))throw Error("Диагностический MP4 не подтверждён");
  ensureActive(signal);
@@ -81,13 +81,29 @@ export async function importDiagnosticEditorClip(
     stored.cameraDeviceId!==status.cameraId||stored.blob.size!==blob.size||stored.blob.type!==blob.type||
     !await wait(sampledClipBytesMatch(blob,stored.blob),8000,"Медиатека не подтвердила исходные байты"))throw Error("Медиатека не подтвердила исходные байты");
  ensureActive(signal);
- const decoded=await wait(dependencies.decode(stored.blob,signal),20000,"Первый кадр редактора не подтверждён");
+ // Android measured the finalized MP4 itself, not the requested capture
+ // length. Use that measurement only for a fully traversed saved timeline
+ // after exact source identity and byte read-back have been checked.
+ const nativeDuration=Number.isSafeInteger(status.mp4DurationMs)&&duration>=.5&&duration<=10&&
+   status.mp4TimelineCompleted===true&&Number.isSafeInteger(status.mp4TimelineSamples)&&
+   (status.mp4TimelineSamples??0)>=2?duration:undefined;
+ const decoded=await wait(nativeDuration===undefined?dependencies.decode(stored.blob,signal):
+   dependencies.decode(stored.blob,signal,nativeDuration),20000,"Первый кадр редактора не подтверждён");
  ensureActive(signal);
  if(decoded.verifiedFirstFrame!==true||!Number.isSafeInteger(decoded.width)||decoded.width<=0||
  !Number.isSafeInteger(decoded.height)||decoded.height<=0)throw Error("Первый кадр редактора не подтверждён");
+ if(nativeDuration!==undefined&&decoded.durationSeconds!==null&&
+   (!Number.isFinite(decoded.durationSeconds)||decoded.durationSeconds<=0||
+    !compatibleDiagnosticSourceDuration(nativeDuration,decoded.durationSeconds)))
+   throw Error("Длительность MP4 не соответствует измерению Android");
+ const measured=decoded.durationSeconds??nativeDuration??null;
+ const seekFrames=measured===null?0:
+   decoded.durationSeconds===null&&decoded.sampledDurationSeconds!==nativeDuration?0:
+   decoded.sampledDurationSeconds!==undefined&&Math.abs(decoded.sampledDurationSeconds-measured)>.25?0:
+   decoded.verifiedSeekFrames;
  const row:DiagnosticEditorObservation={captureId,cameraId:status.cameraId!,width:status.width!,height:status.height!,fps:status.fps!,bytes:source.bytes,
- decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),
- ...(decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
+ decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:measured,checkedAt:Date.now(),
+ ...(seekFrames!==undefined?{verifiedSeekFrames:seekFrames}:{})};
  return persistObservation(row);
 }
 

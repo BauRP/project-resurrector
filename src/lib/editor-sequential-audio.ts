@@ -290,20 +290,29 @@ export function windowedPcmIntervalBytes(sources:readonly WindowedWavSource[],st
   // Tempo preparation uses one-second chunks. Include sample rounding
   // independently for every chunk, and one source trim plus read scratch.
   const chunks=speed===1?1:Math.max(1,Math.ceil(seconds-1e-9));
+  let frames=Math.ceil(seconds*rate)+3*chunks;
   {
-   // Resolve each native source once per block. Identical normal-speed
-   // ranges share the actual PCM cache. Tempo chunks are deduplicated
-   // only for identical original trim and timeline geometry, which
-   // ensures identical fractional offsets and one-second chunk boundaries.
+   // Use exactly the sample-aligned cache identity for already measured
+   // normal-speed PCM. Fractional clip offsets remain independent mixer
+   // parameters, but need not reserve a second identical sample buffer.
+   // Deferred formats and tempo geometry remain conservatively estimated.
    const deferred="resolve" in source;
    const identity=deferred?source.resolve:source.blob;
-   const key=JSON.stringify([p.in,p.out,!!p.reverse,speed,deferred?source.duration:source.wav,
-     speed===1?null:[source.part.start,source.part.in,source.part.out]]);
+   let key:string;
+   if(!deferred&&speed===1){
+    const wav=source.wav;
+    const trim=reverseAudioTrimWindow(p,{length:wav.frames,sampleRate:wav.rate});
+    frames=trim.end-trim.first;
+    key=JSON.stringify([wav.offset,wav.block,wav.bits,wav.floating,wav.rate,wav.channels,trim.first,trim.end,!!p.reverse]);
+   }else{
+    key=JSON.stringify([p.in,p.out,!!p.reverse,speed,deferred?source.duration:source.wav,
+      speed===1?null:[source.part.start,source.part.in,source.part.out]]);
+   }
    const keys=seen.get(identity)??new Set<string>();
    if(keys.has(key))continue;
    keys.add(key);seen.set(identity,keys);
   }
-  output+=(Math.ceil(seconds*rate)+3*chunks)*channels*4;
+  output+=frames*channels*4;
   const transient=speed===1?0:(Math.ceil(Math.min(1,seconds)*speed*rate)+2)*channels*4;
   scratch=Math.max(scratch,transient+262144);
  }
