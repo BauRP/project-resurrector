@@ -408,10 +408,27 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
  // Only this output block owns the cache. Identical selected samples may
  // share PCM while retaining independent timeline positions and mixer nodes.
  const decoded=new Map<Blob|NativePcmSource,Map<string,AudioBuffer>>();
- for(const source of sources){
+ // Resolve each original once per block before moving to another source.
+ // Interleaved cuts otherwise churn the three native decoder slots.
+ // Preserve original mixer order separately from preparation order.
+ const groups=new Map<Blob|NativePcmSource|DeferredWindowedAudio["resolve"],number[]>();
+ const byIndex=new Map<number,PreparedSequentialAudio[]>();
+ sources.forEach((source,index)=>{
+  if(!windowedWavPart(source.part,start,end))return;
+  const identity="resolve" in source?source.resolve:source.blob;
+  const group=groups.get(identity)??[];group.push(index);groups.set(identity,group);
+ });
+ for(const indices of groups.values()){
+ const first=sources[indices[0]!]!;
+ const entry="resolve" in first?await first.resolve():null;
+ for(const sourceIndex of indices){
+  const source=sources[sourceIndex]!;
   const part=windowedWavPart(source.part,start,end);if(!part)continue;
-  const entry="resolve" in source?await source.resolve():source;
-  if(!entry)continue; // Native extractor explicitly confirmed video without audio.
+  const resolved="resolve" in source?entry:source;
+  if(!resolved)continue;
+  const currentRows:PreparedSequentialAudio[]=[];
+  byIndex.set(sourceIndex,currentRows);
+  {const entry=resolved;
   if(part.out>entry.wav.frames/entry.wav.rate+.001)throw Error("Звуковой клип короче выбранной обрезки.");
   const speed=part.speed??1;
   if(speed===1){
@@ -423,7 +440,7 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
     buffer=(await readPcmWavTrim(entry.blob,entry.wav,part,audio,available-preparedAudioBytes(rows),guarded)).buffer;
     cache.set(key,buffer);decoded.set(entry.blob,cache);
    }
-   rows.push({part:trim.part,buffer});continue;
+   const prepared={part:trim.part,buffer};rows.push(prepared);currentRows.push(prepared);continue;
   }
   // Keep transient source + stretched output + already prepared output in
   // the same budget. One-second tempo chunks also bound CPU work at 4x.
@@ -449,10 +466,13 @@ export async function readWindowedWavAudio(sources:readonly WindowedWavSource[],
     cache.set(key,buffer);decoded.set(entry.blob,cache);
    }
    // Direction and tempo are baked into PCM; schedule at normal speed.
-   rows.push({part:{mediaId:slice.mediaId,start:slice.start,in:0,out:Math.min(duration,buffer.duration)},buffer});
+   const prepared={part:{mediaId:slice.mediaId,start:slice.start,in:0,out:Math.min(duration,buffer.duration)},buffer};
+   rows.push(prepared);currentRows.push(prepared);
+  }
   }
  }
- return rows;
+ }
+ return sources.flatMap((_,index)=>byIndex.get(index)??[]);
 }
 /** Decode only bounded real source files, once per unique media ID. The
  * original file stays intact, and an unsupported decoder fails the export. */

@@ -203,3 +203,14 @@ it("samples an exact measured WebM using known seek targets without inventing ne
  await expect(refreshDiagnosticExportSampling(unknown,signal,{read:d.read,decode})).rejects.toThrow("длительность");
  expect(readDiagnosticExportObservations()).toEqual([unknown]);
 });
+
+
+it("does not complete a resumed chain with missing seek proof or a changed output identity",async()=>{
+ const saved:DiagnosticExportObservation={captureId:7,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:10,outputClipId:"native-diagnostic-export-7-10"};
+ const clip:RecordedClip={id:saved.outputClipId!,createdAt:10,camera:1,mode:"diagnostic-export",profile:"VP8",playbackRate:1,blob:webm};
+ const signal=new AbortController().signal,progress=vi.fn(),render=vi.fn(async()=>saved);
+ for(const result of [{...saved,verifiedSeekFrames:1},{...saved,verifiedSeekFrames:2,cameraId:"front"},{...saved,verifiedSeekFrames:2,durationSeconds:1.9}]){
+  await expect(resumeDiagnosticExport(row,signal,progress,true,{observations:()=>[saved],read:async()=>clip,render,refresh:async()=>result})).rejects.toThrow("Результат экспорта");
+ }
+ expect(progress).not.toHaveBeenCalledWith(100);expect(render).not.toHaveBeenCalled();
+});

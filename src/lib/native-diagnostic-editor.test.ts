@@ -49,7 +49,7 @@ describe("archived diagnostic editor continuation",()=>{
   const deps={read:vi.fn(async()=>clip),decode:vi.fn(async()=>decoded)};
   const result=await refreshArchivedDiagnosticEditor(prior,new AbortController().signal,deps);
   expect(deps.read).toHaveBeenCalledWith(clip.id);
-  expect(deps.decode).toHaveBeenCalledWith(clip.blob,expect.anything());
+  expect(deps.decode).toHaveBeenCalledWith(clip.blob,expect.anything(),prior.durationSeconds);
   expect(result.verifiedSeekFrames).toBe(2);
   expect(result.checkedAt).toBe(prior.checkedAt);
   expect(readDiagnosticEditorObservations()).toEqual([result]);

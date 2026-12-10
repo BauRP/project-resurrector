@@ -130,7 +130,13 @@ export async function resumeDiagnosticExport(row:DiagnosticEditorObservation,sig
   if(!deps.observations().some(x=>sameDiagnosticExportFile(x,candidate)))throw Error("Сохранённый экспорт изменился");
   const result=candidate.durationSeconds===null?await (deps.recover??recoverDiagnosticExportDuration)(candidate,row,signal,requireThreePositions):requireThreePositions&&candidate.verifiedSeekFrames!==2?await deps.refresh(candidate,signal):candidate;
   active(signal);
-  if(!diagnosticExportDurationMatches(row.durationSeconds,result.durationSeconds)||result.captureId!==candidate.captureId||result.outputClipId!==candidate.outputClipId||result.checkedAt!==candidate.checkedAt||result.outputBytes!==candidate.outputBytes)throw Error("Результат экспорта изменился");
+  // Only the explicitly missing duration may change. A refresh must
+  // not silently substitute any other file geometry or mode, or claim
+  // a sampled chain complete without both decoded seek positions.
+  const identity=candidate.durationSeconds===null?{...candidate,durationSeconds:result.durationSeconds}:candidate;
+  if(!diagnosticExportDurationMatches(row.durationSeconds,result.durationSeconds)||
+    !sameDiagnosticExportFile(identity,result)||(requireThreePositions&&result.verifiedSeekFrames!==2))
+    throw Error("Результат экспорта изменился или не подтверждены три позиции");
   progress(100);return result;
  }
  active(signal);

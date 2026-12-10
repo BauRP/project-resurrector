@@ -524,3 +524,21 @@ it("reserves deferred native windows independently before decoder object identit
  const single=windowedPcmIntervalBytes([source],0,4);
  expect(windowedPcmIntervalBytes([source,{...source,part:{...source.part}}],0,4)).toBeGreaterThan(single);
 });
+
+
+it("resolves interleaved native audio sources once per window while keeping mixer order",async()=>{
+ const rate=8000,frames=rate*2;
+ const pcm={size:frames*2,frames,rate,channels:1,read:async(start:number,end:number)=>new ArrayBuffer(end-start),release:async()=>{}};
+ const entry={blob:pcm,wav:{offset:0,frames,rate,channels:1,block:2}};
+ const first=vi.fn(async()=>entry),second=vi.fn(async()=>entry);
+ const sources:WindowedWavSource[]=[
+  {part:{mediaId:"a",start:0,in:0,out:1},duration:2,resolve:first},
+  {part:{mediaId:"b",start:0,in:0,out:1},duration:2,resolve:second},
+  {part:{mediaId:"a",start:0,in:0,out:1},duration:2,resolve:first}
+ ];
+ const audio={createBuffer:(channels:number,n:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(n));return {length:n,numberOfChannels:channels,sampleRate:r,duration:n/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;}} as unknown as AudioContext;
+ const rows=await readWindowedWavAudio(sources,0,1,audio,1024*1024,async task=>task);
+ expect(first).toHaveBeenCalledTimes(1);expect(second).toHaveBeenCalledTimes(1);
+ expect(rows.map(row=>row.part.mediaId)).toEqual(["a","b","a"]);
+ expect(rows[0]?.buffer).toBe(rows[2]?.buffer);
+});
