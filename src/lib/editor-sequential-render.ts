@@ -439,7 +439,7 @@ export async function renderSequentialVideoWebm(
     video.onloadeddata=null;video.oncanplay=null;video.onerror=null;
     if(!isEditorDecodedFrameReady(video))throw Error("Кадр клипа не декодирован");
     if(!exportTrimStartAligned(video.currentTime,current.segment.in,current.segment.speed))throw Error("Начало обрезки клипа не подтверждено.");
-    configureEditorMediaPitch(video,current.segment.speed,!current.muteSource);
+    if(!configureEditorMediaPitch(video,current.segment.speed,!current.muteSource))throw Error("Сохранение высоты звука недоступно.");
     video.playbackRate=current.segment.speed;
     if(Math.abs(video.playbackRate-current.segment.speed)>.001)throw Error("Скорость клипа не поддерживается");
     if(sourceGain)sourceGain.gain.value=current.muteSource?0:1;
@@ -483,7 +483,7 @@ export async function renderSequentialVideoWebm(
         layerVideo.onloadedmetadata=null;layerVideo.onseeked=null;layerVideo.onloadeddata=null;layerVideo.oncanplay=null;layerVideo.onerror=null;
         if(!isEditorDecodedFrameReady(layerVideo))throw Error("Второй видеослой не декодирован.");
         if(!exportTrimStartAligned(layerVideo.currentTime,layer.segment.in,layer.segment.speed))throw Error("Начало обрезки второго слоя не подтверждено.");
-        configureEditorMediaPitch(layerVideo,layer.segment.speed,!layer.muteSource);
+        if(!configureEditorMediaPitch(layerVideo,layer.segment.speed,!layer.muteSource))throw Error("Сохранение высоты звука второго слоя недоступно.");
         layerVideo.playbackRate=layer.segment.speed;
         if(Math.abs(layerVideo.playbackRate-layer.segment.speed)>.001)throw Error("Скорость второго слоя не поддерживается.");
         if(layerGain)layerGain.gain.value=layer.muteSource?0:1;

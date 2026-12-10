@@ -1,6 +1,6 @@
 import {it,expect,vi} from "vitest";
 import {planSequentialVideoRender} from "./editor-sequential-render";
-import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,needsWindowed2kSources,windowFrameStorage,windowExportDeadline,windowAudioBatchEnd,resolveWindowAudioDuration} from "./editor-reverse-video";
+import {planReverseVideo,planReverseTimeline,reverseTimelineSample,reverseVideoSampleTime,reverseFrameWindows,REVERSE_FRAME_BUDGET,hasVideoTimelineGap,hasShortVideoInterval,hasAudibleVideoTail,hasVideoTitleTail,createWindowSourceLease,requiresWindowedColor,requiresWindowedComposite,requiresWindowedPitch,needsWindowed2kSources,windowFrameStorage,windowExportDeadline,windowAudioBatchEnd,resolveWindowAudioDuration} from "./editor-reverse-video";
 const item={kind:"video" as const,mediaId:"a",start:0,in:2,out:4,speed:2,reverse:true,opacity:100,scale:100,posX:0,look:"Без цвета"};
 const cfg={videoCodec:"VP8",audioCodec:"Opus",resolution:"360p",fps:"24",aspect:"16:9",bitrate:4};
 it("plans actual descending source samples at the selected speed and preserves trim, mute and titles",()=>{
@@ -426,4 +426,23 @@ it("groups small 4K windows using the actual WAV format without increasing PCM b
  expect(conservative).toBeLessThan(30);
  expect(actual).toBe(30);
  expect(windowAudioBatchEnd(windows,30,budget,[part],(a,b)=>Math.ceil((b-a)*8000)*4+262144)).toBe(60);
+});
+
+
+it("routes audible forward speed edits to the existing bounded PCM renderer when media pitch support is unavailable",()=>{
+ const clip={...item,reverse:false,track:1};
+ const supports=vi.fn(()=>false);
+ expect(requiresWindowedPitch([clip],{},supports)).toBe(true);
+ expect(requiresWindowedPitch([clip],{},()=>true)).toBe(false);
+ expect(requiresWindowedPitch([clip],{v1:true},supports)).toBe(false);
+ expect(requiresWindowedPitch([{...clip,speed:1}],{},supports)).toBe(false);
+ const detached={...clip,kind:"audio" as const,track:1};
+ expect(requiresWindowedPitch([clip,detached],{},supports)).toBe(false);
+ expect(supports).toHaveBeenCalledTimes(1);
+ const plan=planReverseTimeline([clip],[],[],{}, {},cfg,false,true);
+ expect(plan.duration).toBe(1);
+ expect(plan.audioParts).toEqual([{mediaId:"a",start:0,in:2,out:4,speed:2}]);
+ expect(plan.part.segment.reverse).toBe(false);
+ expect(()=>planReverseTimeline([clip],[],[],{}, {},cfg)).toThrow();
+ expect(()=>planReverseTimeline([{...clip,out:65,speed:.5}],[],[],{}, {},cfg,false,true)).toThrow();
 });

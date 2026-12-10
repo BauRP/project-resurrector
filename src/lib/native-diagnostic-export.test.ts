@@ -270,3 +270,19 @@ it("never confirms a failed write without a readable exact output",async()=>{
  expect(d.decode).not.toHaveBeenCalled();expect(progress).not.toHaveBeenCalledWith(100);
  expect(readDiagnosticExportObservations()).toEqual([]);
 });
+
+
+it("retains measured WebM duration but never certifies seeks sampled against inconsistent targets",async()=>{
+ const signal=new AbortController().signal;
+ for(const target of [1,NaN,Infinity]){
+  localStorage.clear();
+  const d=deps();
+  const decoded={width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:2,sampledDurationSeconds:target,source:"html-video-loadeddata" as const};
+  const result=await runDiagnosticExport(row,signal,()=>{},{...d,decode:async()=>decoded});
+  expect(result.durationSeconds).toBe(2);expect(result.verifiedSeekFrames).toBe(0);
+  const unknown={...result,durationSeconds:null,verifiedSeekFrames:0};
+  localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([unknown]));
+  await expect(recoverDiagnosticExportDuration(unknown,row,signal,true,{read:d.read,decode:async()=>decoded})).rejects.toThrow("не подтверждены");
+  expect(readDiagnosticExportObservations()).toEqual([result]);
+ }
+});

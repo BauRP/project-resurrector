@@ -184,6 +184,7 @@ export async function renderSimpleVideoWebm(
         video.currentTime=plan.segment.in;
       }),4500,"Не удалось перемотать исходное видео");
     if(!exportTrimStartAligned(video.currentTime,plan.segment.in,plan.segment.speed))throw Error("Начало обрезки исходного видео не подтверждено.");
+    if(!configureEditorMediaPitch(video,plan.segment.speed))throw Error("Сохранение высоты звука недоступно.");
     const w=output.width,h=output.height;
     const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
     const ctx=canvas.getContext("2d",{alpha:false});
@@ -285,7 +286,6 @@ export async function renderSimpleVideoWebm(
     };
     recorder.start(1000);
     if(halted)throw Error("Экспорт отменён");
-    configureEditorMediaPitch(video,plan.segment.speed);
     video.playbackRate=plan.segment.speed;
     if(Math.abs(video.playbackRate-plan.segment.speed)>.001)throw Error("Скорость клипа не поддерживается.");
     await guarded(video.play(),4500,"WebView запретил воспроизведение для экспорта");

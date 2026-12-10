@@ -145,11 +145,21 @@ export async function needsWindowed2kSources(items:readonly (Pick<SimpleVideoSeg
 export function requiresWindowedHighRate(config:EditorExportConfig):boolean{
  return ["1080p","2K"].includes(config.resolution)&&["48","50","60"].includes(config.fps);
 }
+/** An audible changed-speed video requires the PCM tempo path when the
+ * continuous decoder cannot explicitly preserve pitch. Detached audio is
+ * handled by its existing independent audio path; hidden is not muted. */
+export function requiresWindowedPitch(items:readonly (Pick<SimpleVideoSegment,"kind"|"mediaId"|"speed">&{track:number})[],
+ muted:Readonly<Record<string,boolean>>,supportsPitch:()=>boolean):boolean{
+ const detached=new Set(items.filter(i=>i.kind==="audio").map(i=>i.mediaId));
+ const affected=items.some(i=>i.kind==="video"&&Number.isFinite(i.speed)&&i.speed>=.25&&i.speed<=4&&i.speed!==1&&
+   !muted[`v${i.track}`]&&!detached.has(i.mediaId));
+ return affected&&!supportsPitch();
+}
 /** A bounded timeline with gaps, short intersections, audio/title tails or mixed directions shares the same existing
  * decoded-frame budget, transition model, and original audio ownership. */
-export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig,large2kSource=false):ReverseVideoPlan{
+export function planReverseTimeline(items:readonly (SimpleVideoSegment&{track:number;id?:string})[],overlays:readonly SimpleOverlay[],transitions:readonly SequentialTransition[],muted:Record<string,boolean>,hidden:Record<string,boolean>,config:EditorExportConfig,large2kSource=false,pitchFallback=false):ReverseVideoPlan{
  const ordered=items.filter(i=>i.kind==="video").sort((a,b)=>a.start-b.start||a.track-b.track);
- if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)&&!requiresWindowedComposite(items,config,large2kSource)))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
+ if(!ordered.length||(!ordered.some(i=>i.reverse)&&!hasVideoTimelineGap(ordered)&&!hasShortVideoInterval(ordered)&&!hasAudibleVideoTail(items,muted)&&!hasVideoTitleTail(items,overlays)&&!requiresWindowedHighRate(config)&&!requiresWindowedColor(items,config)&&!requiresWindowedComposite(items,config,large2kSource)&&!(pitchFallback&&requiresWindowedPitch(items,muted,()=>false))))throw Error("Для оконного монтажа нужен обратный клип, пустой промежуток, короткое наложение, звуковой хвост или финальные титры.");
  const base=planSequentialVideoRender(items.map(i=>i.kind==="video"?{...i,reverse:false}:i),overlays,transitions,muted,hidden,true);
  const output=webmOutputSize(config,true),encoding=webmEncodingOptions(config,true);
  const count=Math.ceil(base.duration*encoding.fps);

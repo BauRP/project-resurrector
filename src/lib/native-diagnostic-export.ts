@@ -18,6 +18,14 @@ export function diagnosticExportPlan(row:DiagnosticEditorObservation):SimpleRend
 }
 const CONFIG:EditorExportConfig={resolution:"720p",fps:"30",aspect:"16:9",videoCodec:"VP8",audioCodec:"Opus",bitrate:3};
 const active=(signal:AbortSignal)=>{if(signal.aborted)throw Error("Экспорт отменён");};
+/** Measured duration and actual seek positions are independent evidence.
+ * A contradictory/non-finite sampled target cannot certify a position. */
+function diagnosticExportSeekFrames(decoded:DecodedVideoEvidence):number|undefined{
+ if(decoded.durationSeconds===null)return 0;
+ if(decoded.sampledDurationSeconds!==undefined&&(!Number.isFinite(decoded.sampledDurationSeconds)||
+    Math.abs(decoded.sampledDurationSeconds-decoded.durationSeconds)>.25))return 0;
+ return decoded.verifiedSeekFrames;
+}
 export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal:AbortSignal,progress:(n:number)=>void,deps:{
  read:(id:string)=>Promise<RecordedClip>;
  save:(clip:RecordedClip)=>Promise<void>;
@@ -60,8 +68,9 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
  // A measured incompatible duration is still rejected outright.
  if(decoded.durationSeconds!==null&&!diagnosticExportDurationMatches(row.durationSeconds,decoded.durationSeconds))
    throw Error("Длительность экспортированного WebM не соответствует выбранной обрезке");
+ const seekFrames=diagnosticExportSeekFrames(decoded);
  const evidence:DiagnosticExportObservation={captureId:row.captureId,cameraId:row.cameraId,width:row.width,height:row.height,fps:row.fps,outputWidth:decoded.width,outputHeight:decoded.height,outputBytes:saved.blob.size,durationSeconds:decoded.durationSeconds,checkedAt:Date.now(),outputClipId:id,
- ...(decoded.durationSeconds===null?{verifiedSeekFrames:0}:decoded.verifiedSeekFrames!==undefined?{verifiedSeekFrames:decoded.verifiedSeekFrames}:{})};
+ ...(seekFrames!==undefined?{verifiedSeekFrames:seekFrames}:{})};
  if(!validExportObservation(evidence))throw Error("Некорректный результат экспорта");
  // Independent renders of the same capture remain available for resume;
  // do not erase the earlier file identity or its sampling/Downloads proof.
@@ -114,7 +123,7 @@ export async function recoverDiagnosticExportDuration(row:DiagnosticExportObserv
  const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Длительность WebM не подтверждена");
  active(signal);
  if(decoded.verifiedFirstFrame!==true||decoded.width!==row.outputWidth||decoded.height!==row.outputHeight||decoded.durationSeconds===null||!diagnosticExportDurationMatches(source.durationSeconds,decoded.durationSeconds))throw Error("Длительность или позиции WebM не подтверждены");
- const updated=recordRecoveredDiagnosticExportDuration(row,source,decoded.durationSeconds,decoded.verifiedSeekFrames);
+ const updated=recordRecoveredDiagnosticExportDuration(row,source,decoded.durationSeconds,diagnosticExportSeekFrames(decoded));
  if(!updated)throw Error("Результат экспорта изменился");
  // Duration and sampled positions are separate evidence. Preserve the
  // measured duration even when only one seek succeeded, and resume the
