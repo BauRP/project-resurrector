@@ -571,3 +571,21 @@ it("reserves a shared sample-aligned WAV buffer once while keeping fractional tr
  expect(windowedPcmIntervalBytes([source,distinct],0,2)).toBeGreaterThan(single);
  expect(windowedPcmIntervalBytes([source,{...alias,part:{...alias.part,reverse:true}}],0,2)).toBeGreaterThan(single);
 });
+
+
+it("recovers a prematurely shortened browser audio decode using the same native source trim",async()=>{
+ const rate=8000,frames=rate*4;
+ const make=(channels:number,length:number,r:number)=>{const data=Array.from({length:channels},()=>new Float32Array(length));return {length,numberOfChannels:channels,sampleRate:r,duration:length/r,getChannelData:(c:number)=>data[c]!} as unknown as AudioBuffer;};
+ const blob=new Blob(["compressed"],{type:"audio/mpeg"});
+ const audio={sampleRate:rate,decodeAudioData:vi.fn(async()=>make(1,rate,rate)),createBuffer:make} as unknown as AudioContext;
+ const read=vi.fn(async(start:number,end:number)=>new ArrayBuffer(end-start)),release=vi.fn(async()=>{});
+ const open=vi.fn(async()=>({size:frames*2,frames,rate,channels:1,read,release}));
+ const part={mediaId:"music",start:0,in:2,out:3,reverse:true};
+ const rows=await prepareSequentialAudio([part],async()=>({blob,duration:4}),audio,async task=>task,{open,close:()=>{}});
+ expect(open).toHaveBeenCalledWith(blob,4);
+ expect(read).toHaveBeenCalledWith(32000,48000);
+ expect(rows[0]?.buffer.duration).toBe(1);expect(rows[0]?.part.reverse).toBe(true);
+ expect(release).toHaveBeenCalledTimes(1);
+ const video=new Blob(["video"],{type:"video/mp4"});
+ await expect(prepareSequentialAudio([part],async()=>({blob:video,duration:4}),audio,async task=>task,{open:async()=>null,close:()=>{}})).rejects.toThrow("короче");
+});

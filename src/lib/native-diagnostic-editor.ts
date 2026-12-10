@@ -87,8 +87,16 @@ export async function importDiagnosticEditorClip(
  const nativeDuration=Number.isSafeInteger(status.mp4DurationMs)&&duration>=.5&&duration<=10&&
    status.mp4TimelineCompleted===true&&Number.isSafeInteger(status.mp4TimelineSamples)&&
    (status.mp4TimelineSamples??0)>=2?duration:undefined;
- const decoded=await wait(nativeDuration===undefined?dependencies.decode(stored.blob,signal):
-   dependencies.decode(stored.blob,signal,nativeDuration),20000,"Первый кадр редактора не подтверждён");
+ const prior=readDiagnosticEditorObservations().find(row=>row.captureId===captureId);
+ if(prior&&(prior.cameraId!==status.cameraId||prior.width!==status.width||prior.height!==status.height||
+    prior.fps!==status.fps||prior.bytes!==source.bytes||
+    (nativeDuration!==undefined&&!compatibleDiagnosticSourceDuration(prior.durationSeconds,nativeDuration))))
+   throw Error("Сохранённая диагностика относится к другому исходному клипу");
+ const previousDuration=prior?.durationSeconds;
+ const knownDuration=nativeDuration??(previousDuration!==undefined&&previousDuration!==null&&
+   previousDuration>=.5&&previousDuration<=10?previousDuration:undefined);
+ const decoded=await wait(knownDuration===undefined?dependencies.decode(stored.blob,signal):
+   dependencies.decode(stored.blob,signal,knownDuration),20000,"Первый кадр редактора не подтверждён");
  ensureActive(signal);
  if(decoded.verifiedFirstFrame!==true||!Number.isSafeInteger(decoded.width)||decoded.width<=0||
  !Number.isSafeInteger(decoded.height)||decoded.height<=0)throw Error("Первый кадр редактора не подтверждён");
@@ -96,11 +104,11 @@ export async function importDiagnosticEditorClip(
    (!Number.isFinite(decoded.durationSeconds)||decoded.durationSeconds<=0||
     !compatibleDiagnosticSourceDuration(nativeDuration,decoded.durationSeconds)))
    throw Error("Длительность MP4 не соответствует измерению Android");
- const measured=decoded.durationSeconds??nativeDuration??null;
+ const measured=decoded.durationSeconds??knownDuration??null;
  const seekFrames=measured===null?0:
-   decoded.durationSeconds===null&&decoded.sampledDurationSeconds!==nativeDuration?0:
-   decoded.sampledDurationSeconds!==undefined&&Math.abs(decoded.sampledDurationSeconds-measured)>.25?0:
-   decoded.verifiedSeekFrames;
+   decoded.durationSeconds===null&&decoded.sampledDurationSeconds!==knownDuration?0:
+   decoded.sampledDurationSeconds!==undefined&&(!Number.isFinite(decoded.sampledDurationSeconds)||
+     Math.abs(decoded.sampledDurationSeconds-measured)>.25)?0:decoded.verifiedSeekFrames;
  const row:DiagnosticEditorObservation={captureId,cameraId:status.cameraId!,width:status.width!,height:status.height!,fps:status.fps!,bytes:source.bytes,
  decodedWidth:decoded.width,decodedHeight:decoded.height,durationSeconds:measured,checkedAt:Date.now(),
  ...(seekFrames!==undefined?{verifiedSeekFrames:seekFrames}:{})};

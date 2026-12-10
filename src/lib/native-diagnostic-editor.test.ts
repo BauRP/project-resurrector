@@ -208,3 +208,18 @@ it("imports an exact Android-measured MP4 even when WebView duration metadata is
  const unknown=await importDiagnosticEditorClip(status,signal,{...deps,decode:async()=>evidence});
  expect(unknown.durationSeconds).toBeNull();expect(unknown.verifiedSeekFrames).toBe(0);
 });
+
+
+it("reuses the earlier exact import measurement when the original is restored without native duration metadata",async()=>{
+ const blob=new Blob([new Uint8Array(2048)],{type:"video/mp4"});
+ let stored:RecordedClip|undefined;
+ const signal=new AbortController().signal;
+ const decode=vi.fn(async()=>({width:1280,height:720,durationSeconds:2,verifiedFirstFrame:true as const,verifiedSeekFrames:0,source:"html-video-loadeddata" as const}));
+ const deps={source:async()=>source,load:async()=>blob,save:async(clip:RecordedClip)=>{stored=clip;},read:async()=>stored!,decode};
+ const prior=await importDiagnosticEditorClip(status,signal,deps);
+ const resumed=vi.fn(async()=>({width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,sampledDurationSeconds:2,source:"html-video-loadeddata" as const}));
+ const result=await importDiagnosticEditorClip(status,signal,{...deps,decode:resumed});
+ expect(resumed).toHaveBeenCalledWith(blob,signal,2);
+ expect(result).toEqual({...prior,verifiedSeekFrames:2});
+ expect(readDiagnosticEditorObservations()).toEqual([result]);
+});

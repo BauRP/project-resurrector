@@ -24,6 +24,48 @@ async function waitFor(fn,label,timeout=15000){
  throw Error(label+(last?": "+last.message:""));
 }
 let chrome,profile,ws;
+async function closeChrome(){
+ const child=chrome,dir=profile;
+ chrome=undefined;profile=undefined;
+ if(child&&child.exitCode===null&&child.signalCode===null){
+  const exited=new Promise(resolve=>child.once("close",resolve));
+  child.kill();
+  await Promise.race([exited,delay(2000)]);
+  if(child.exitCode===null&&child.signalCode===null){
+   child.kill("SIGKILL");await Promise.race([exited,delay(2000)]);
+  }
+ }
+ if(dir)await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}
+async function startChrome(){
+ // Retry browser startup only, never a failed application assertion.
+ // Each attempt owns a clean profile, with bounded startup and stderr.
+ for(let attempt=1;attempt<=2;attempt++){
+  profile=await mkdtemp(resolve(tmpdir(),"multicam-layout-"));
+  chrome=spawn(process.env.CHROME_BIN||"google-chrome",["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:["ignore","ignore","pipe"]});
+  let launchError,stderr="";
+  chrome.on("error",e=>{launchError=e;});
+  chrome.stderr?.on("data",chunk=>{stderr=(stderr+String(chunk)).slice(-8192);});
+  const child=chrome,dir=profile;
+  try{
+   const deadline=Date.now()+30000;
+   while(Date.now()<deadline){
+    if(launchError)throw launchError;
+    if(child.exitCode!==null||child.signalCode!==null)throw Error("Chrome exited: "+child.exitCode+" / "+child.signalCode);
+    const value=await readFile(resolve(dir,"DevToolsActivePort"),"utf8").catch(e=>{if(e.code==="ENOENT")return "";throw e;});
+    const port=value.split("\n")[0];
+    if(/^\d+$/.test(port)&&Number(port)>0&&Number(port)<=65535)return port;
+    await delay(100);
+   }
+   throw Error("Chrome DevTools startup timed out");
+  }catch(error){
+   console.warn("Chrome startup attempt "+attempt+"/2: "+error.message+"\n"+stderr);
+   await closeChrome();
+   if(attempt===2||launchError?.code==="ENOENT")throw error;
+  }
+ }
+ throw Error("Chrome did not start");
+}
 const pending=new Map();let nextId=0;
 function call(method,params={}){
  return new Promise((resolve,reject)=>{
@@ -49,14 +91,7 @@ async function check(label,expression){
 }
 try{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
- profile=await mkdtemp(resolve(tmpdir(),"multicam-layout-"));
- chrome=spawn(process.env.CHROME_BIN||"google-chrome",["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
- let launchError;
- chrome.on("error",e=>{launchError=e;});
- const port=await waitFor(async()=>{
-  if(launchError)throw launchError;
-  return (await readFile(resolve(profile,"DevToolsActivePort"),"utf8")).split("\n")[0];
- },"Chrome did not start");
+ const port=await startChrome();
  const target=await waitFor(async()=>{
   const targets=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
   return targets.find(t=>t.type==="page")?.webSocketDebuggerUrl;
@@ -113,7 +148,6 @@ try{
   return errors;
  })()`);
 }finally{
- ws?.close();chrome?.kill();
- await new Promise(r=>server.close(r));
- if(profile)await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+ ws?.close();
+ try{await closeChrome();}finally{await new Promise(r=>server.close(r));}
 }

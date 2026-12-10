@@ -499,7 +499,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
  parts.forEach((part,index)=>{const group=groups.get(part.mediaId)??[];group.push({part,index});groups.set(part.mediaId,group);});
  for(const group of groups.values()){
  const priorUsed=used;
- const compactNative=async(source:SequentialAudioSource):Promise<boolean>=>{
+ const compactNative=async(source:SequentialAudioSource,allowSilentVideo=true):Promise<boolean>=>{
   const video=/^video\/(mp4|webm)(;|$)/i.test(source.blob.type);
   const compressed=/^audio\/(mpeg|mp3|mp4|aac|ogg|opus|webm|flac|x-flac|x-m4a)(;|$)/i.test(source.blob.type);
   if(!native||(!video&&!compressed)||source.blob.size<=0||source.blob.size>32*1024*1024||
@@ -508,7 +508,7 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
   // Only a native-confirmed silent video may omit its audio. For an
   // audio-only source, let the caller retain its original decoder error
   // (or memory-limit failure) rather than hiding the failure or its cause.
-  if(!pcm)return video;
+  if(!pcm)return video&&allowSilentVideo;
   try{
    const wav={offset:0,frames:pcm.frames,channels:pcm.channels,rate:pcm.rate,block:pcm.channels*2};
    const cached=new Map<string,AudioBuffer>();
@@ -594,6 +594,15 @@ export async function prepareSequentialAudio(parts:readonly SequentialAudioPart[
    if(buffer.numberOfChannels<1||buffer.numberOfChannels>2||!Number.isFinite(size)||size<=0||used+size>MAX_SEQUENTIAL_PCM_BYTES||
       !Number.isFinite(buffer.duration)||buffer.duration>source.duration+.25)
     throw Error("Декодированный звук превышает безопасный объём.");
+   // WebView can return a readable but prematurely shortened decoded
+   // buffer. Recover the requested trim through the exact native source
+   // rather than silently dropping its tail. A known audible source
+   // cannot become a "silent video" during this fallback.
+   if(group.some(row=>row.part.out>buffer!.duration+.001)){
+    buffer=undefined;
+    if(await compactNative(source,false))break;
+    throw Error("Звуковой клип короче выбранной обрезки.");
+   }
    used+=size;buffers.set(part.mediaId,buffer);
    // For mixed/forward-only sources, compact all parts only when every
    // unique sample range fits at peak and copies save at least half the PCM.
