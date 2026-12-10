@@ -67,21 +67,25 @@ export async function runDiagnosticExport(row:DiagnosticEditorObservation,signal
 /** Re-open an already rendered diagnostic WebM and sample it without a new
  * renderer, media write, capture, or public-file publication. */
 export async function refreshDiagnosticExportSampling(row:DiagnosticExportObservation,signal:AbortSignal,
- deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal)=>Promise<DecodedVideoEvidence>}={
- read:readPersistedClip,decode:(blob,signal)=>verifyDecodedVideoBlob(blob,signal,8500,true),
+ deps:{read:(id:string)=>Promise<RecordedClip>;decode:(blob:Blob,signal:AbortSignal,knownDuration?:number)=>Promise<DecodedVideoEvidence>}={
+ read:readPersistedClip,decode:(blob,signal,knownDuration)=>verifyDecodedVideoBlob(blob,signal,8500,true,knownDuration),
  }):Promise<DiagnosticExportObservation>{
  active(signal);
+ if(row.durationSeconds===null)throw Error("Сначала восстановите длительность сохранённого WebM");
  if(!row.outputClipId||!readDiagnosticExportObservations().some(x=>sameDiagnosticExportFile(x,row)))throw Error("Сохранённый экспорт изменился");
  const clip=await awaitEditorExportStep(deps.read(row.outputClipId),13500,signal,"Сохранённый WebM не загрузился");
  active(signal);
  if(clip.id!==row.outputClipId||clip.mode!=="diagnostic-export"||clip.profile!=="VP8"||
  clip.blob.type!=="video/webm"||clip.blob.size!==row.outputBytes)throw Error("Сохранённый WebM изменён");
- const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal),20000,signal,"Три позиции WebM не подтверждены");
+ const decoded=await awaitEditorExportStep(deps.decode(clip.blob,signal,row.durationSeconds),20000,signal,"Три позиции WebM не подтверждены");
  active(signal);
+ const measured=decoded.durationSeconds;
+ const positionsMatch=decoded.sampledDurationSeconds===undefined||
+   (Number.isFinite(decoded.sampledDurationSeconds)&&Math.abs(decoded.sampledDurationSeconds-row.durationSeconds)<=.25);
+ const durationMatches=measured===null?decoded.sampledDurationSeconds===row.durationSeconds:
+   Number.isFinite(measured)&&measured>0&&measured<=4&&Math.abs(measured-row.durationSeconds)<=.25;
  if(decoded.verifiedFirstFrame!==true||decoded.verifiedSeekFrames!==2||decoded.width!==row.outputWidth||
- decoded.height!==row.outputHeight||decoded.durationSeconds===null||!Number.isFinite(decoded.durationSeconds)||
- decoded.durationSeconds<=0||decoded.durationSeconds>4||
- (row.durationSeconds!==null&&Math.abs(decoded.durationSeconds-row.durationSeconds)>.25))
+ decoded.height!==row.outputHeight||!positionsMatch||!durationMatches)
    throw Error("Три позиции WebM не подтверждены");
  const updated=recordDiagnosticExportSampling(row);
  if(!updated)throw Error("Результат экспорта изменился");

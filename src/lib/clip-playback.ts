@@ -7,6 +7,9 @@ export interface DecodedVideoEvidence {
   verifiedFirstFrame: true;
   /** Additional decoded seek positions, not encoded frame-by-frame proof. */
   verifiedSeekFrames?: number;
+  /** Seek targets may use a previously measured exact file duration when
+   * WebView metadata is unavailable. This is not a new duration measurement. */
+  sampledDurationSeconds?: number;
   /** No actual output FPS, frame-by-frame fidelity, HDR or audio quality is inferred. */
   source: "html-video-loadeddata";
 }
@@ -26,11 +29,18 @@ export function diagnosticSeekTargets(duration: number): number[] {
   if (!Number.isFinite(duration) || duration < .4 || duration > 10) return [];
   return [duration / 2, duration - Math.min(.15, duration / 5)];
 }
+/** Choose actual browser metadata first. A trusted existing duration
+ * may only supply bounded seek targets when metadata is unavailable. */
+export function diagnosticSamplingDuration(observed:number,known?:number):number|null{
+ if(Number.isFinite(observed))return observed>0&&diagnosticSeekTargets(observed).length===2?observed:null;
+ return known!==undefined&&diagnosticSeekTargets(known).length===2?known:null;
+}
 export async function verifyDecodedVideoBlob(
   blob: Blob,
   signal?: AbortSignal,
   timeoutMs = 8500,
   sampleDiagnosticPositions = false,
+  knownDiagnosticDuration?: number,
 ): Promise<DecodedVideoEvidence> {
   if (blob.size < 1024) throw new Error("Видеофайл пуст");
   if (signal?.aborted) throw new Error("Проверка декодирования отменена");
@@ -41,6 +51,7 @@ export async function verifyDecodedVideoBlob(
     let completed = false;
     let first: DecodedVideoEvidence | null = null;
     let targets: number[] = [];
+    let sampledDuration: number | undefined;
     let verified = 0;
     const container = document.createElement("div");
     // On Android, detached or display:none videos can avoid decoding. Use a
@@ -72,7 +83,15 @@ export async function verifyDecodedVideoBlob(
     const aborted = () => finish(new Error("Проверка видеоклипа отменена"));
     const finishSamples = () => {
       if (!first) { finish(new Error("Тайм-аут декодирования первого кадра")); return; }
-      finish(undefined, { ...first, verifiedSeekFrames: verified });
+      const observed=video.duration;
+      // A newly revealed contradictory browser duration invalidates
+      // targets selected using the earlier exact measurement.
+      if(Number.isFinite(observed)&&observed>0){
+        if(sampledDuration!==undefined&&Math.abs(observed-sampledDuration)>.25)verified=0;
+        first={...first,durationSeconds:observed};
+      }
+      finish(undefined, { ...first, verifiedSeekFrames: verified,
+        ...(sampledDuration!==undefined?{sampledDurationSeconds:sampledDuration}:{}) });
     };
     const guard = window.setTimeout(() => {
       if (sampleDiagnosticPositions && first) finishSamples();
@@ -111,9 +130,14 @@ export async function verifyDecodedVideoBlob(
       };
       const startSamples = () => {
         if (completed || !first || targets.length) return;
-        const duration=video.duration;
-        if (!Number.isFinite(duration) || duration <= 0) return;
-        first={...first,durationSeconds:duration};
+        const observed=video.duration;
+        const duration=diagnosticSamplingDuration(observed,knownDiagnosticDuration);
+        if(duration===null){
+          if(Number.isFinite(observed))finishSamples();
+          return;
+        }
+        if(Number.isFinite(observed))first={...first,durationSeconds:observed};
+        sampledDuration=duration;
         targets=diagnosticSeekTargets(duration);
         video.ondurationchange=null;
         if (!targets.length) { finishSamples(); return; }
@@ -123,6 +147,8 @@ export async function verifyDecodedVideoBlob(
         video.pause();
         if (Number.isFinite(video.duration)) {
           if(video.duration<=0){finishSamples();return;}
+          startSamples();
+        } else if (diagnosticSamplingDuration(video.duration,knownDiagnosticDuration)!==null) {
           startSamples();
         } else if (video.duration===Infinity && blob.type==="video/webm") {
           // A bounded seek may cause Chromium to discover the end of a

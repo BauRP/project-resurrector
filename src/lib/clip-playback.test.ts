@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessSavedVideoDuration, diagnosticSeekTargets, isDecodedFirstFrame, summarizePresentedFrames } from "./clip-playback";
+import { assessSavedVideoDuration, diagnosticSeekTargets, diagnosticSamplingDuration, isDecodedFirstFrame, summarizePresentedFrames } from "./clip-playback";
 
 describe("decoded video proof", () => {
   it("never accepts loaded metadata alone", () => {
@@ -74,4 +74,15 @@ it("plans distinct middle and near-end positions only for bounded diagnostic cli
  expect(diagnosticSeekTargets(.4)[0]).toBeCloseTo(.2);
  expect(diagnosticSeekTargets(.4)[1]).toBeCloseTo(.32);
  for(const duration of [0,.1,11,NaN,Infinity])expect(diagnosticSeekTargets(duration)).toEqual([]);
+});
+
+
+it("uses a trusted bounded seek duration only when browser metadata is unavailable",()=>{
+ expect(diagnosticSamplingDuration(Infinity,2)).toBe(2);
+ expect(diagnosticSamplingDuration(NaN,2)).toBe(2);
+ expect(diagnosticSamplingDuration(Infinity)).toBeNull();
+ expect(diagnosticSamplingDuration(Infinity,12)).toBeNull();
+ expect(diagnosticSamplingDuration(0,2)).toBeNull();
+ expect(diagnosticSamplingDuration(1,2)).toBe(1);
+ expect(diagnosticSamplingDuration(12,2)).toBeNull();
 });

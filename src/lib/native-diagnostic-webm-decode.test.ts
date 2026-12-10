@@ -25,7 +25,9 @@ it("recovers duration only from a complete native traversal with matching origin
  const source={captureId:7,cameraId:"rear",width:1920,height:1080,fps:30,bytes:8192,decodedWidth:1920,decodedHeight:1080,durationSeconds:4,checkedAt:90};
  const measured={...result,durationUs:2000000,firstPtsUs:0,lastPtsUs:1966667};
  expect(nativeRecoveredWebmDuration(unknown,source,measured)).toBe(2);
- for(const patch of [{durationUs:undefined},{durationUs:1000000},{lastPtsUs:1500000},{firstPtsUs:300000},{decoded:59},{bytes:8193},{outputEnded:false}])expect(nativeRecoveredWebmDuration(unknown,source,{...measured,...patch})).toBeNull();
+ const {durationUs: _missingDuration,...withoutDuration}=measured;
+ expect(nativeRecoveredWebmDuration(unknown,source,withoutDuration)).toBeNull();
+ for(const patch of [{durationUs:1000000},{lastPtsUs:1500000},{firstPtsUs:300000},{decoded:59},{bytes:8193},{outputEnded:false}])expect(nativeRecoveredWebmDuration(unknown,source,{...measured,...patch})).toBeNull();
  expect(nativeRecoveredWebmDuration(unknown,{...source,durationSeconds:null},measured)).toBeNull();
  expect(nativeRecoveredWebmDuration(unknown,{...source,captureId:8},measured)).toBeNull();
  expect(nativeRecoveredWebmDuration(unknown,{...source,checkedAt:110},measured)).toBeNull();

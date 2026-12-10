@@ -185,3 +185,21 @@ it("retains an unconfirmed saved WebM for duration recovery instead of rendering
  expect(d.render).toHaveBeenCalledTimes(1);expect(d.save).toHaveBeenCalledTimes(1);expect(render).not.toHaveBeenCalled();
  expect(readDiagnosticExportObservations()).toEqual([result]);expect(progress).toHaveBeenLastCalledWith(100);
 });
+
+
+it("samples an exact measured WebM using known seek targets without inventing new metadata",async()=>{
+ const d=deps(),signal=new AbortController().signal;
+ const original=await runDiagnosticExport(row,signal,()=>{},d);
+ const decoded={width:1280,height:720,durationSeconds:null,verifiedFirstFrame:true as const,verifiedSeekFrames:2,source:"html-video-loadeddata" as const};
+ const decode=vi.fn(async()=>({...decoded,sampledDurationSeconds:2}));
+ const checked=await refreshDiagnosticExportSampling(original,signal,{read:d.read,decode});
+ expect(decode).toHaveBeenCalledWith(webm,signal,2);
+ expect(checked).toEqual({...original,verifiedSeekFrames:2});
+ for(const invalid of [decoded,{...decoded,sampledDurationSeconds:1},{...decoded,sampledDurationSeconds:2,durationSeconds:1}]){
+  await expect(refreshDiagnosticExportSampling(original,signal,{read:d.read,decode:async()=>invalid})).rejects.toThrow("не подтверждены");
+ }
+ const unknown={...original,durationSeconds:null};
+ localStorage.setItem(EXPORT_OBSERVATION_KEY,JSON.stringify([unknown]));
+ await expect(refreshDiagnosticExportSampling(unknown,signal,{read:d.read,decode})).rejects.toThrow("длительность");
+ expect(readDiagnosticExportObservations()).toEqual([unknown]);
+});

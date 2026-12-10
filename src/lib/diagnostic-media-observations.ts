@@ -152,6 +152,7 @@ export function consistentDiagnosticExports(rows:readonly DiagnosticExportObserv
 /** Upgrade sampled evidence for the existing output, never its original export
  * timestamp or historical Downloads receipt. Refuse a replaced observation. */
 export function recordDiagnosticExportSampling(row:DiagnosticExportObservation):DiagnosticExportObservation|null{
+ if(row.durationSeconds===null)return null;
  try{
   const rows=readDiagnosticExportObservations();
   const index=rows.findIndex(x=>sameDiagnosticExportFile(x,row));
