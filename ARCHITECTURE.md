@@ -18,7 +18,7 @@
 
 ### Неприкосновенные архитектурные границы
 - Не переписывать NativeCaptureService, CameraTab, NativeRecordingPanel, EditorPro или styles целиком ради скорости. Использовать существующий общий механизм, исправлять первопричину. Не менять UI, форматы, API, данные, ресурсы или произвольные лимиты без исходного требования.
-- Общая геометрия для Б; точная реальная цепочка для А; существующие декодеры/рендереры для В. Не создавать параллельные подсистемы. Main не менять; Astra на паузе; завершённый C заморожен кроме реальной зависимости/дефекта. Независимые задачи раньше очереди только при необходимости.
+- Общая геометрия для Б; точная реальная цепочка для А; существующие декодеры/рендереры для В. Не создавать параллельные подсистемы. Main не менять; действуют только три направления стабилизации по новому отчёту 11.12.2026; завершённый C заморожен кроме реальной зависимости/дефекта. Независимые задачи раньше очереди только при необходимости.
 - Не допускать скрытой съёмки, конкурирующих владельцев сенсора, ложного доказательства, потери исходных файлов, неограниченной памяти, поломки отмены, старых асинхронных ответов поверх новых. Программное доказательство не равно физическому устройству; подпись и аппаратная приёмка отдельно.
 
 ### Минимальная проверка затронутых контрактов
@@ -170,6 +170,9 @@ readOptionalPersistedClip differentiates an explicitly absent IndexedDB key from
 
 ### Пакет 168 — восстановление метаданных WebM и пиковый бюджет обратного звука
 Saved-chain continuation prefers already valid exports, then may refine an explicitly unknown duration of the same retained WebM using actual decoding and exact source trim constraints. Original output ID, chronology and historical Downloads receipt remain intact, sampled positions reflect measured evidence only; old full-decode proof with unknown duration does not match the refined identity. Before full compressed audio decoding, unique reverse trim copies are included in the peak PCM estimate; if the full decode and reverse copy cannot fit together, eligible native PCM trim extraction can avoid the whole decode. Existing memory limits and failure behavior remain. Base #2048 SUCCESS; CI #2049 SUCCESS.
+
+### Пакет 190 — new Astra WebView freeze review and real emulator verification
+EditorPro avoids writing an unchanged restored project on mount; actual edits retain debounce and flush semantics. Timeline and monitor/header geometry use observeEditorGeometry, coalescing resize notifications into one RAF and cancelling on unmount; legacy window resize/orientation fallback remains. Trace React commit and initial library scan to distinguish stages. Old source assertion follows the relocated implementation and both call sites, behavioral tests retain coalescing/cleanup coverage. Existing eight Android emulator profiles enabled on active branch, actual #395 diagnostic results 3/8, no claim of exact MuMu/WebView110 reproduction. Three current reporting directions defined in AGENTS2/PROGRESS supersede archived six-row reporting; no feature removal. Code/test CI pending.
 
 ### Пакет 189 — opaque camera parameter sheet
 Only the CameraTab parameter sheet changes its paint: solid theme background with old-WebView sRGB fallback, opaque sticky header, no glass/backdrop filter. Transform-only 160 ms enter/exit tween; no opacity animation, reduced-motion overrides movement. Accordion arrows start at their correct angle without mount animation; interactive rotation retained. Existing region/focus/Escape, scroll and fold/tablet geometry, recording and camera ownership unchanged. Built-app browser smoke covers computed opacity and background alpha in both themes and close. Physical frame cadence is not claimed. CI pending.
