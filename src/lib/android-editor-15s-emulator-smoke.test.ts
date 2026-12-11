@@ -21,6 +21,11 @@ describe("real 15-second Android WebView Editor freeze reproduction", () => {
     expect(java).toContain('click(running, view, "button[aria-label=\'Играть\']")');
     expect(java).toContain("Editor JS event loop stalled while playing 15-second video");
     expect(java).toContain("Editor disappeared during or after video playback");
+    expect(java).toContain("Real video playback did not advance with decoded frames");
+    expect(java).toContain("v.readyState>=2&&v.videoWidth>0");
+    expect(java).toContain("evidence.maxTime-start>=0.25");
+    expect(java).toContain("primaryFailure.addSuppressed(cleanupFailure)");
+    expect(java).toContain("finishAndWaitPreservingFailure(activity, primaryFailure)");
     expect(java).not.toContain("Video layer disappeared during editor playback");
     expect(java).toContain("WebView cannot create a 15-second fixture");
     expect(java).toContain("settings-fold-workspace");

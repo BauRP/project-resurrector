@@ -14,11 +14,13 @@ import com.getcapacitor.PluginMethod;
 @CapacitorPlugin(name = "UiFreeze")
 public class UiFreezePlugin extends Plugin {
     @PluginMethod public void trace(PluginCall call) {
-        UiFreezeMonitor.traceAction(call.getString("action", ""));
+        if (getBridge() != null && UiFreezeMonitor.isObserving(getBridge().getWebView()))
+            UiFreezeMonitor.traceAction(call.getString("action", ""));
         call.resolve();
     }
     @PluginMethod public void pulse(PluginCall call) {
-        UiFreezeMonitor.webViewPulse();
+        if (getBridge() != null && UiFreezeMonitor.isObserving(getBridge().getWebView()))
+            UiFreezeMonitor.webViewPulse();
         call.resolve();
     }
     @PluginMethod public void read(PluginCall call) {

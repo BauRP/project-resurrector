@@ -21,13 +21,15 @@ public class MainActivity extends BridgeActivity {
     private AlertDialog recoveryDialog;
     private boolean recoveryPromptShown;
     private boolean rendererTerminated;
+    private long freezeMonitorEpoch = -1L;
+    private boolean ownsFreezeMonitor() { return UiFreezeMonitor.isCurrentEpoch(freezeMonitorEpoch); }
     private final Runnable webViewRecovery = () -> {
         // Watchdog posts are asynchronous. If JS recovered before MAIN
         // handles the callback, do not show an already-stale dialog.
-        if (!UiFreezeMonitor.javascriptRespondedRecently()) showRecoveryDialog(false);
+        if (ownsFreezeMonitor() && !UiFreezeMonitor.javascriptRespondedRecently()) showRecoveryDialog(false);
     };
     private final Runnable webViewResponsive = () -> {
-        if (!rendererTerminated && recoveryPromptShown) {
+        if (ownsFreezeMonitor() && !rendererTerminated && recoveryPromptShown) {
             recoveryPromptShown = false;
             dismissRecoveryDialog();
         }
@@ -46,7 +48,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(EditorAudioDecodePlugin.class);
         super.onCreate(savedInstanceState);
         configureWebView();
-        UiFreezeMonitor.start(getApplicationContext(),
+        freezeMonitorEpoch = UiFreezeMonitor.start(getApplicationContext(),
             bridge != null ? bridge.getWebView() : null);
         UiFreezeMonitor.setWebViewRecoveryListener(webViewRecovery);
         UiFreezeMonitor.setWebViewResponsiveListener(webViewResponsive);
@@ -54,20 +56,25 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onResume() {
         super.onResume();
-        UiFreezeMonitor.setForeground(true);
+        if (ownsFreezeMonitor()) UiFreezeMonitor.setForeground(true);
     }
 
     @Override public void onPause() {
-        UiFreezeMonitor.setForeground(false);
+        if (ownsFreezeMonitor()) UiFreezeMonitor.setForeground(false);
         super.onPause();
     }
 
     @Override public void onDestroy() {
         Log.i("MultiCamLifecycle", "Activity destroy begin");
         dismissRecoveryDialog();
-        UiFreezeMonitor.setWebViewRecoveryListener(null);
-        UiFreezeMonitor.setWebViewResponsiveListener(null);
-        UiFreezeMonitor.stop();
+        // Android may finish the previous Activity after a new bridge starts.
+        // Only the current WebView owns the process-wide freeze monitor.
+        if (ownsFreezeMonitor()) {
+            UiFreezeMonitor.setWebViewRecoveryListener(null);
+            UiFreezeMonitor.setWebViewResponsiveListener(null);
+            UiFreezeMonitor.stop();
+        }
+        freezeMonitorEpoch = -1L;
         Log.i("MultiCamLifecycle", "Activity bridge destroy begin");
         super.onDestroy();
         Log.i("MultiCamLifecycle", "Activity bridge destroy complete");
@@ -96,7 +103,7 @@ public class MainActivity extends BridgeActivity {
                 @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                     super.onRenderProcessGone(view, detail);
                     rendererTerminated = true;
-                    UiFreezeMonitor.recordRendererGone(detail.didCrash());
+                    if (ownsFreezeMonitor()) UiFreezeMonitor.recordRendererGone(detail.didCrash());
                     // Android forbids using this WebView after renderer death.
                     // Keep the Camera2 foreground service independent: do not
                     // stop native recording or remove anything from storage.
@@ -107,7 +114,7 @@ public class MainActivity extends BridgeActivity {
                     } catch (RuntimeException error) {
                         Log.e("MultiCamWebView", "Failed to dispose dead WebView", error);
                     }
-                    showRecoveryDialog(true);
+                    if (ownsFreezeMonitor()) showRecoveryDialog(true);
                     return true;
                 }
             });
@@ -116,6 +123,7 @@ public class MainActivity extends BridgeActivity {
                 // and of JavaScript heartbeats. Do not terminate it.
                 webView.setWebViewRenderProcessClient(new WebViewRenderProcessClient() {
                     @Override public void onRenderProcessUnresponsive(WebView view, WebViewRenderProcess renderer) {
+                        if (!ownsFreezeMonitor()) return;
                         UiFreezeMonitor.recordRendererUnresponsive();
                         // The renderer can recover before this queued MAIN callback.
                         // Reuse the heartbeat-checked recovery path: opening a
@@ -126,9 +134,10 @@ public class MainActivity extends BridgeActivity {
                         runOnUiThread(webViewRecovery);
                     }
                     @Override public void onRenderProcessResponsive(WebView view, WebViewRenderProcess renderer) {
+                        if (!ownsFreezeMonitor()) return;
                         UiFreezeMonitor.recordRendererResponsive();
                         runOnUiThread(() -> {
-                            if (!rendererTerminated) {
+                            if (ownsFreezeMonitor() && !rendererTerminated) {
                                 recoveryPromptShown = false;
                                 dismissRecoveryDialog();
                             }

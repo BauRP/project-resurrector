@@ -65,6 +65,13 @@ public final class UiFreezeMonitor {
     public static void setWebViewResponsiveListener(Runnable listener) {
         webViewResponsiveListener = new java.lang.ref.WeakReference<>(listener);
     }
+    /** Identity, not Activity lifecycle timing, defines the current owner. */
+    public static boolean isCurrentEpoch(long epoch) {
+        return epoch >= 0L && epoch == monitorEpoch.get();
+    }
+    public static boolean isObserving(WebView source) {
+        return source != null && observedWebView.get() == source;
+    }
     public static boolean javascriptRespondedRecently() {
         final long last = webViewHeartbeat.get();
         return last > 0L && SystemClock.uptimeMillis() - last < 2200L;
@@ -73,7 +80,7 @@ public final class UiFreezeMonitor {
 
     private UiFreezeMonitor() {}
 
-    public static synchronized void start(Context applicationContext, WebView webView) {
+    public static synchronized long start(Context applicationContext, WebView webView) {
         stop();
         context = applicationContext.getApplicationContext();
         observedWebView = new WeakReference<>(webView);
@@ -99,7 +106,9 @@ public final class UiFreezeMonitor {
             thread.setDaemon(true);
             return thread;
         });
-        worker.scheduleWithFixedDelay(UiFreezeMonitor::check, 1500, 1500, TimeUnit.MILLISECONDS);
+        final long epoch = monitorEpoch.get();
+        worker.scheduleWithFixedDelay(() -> check(epoch), 1500, 1500, TimeUnit.MILLISECONDS);
+        return epoch;
     }
 
     /** Android 10+ can report that the Chromium renderer itself stopped
@@ -167,16 +176,19 @@ public final class UiFreezeMonitor {
     public static void webViewPulse() {
         receivedJsHeartbeat.set(true);
         webViewHeartbeat.set(SystemClock.uptimeMillis());
-        final boolean wasUnresponsive = webViewCaptured.getAndSet(false) ||
-            rendererUnresponsiveRecorded.getAndSet(false);
+        // Clear both flags even when the first was true (no short circuit).
+        final boolean bridgeWasUnresponsive = webViewCaptured.getAndSet(false);
+        final boolean rendererWasUnresponsive = rendererUnresponsiveRecorded.getAndSet(false);
+        final boolean wasUnresponsive = bridgeWasUnresponsive || rendererWasUnresponsive;
         earlyWebViewCaptured.set(false);
         // Once the actual JS loop resumes, dismiss a stale *native* modal.
         // Do not delete the diagnostic report; a dead renderer still requires
         // the user to restart the UI manually.
         if (wasUnresponsive) {
             final Runnable listener = webViewResponsiveListener.get();
+            final long epoch = monitorEpoch.get();
             if (listener != null) MAIN.post(() -> {
-                if (foreground) listener.run();
+                if (foreground && epoch == monitorEpoch.get()) listener.run();
             });
         }
     }
@@ -296,12 +308,13 @@ public final class UiFreezeMonitor {
         });
     }
 
-    private static void check() {
-        if (!foreground) return;
+    private static void check(long epoch) {
+        if (!foreground || epoch != monitorEpoch.get()) return;
         try {
             long now = SystemClock.uptimeMillis();
             if (pendingPulse.compareAndSet(false, true)) {
                 MAIN.post(() -> {
+                    if (epoch != monitorEpoch.get()) return;
                     lastHeartbeat.set(SystemClock.uptimeMillis());
                     pendingPulse.set(false);
                     captured.set(false);
@@ -346,7 +359,7 @@ public final class UiFreezeMonitor {
                     // a false native "WebView frozen" dialog.
                     if (recovery != null &&
                         (!independentRendererResponsive || rendererUnresponsiveRecorded.get()))
-                        MAIN.post(() -> { if (foreground) recovery.run(); });
+                        MAIN.post(() -> { if (foreground && epoch == monitorEpoch.get()) recovery.run(); });
                     persistReport("MULTI-CAM POV: " +
                         (rendererUnresponsiveRecorded.get()
                             ? "Android reported WebView RENDERER UNRESPONSIVE. " : "") +

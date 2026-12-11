@@ -100,7 +100,17 @@ public class MulticamFreezeNavigationInstrumentedTest {
         final android.os.Handler mainHandler = new android.os.Handler(Looper.getMainLooper());
         final Runnable finish = () -> {
             finishDelivered.set(true);
-            if (!activity.isFinishing() && !activity.isDestroyed()) activity.finish();
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                activity.finish();
+                if (android.os.Build.VERSION.SDK_INT == 28) {
+                    Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try { activity.startActivity(home); }
+                    catch (android.content.ActivityNotFoundException unavailable) {
+                        Log.w("MultiCamFreezeTest", "Android 9 HOME unavailable; still require destruction", unavailable);
+                    }
+                }
+            }
         };
         mainHandler.post(finish);
         while (android.os.SystemClock.uptimeMillis() < deadline) {
@@ -141,6 +151,22 @@ public class MulticamFreezeNavigationInstrumentedTest {
         Thread.sleep(activity instanceof MinimalWebViewActivity ? 1500 : 300);
     }
 
+    // A finally exception used to replace the original navigation/renderer
+    // assertion. Keep both; a skipped fixture must never hide a real cleanup failure.
+    private static void finishAndWaitPreservingFailure(Activity activity, Throwable primaryFailure) throws Exception {
+        try {
+            finishAndWait(activity);
+        } catch (Exception | AssertionError cleanupFailure) {
+            if (primaryFailure == null) throw cleanupFailure;
+            if (primaryFailure instanceof org.junit.AssumptionViolatedException) {
+                cleanupFailure.addSuppressed(primaryFailure);
+                throw cleanupFailure;
+            }
+            primaryFailure.addSuppressed(cleanupFailure);
+            Log.e("MultiCamFreezeTest", "Secondary Activity teardown failure; preserving original test failure", cleanupFailure);
+        }
+    }
+
     private static void eventually(Activity activity, WebView view, String expression) throws Exception {
         Log.i("MultiCamFreezeTest", "Await: " + expression);
         long deadline = System.currentTimeMillis() + 12000;
@@ -168,6 +194,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void a000BaselineChromiumWithoutReactStillExecutesJavascript() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MinimalWebViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -205,8 +232,11 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 baselineChecks + " responsive samples");
             assertTrue("Bare WebView gave fewer than three successful callbacks",
                 baselineChecks >= 3);
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 
@@ -218,6 +248,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
      */
     private static void isolateThenNavigate(String isolation) throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -258,7 +289,12 @@ public class MulticamFreezeNavigationInstrumentedTest {
             }
             click(running, view, ".bottom-nav button:nth-child(1)");
             eventually(running, view, "!!document.querySelector('.camera-screen')");
-        } finally { finishAndWait(activity); }
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
+        } finally {
+            finishAndWaitPreservingFailure(activity, primaryFailure);
+        }
     }
 
     @Test
@@ -291,6 +327,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void aMinimalPaintDiagnosticStillNavigatesAllRealScreens() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -327,8 +364,11 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 click(running, view, ".bottom-nav button:nth-child(1)");
                 eventually(running, view, "!!document.querySelector('.camera-screen')");
             }
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 
@@ -341,6 +381,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void aSoftwareLayerDiagnosticKeepsRealScreensResponsive() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -367,8 +408,11 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 click(running, view, ".bottom-nav button:nth-child(1)");
                 eventually(running, view, "!!document.querySelector('.camera-screen')");
             }
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 
@@ -381,6 +425,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void a00ColdStartIdleThirtySecondsWithoutTouches() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -423,8 +468,11 @@ public class MulticamFreezeNavigationInstrumentedTest {
             assertTrue("Cold start did not remain idle for thirty seconds", elapsed >= 30000L);
             assertTrue("Cold-start renderer produced fewer than three responses",
                 checks >= 3);
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 
@@ -433,6 +481,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void a0IdleLaunchRendererRespondsWithoutUserMedia() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -464,14 +513,18 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 assertEquals("JavaScript event loop did not respond", "true",
                     eval(running, web.get(), "1+1===2"));
             }
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 
     @Test
     public void navigationAndEditorAudioTransitionsAreResponsive() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -505,8 +558,11 @@ public class MulticamFreezeNavigationInstrumentedTest {
             eventually(running, view, "!!document.querySelector('[role=tabpanel]')");
             click(running, view, ".bottom-nav button:nth-child(3)");
             eventually(running, view, "!!document.querySelector('.settings-fold-workspace')");
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
     /**
@@ -518,6 +574,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
     @Test
     public void zRealFifteenSecondEditorVideoDoesNotFreezeWebView() throws Exception {
         Activity activity = null;
+        Throwable primaryFailure = null;
         try {
             Intent launch = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -569,6 +626,22 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 Thread.sleep(400);
             }
             assertTrue("Editor did not load the saved 15-second video", loaded);
+            // A source URL and a responsive JS callback do not establish that
+            // the real video decoder advanced. Capture media events before Play
+            // so slow host probes cannot miss the video before timeline end.
+            assertEquals("Could not arm real video playback evidence", "true", eval(running, view,
+                "(function(){var sel='video[aria-label=\"Видео дорожки 1\"]';" +
+                "var initial=document.querySelector(sel);if(!initial)return false;" +
+                "var start=initial.currentTime||0;var evidence={advanced:false,maxTime:start};" +
+                "var observe=function(e){var v=e.target;if(!v||!v.matches||!v.matches(sel))return;" +
+                "if(!v.paused&&!v.seeking&&v.readyState>=2&&v.videoWidth>0){" +
+                "evidence.maxTime=Math.max(evidence.maxTime,v.currentTime||0);" +
+                "if(evidence.maxTime-start>=0.25)evidence.advanced=true;}};" +
+                "document.addEventListener('timeupdate',observe,true);" +
+                "document.addEventListener('playing',observe,true);" +
+                "window.__multicamPlaybackEvidence=evidence;" +
+                "window.__multicamStopPlaybackEvidence=function(){document.removeEventListener('timeupdate',observe,true);" +
+                "document.removeEventListener('playing',observe,true);};return true;})()"));
             click(running, view, "button[aria-label='Играть']");
             int samples = 0;
             for (int i = 0; i < 8; i++) {
@@ -589,14 +662,23 @@ public class MulticamFreezeNavigationInstrumentedTest {
                 samples++;
                 Log.i("MultiCamFreezeTest", "15s real video editor responsive sample=" + samples);
             }
+            String playbackEvidence = eval(running, view,
+                "(function(){var e=window.__multicamPlaybackEvidence;" +
+                "if(window.__multicamStopPlaybackEvidence)window.__multicamStopPlaybackEvidence();" +
+                "return !!e&&e.advanced===true;})()");
+            assertEquals("Real video playback did not advance with decoded frames", "true", playbackEvidence);
+            Log.i("MultiCamFreezeTest", "Real video playback advancement confirmed");
             // Navigation while the video decoder and optional media work are
             // alive is the reported real-world freeze path.
             click(running, view, ".bottom-nav button:nth-child(3)");
             eventually(running, view, "!!document.querySelector('.settings-fold-workspace')");
             assertEquals("UI lost JS responsiveness after leaving video Editor",
                 "true", eval(running, view, "1+1===2"));
+        } catch (Exception | AssertionError failure) {
+            primaryFailure = failure;
+            throw failure;
         } finally {
-            finishAndWait(activity);
+            finishAndWaitPreservingFailure(activity, primaryFailure);
         }
     }
 }

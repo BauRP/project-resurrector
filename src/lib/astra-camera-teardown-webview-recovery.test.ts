@@ -16,6 +16,18 @@ describe("Astra camera destroy and WebView native recovery", () => {
    expect(camera).toContain("closingSession.close()");
    expect(camera).toContain("closingRecorder.release()");
  });
+ it("keeps the new WebView watchdog alive when an old Activity closes late",()=>{
+   const plugin=readFileSync("android/app/src/main/java/app/lovable/multicampov/UiFreezePlugin.java","utf8");
+   expect(monitor).toContain("source != null && observedWebView.get() == source");
+   expect(monitor).toContain("epoch >= 0L && epoch == monitorEpoch.get()");
+   expect(activity).toContain("UiFreezeMonitor.isCurrentEpoch(freezeMonitorEpoch)");
+   expect(activity).toContain("if (ownsFreezeMonitor()) UiFreezeMonitor.setForeground(false)");
+   expect(activity).toMatch(/if \(ownsFreezeMonitor\(\)\) \{\s*UiFreezeMonitor.setWebViewRecoveryListener\(null\);\s*UiFreezeMonitor.setWebViewResponsiveListener\(null\);\s*UiFreezeMonitor.stop\(\);/);
+   expect(plugin.match(/UiFreezeMonitor.isObserving\(getBridge\(\).getWebView\(\)\)/g)).toHaveLength(2);
+   expect(monitor).toContain("if (!foreground || epoch != monitorEpoch.get()) return;");
+   expect(monitor).toContain("if (epoch != monitorEpoch.get()) return;");
+   expect(monitor).toContain("final boolean rendererWasUnresponsive = rendererUnresponsiveRecorded.getAndSet(false)");
+ });
  it("closes a stale native recovery dialog only after genuine JS heartbeat returns",()=>{
    expect(monitor).toContain("webViewCaptured.getAndSet(false)");
    expect(monitor).toContain("setWebViewResponsiveListener(Runnable listener)");
