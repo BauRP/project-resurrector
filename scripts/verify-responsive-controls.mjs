@@ -121,6 +121,39 @@ try{
   for(const b of nav.querySelectorAll("button")){const r=b.getBoundingClientRect();if(r.width<43.5||r.height<43.5)errors.push("nav "+b.textContent);}
   return errors;
  })()`);
+ await viewport(430,900);
+ await waitFor(()=>evaluate("!!document.querySelector('.camera-record-dock button[aria-label=\\\"Параметры\\\"]') && !document.documentElement.dataset.stackedCaptureControls"),"phone camera settings trigger unavailable");
+ await evaluate("document.querySelector('.camera-record-dock button[aria-label=\\\"Параметры\\\"]').click()");
+ await waitFor(()=>evaluate("!!document.querySelector('#camera-settings-panel')"),"camera settings unavailable");
+ await check("phone camera sheet: opaque throughout opening, no backdrop blur, both themes",`(async()=>{
+  const errors=[],root=document.documentElement,sheet=document.querySelector("#camera-settings-panel"),header=sheet.querySelector(".camera-settings-sheet-header");
+  const originalDark=root.classList.contains("dark");
+  const canvas=document.createElement("canvas");canvas.width=canvas.height=1;
+  const ctx=canvas.getContext("2d");
+  function alpha(color){ctx.clearRect(0,0,1,1);ctx.fillStyle="transparent";ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3];}
+  function verify(label){
+   for(const element of [sheet,header]){
+    if(!element){errors.push(label+" missing surface");continue;}
+    const c=getComputedStyle(element);
+    if(alpha(c.backgroundColor)!==255)errors.push(label+" translucent "+c.backgroundColor);
+    if(c.opacity!=="1")errors.push(label+" opacity "+c.opacity);
+    if((c.backdropFilter&&c.backdropFilter!=="none")||(c.webkitBackdropFilter&&c.webkitBackdropFilter!=="none"))errors.push(label+" backdrop blur");
+   }
+  }
+  try{
+   verify("initial");
+   for(const dark of [false,true]){
+    root.classList.toggle("dark",dark);
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    verify(dark?"dark":"light");
+   }
+   await new Promise(resolve=>setTimeout(resolve,200));
+   verify("settled");
+  }finally{root.classList.toggle("dark",originalDark);}
+  return errors;
+ })()`);
+ await evaluate("document.querySelector('#camera-settings-panel button[aria-label=\\\"Закрыть параметры\\\"]').click()");
+ await waitFor(()=>evaluate("!document.querySelector('#camera-settings-panel')"),"camera settings did not close");
  await viewport(800,1000);
  await waitFor(()=>evaluate("document.documentElement.dataset.tabletLayout === 'portrait' && !document.documentElement.dataset.stackedCaptureControls"),"tablet layout unavailable");
  await evaluate("document.querySelectorAll('.bottom-nav button')[2].click()");

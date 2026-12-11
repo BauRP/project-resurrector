@@ -3022,3 +3022,23 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 :root[data-large-text="true"] .settings-fold-workspace .theme-seg button {
   flex:1 1 44px;min-width:44px;min-height:44px;
 }
+
+/* Camera settings is an opaque foreground sheet, not a live glass preview.
+   Keep fallback sRGB colors for old WebViews; no alpha or backdrop sampling.
+   The sheet's sticky header must mask scrolling controls as well. */
+.camera-settings-sheet {
+  background-color: #f4f3ff;
+  background-color: oklch(.970 .016 276);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dark .camera-settings-sheet {
+  background-color: #263246;
+  background-color: oklch(.27 .040 252);
+}
+.camera-settings-sheet-header { background-color: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  .camera-settings-sheet { transform: none !important; }
+}
