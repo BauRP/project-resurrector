@@ -126,7 +126,7 @@ jobs:
           done
           if [[ "$configured" -eq 0 ]]; then
             echo "persistent=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No persistent Android signing key is configured. APK/AAB remain CI artifacts; no GitHub Release will be published."
+            echo "::warning::No persistent Android signing key is configured. Compilation can run, but installable APK delivery will fail closed."
             exit 0
           fi
           if [[ "$configured" -ne 4 ]]; then
@@ -156,20 +156,49 @@ jobs:
 
       - name: Verify APK files
         shell: bash
+        env:
+          PERSISTENT_SIGNING: ${{ steps.signing.outputs.persistent }}
+          EXPECTED_VERSION: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          test -s "output/${{ env.APK_NAME }}"
-          test -s "output/${{ env.AAB_NAME }}"
-          unzip -l "output/${{ env.APK_NAME }}" | grep -q 'assets/public/index.html'
+          APK="output/${APK_NAME}"
+          AAB="output/${AAB_NAME}"
+          test -s "$APK"
+          test -s "$AAB"
+          unzip -tq "$APK"
+          unzip -tq "$AAB"
+          unzip -Z1 "$APK" > "$RUNNER_TEMP/multicam-apk-entries.txt"
+          grep -Fx 'assets/public/index.html' "$RUNNER_TEMP/multicam-apk-entries.txt"
           ls -lh output/
-          if [[ "${{ steps.signing.outputs.persistent }}" == "true" ]]; then
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-            test -n "$APKSIGNER"
-            "$APKSIGNER" verify --verbose "output/${{ env.APK_NAME }}"
-            jarsigner -verify "output/${{ env.AAB_NAME }}" >/dev/null
-          else
-            echo "Unsigned CI artifact only; no persistent signing key configured."
+          if [[ "$PERSISTENT_SIGNING" != "true" ]]; then
+            {
+              echo "## ⛔ APK недоступен для установки"
+              echo "Сборка скомпилирована, но постоянный ключ Android не настроен. Неподписанные APK/AAB не публикуются."
+              echo "Настройка: Settings → Secrets and variables → Actions; нужны ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::APK нельзя установить на Android: persistent signing secrets are missing. No APK/AAB will be uploaded."
+            exit 1
           fi
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          AAPT="$(dirname "$APKSIGNER")/aapt"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/multicam-apk-signature.txt"
+          cat "$RUNNER_TEMP/multicam-apk-signature.txt"
+          EXPECTED_CERT="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_FILE" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f1)"
+          test "${#EXPECTED_CERT}" -eq 64
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/multicam-apk-signature.txt"
+          test "$(grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/multicam-apk-signature.txt")" -eq 1
+          jarsigner -verify "$AAB" > "$RUNNER_TEMP/multicam-aab-signature.txt"
+          grep -F 'jar verified.' "$RUNNER_TEMP/multicam-aab-signature.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/multicam-aab-cert.txt"
+          AAB_CERT="$(awk '/SHA256:/ {print $2}' "$RUNNER_TEMP/multicam-aab-cert.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)"
+          grep -Fx "$EXPECTED_CERT" <<< "$AAB_CERT"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/multicam-apk-badging.txt"
+          grep -F "package: name='$APP_ID' versionCode='$EXPECTED_VERSION' versionName='1.0.$EXPECTED_VERSION'" "$RUNNER_TEMP/multicam-apk-badging.txt"
+          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/multicam-apk-badging.txt"
+          grep -F "launchable-activity: name='$APP_ID.MainActivity'" "$RUNNER_TEMP/multicam-apk-badging.txt"
+          grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:|native-code:)' "$RUNNER_TEMP/multicam-apk-badging.txt"
 
       - name: Upload APK and AAB as workflow artifacts
         id: android_artifact
@@ -184,24 +213,16 @@ jobs:
       - name: Show download link on Actions summary
         env:
           ARTIFACT_URL: ${{ steps.android_artifact.outputs.artifact-url }}
-          PERSISTENT_SIGNING: ${{ steps.signing.outputs.persistent }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$ARTIFACT_URL"
           {
-            echo "## Скачать сборку MULTI-CAM POV"
+            echo "## Скачать проверенную сборку MULTI-CAM POV"
             echo
-            if [[ "$PERSISTENT_SIGNING" == "true" ]]; then
-              printf '### [⬇ Скачать APK и AAB (ZIP, подписанные)](%s)\n\n' "$ARTIFACT_URL"
-              echo "Архив содержит подписанные APK и AAB. Прямая ссылка на APK из Releases появится ниже после публикации."
-            else
-              printf '### [⬇ Скачать APK и AAB (ZIP, без подписи)](%s)\n\n' "$ARTIFACT_URL"
-              echo "**Важно: это неподписанные файлы для CI. APK нельзя установить на Android.**"
-              echo "Для прямой ссылки на устанавливаемый APK необходимо настроить все четыре секрета постоянного ключа Android."
-            fi
-            echo
-            echo "Для скачивания архива войдите в GitHub. Также архив доступен в разделе Artifacts этой сборки."
+            printf '### [⬇ Скачать APK и AAB (ZIP, подписанные)](%s)\n\n' "$ARTIFACT_URL"
+            echo "Распакуйте ZIP и установите APK. AAB предназначен для магазина приложений."
+            echo "Прямая ссылка на APK из Releases появится после публикации."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create GitHub Release and upload files
