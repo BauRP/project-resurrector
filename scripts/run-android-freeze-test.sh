@@ -57,7 +57,7 @@ QEMU_HEALTH_FILE="$GITHUB_WORKSPACE/android-freeze-qemu-health-${ATTEMPT}.txt"
 QEMU_WATCHER_PID=$!
 (
   tail --pid="$WATCH_PARENT_PID" -n 0 -F "$LOG_FILE" | while IFS= read -r line; do
-    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* ]]; then
+    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* || "$line" == *"MultiCamFreezeTest: Activity failed to destroy its prior WebView"* ]]; then
       {
         echo "===== V8 JavaScript call stack from debug-only WebView ====="
         timeout 11 node "$GITHUB_WORKSPACE/scripts/capture-webview-cdp.mjs" || true
@@ -109,7 +109,7 @@ echo "===== Instrumentation evidence (exit: $result, attempt $ATTEMPT) ====="
 # Only classify as infrastructure when ADB cannot reach the device AND
 # there is no explicit WebView assertion. Never mask a real application hang.
 APP_FAILURE=0
-if grep -q 'WebView did not reply\|WebView did not display' \
+if grep -q 'WebView did not reply\|WebView did not display\|Activity failed to destroy its prior WebView' \
     "$GITHUB_WORKSPACE"/android/app/build/outputs/androidTest-results/connected/debug/TEST-*.xml 2>/dev/null; then
   APP_FAILURE=1
 fi

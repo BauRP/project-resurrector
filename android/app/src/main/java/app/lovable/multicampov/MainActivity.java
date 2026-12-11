@@ -63,11 +63,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onDestroy() {
+        Log.i("MultiCamLifecycle", "Activity destroy begin");
         dismissRecoveryDialog();
         UiFreezeMonitor.setWebViewRecoveryListener(null);
         UiFreezeMonitor.setWebViewResponsiveListener(null);
         UiFreezeMonitor.stop();
+        Log.i("MultiCamLifecycle", "Activity bridge destroy begin");
         super.onDestroy();
+        Log.i("MultiCamLifecycle", "Activity bridge destroy complete");
     }
 
     private void configureWebView() {

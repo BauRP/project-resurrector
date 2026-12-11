@@ -89,13 +89,51 @@ public class MulticamFreezeNavigationInstrumentedTest {
      */
     private static void finishAndWait(Activity activity) throws Exception {
         if (activity == null) return;
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
-        long deadline = android.os.SystemClock.uptimeMillis() + 12000L;
-        while (!activity.isDestroyed() &&
-               android.os.SystemClock.uptimeMillis() < deadline) {
-            Thread.sleep(100);
+        // Activity lifecycle state belongs to MAIN. Reading isDestroyed()
+        // directly from the instrumentation thread is not a synchronized
+        // observation. Also avoid unbounded runOnMainSync during a freeze.
+        final long deadline = android.os.SystemClock.uptimeMillis() + 12000L;
+        final java.util.concurrent.atomic.AtomicBoolean finishDelivered =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicBoolean destroyed =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+        final android.os.Handler mainHandler = new android.os.Handler(Looper.getMainLooper());
+        final Runnable finish = () -> {
+            finishDelivered.set(true);
+            if (!activity.isFinishing() && !activity.isDestroyed()) activity.finish();
+        };
+        mainHandler.post(finish);
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            final CountDownLatch reply = new CountDownLatch(1);
+            final Runnable inspect = () -> {
+                destroyed.set(activity.isDestroyed());
+                reply.countDown();
+            };
+            mainHandler.post(inspect);
+            long remaining = deadline - android.os.SystemClock.uptimeMillis();
+            if (!reply.await(Math.max(0L, remaining), TimeUnit.MILLISECONDS)) {
+                mainHandler.removeCallbacks(inspect);
+                break;
+            }
+            if (destroyed.get()) break;
+            Thread.sleep(Math.min(100L, Math.max(0L, deadline - android.os.SystemClock.uptimeMillis())));
         }
-        assertTrue("Activity failed to destroy its prior WebView", activity.isDestroyed());
+        if (!destroyed.get()) {
+            mainHandler.removeCallbacks(finish);
+            StringBuilder evidence = new StringBuilder("Activity failed to destroy its prior WebView")
+                .append("; finish delivered=").append(finishDelivered.get());
+            Thread main = Looper.getMainLooper().getThread();
+            evidence.append("; Android MAIN [").append(main.getState()).append("]:");
+            for (StackTraceElement frame : main.getStackTrace()) evidence.append("\n  at ").append(frame);
+            String report = activity.getSharedPreferences(UiFreezeMonitor.PREFS, Context.MODE_PRIVATE)
+                .getString(UiFreezeMonitor.REPORT, "");
+            if (!report.isEmpty()) evidence.append("\nLast native watchdog report (may predate close):\n").append(report);
+            Log.e("MultiCamFreezeTest", evidence.toString());
+            // Preserve the live failure for the host stack watcher, without
+            // extending the 12-second success criterion or retrying the test.
+            Thread.sleep(9000L);
+            fail(evidence.toString());
+        }
         // The separate baseline WebView may still own a Chromium/GPU surface
         // after Activity.isDestroyed(). A rapid new Activity gives software
         // GPU emulators a renderer teardown/reinitialization overlap that
