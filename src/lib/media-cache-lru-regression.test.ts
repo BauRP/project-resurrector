@@ -1,5 +1,5 @@
-import {describe,expect,it} from "vitest";
-import {chooseProxyEvictions} from "./media-cache";
+import {describe,expect,it,vi} from "vitest";
+import {chooseProxyEvictions,clearPreviewCache} from "./media-cache";
 import {readFileSync} from "node:fs";
 describe("Persistent preview storage is LRU and never deletes originals",()=>{
  it("removes oldest entries until both quotas hold",()=>{
@@ -23,4 +23,33 @@ describe("Long waveform subtitle processing",()=>{
   expect(s).toContain("idx%4096===0");
   expect(s).toContain('setSubState(blocks.length?"on":"off")');
  });
+});
+
+it("rolls back the first cache clear if the second clear throws synchronously", async () => {
+  const staged: string[] = [];
+  const abort = vi.fn(() => { staged.length = 0; });
+  const tx = { abort, objectStore: (name: string) => ({
+    clear: () => {
+      if (name === "proxy-meta") throw new Error("InvalidStateError");
+      staged.push(name);
+    },
+  }) };
+  const db = { close: vi.fn(), transaction: () => tx };
+  const request = { result: db, onsuccess: undefined as (() => void) | undefined };
+  vi.stubGlobal("indexedDB", { open: () => {
+    queueMicrotask(() => request.onsuccess?.());
+    return request;
+  } });
+  const reset = vi.fn();
+  window.addEventListener("multicam-preview-cache-cleared", reset);
+  try {
+    await expect(clearPreviewCache()).rejects.toThrow("InvalidStateError");
+    expect(abort).toHaveBeenCalledOnce();
+    expect(staged).toEqual([]);
+    expect(db.close).toHaveBeenCalledOnce();
+    expect(reset).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("multicam-preview-cache-cleared", reset);
+    vi.unstubAllGlobals();
+  }
 });

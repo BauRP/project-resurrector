@@ -68,7 +68,13 @@ export async function saveRecordedClipsAtomically(clips: readonly RecordedClip[]
           };
           const store = tx.objectStore("clips");
           for (const clip of clips) store.add(clip);
-        } catch (error) { settle(error); }
+        } catch (error) {
+          // A synchronous add() failure (e.g. DataCloneError) does not
+          // automatically abort IndexedDB. Roll back any earlier queued
+          // clip in this group before closing the connection.
+          try { tx?.abort(); } catch { /* Transaction absent or inactive. */ }
+          settle(error instanceof Error ? error : new Error(String(error)));
+        }
       };
     } catch (error) { settle(error); }
   });
@@ -174,6 +180,10 @@ export async function assertSavedClipsReadable(clips: readonly RecordedClip[]): 
             // The IndexedDB transaction must finish before asynchronous
             // Blob sample reads. Keep the same deadline through both stages.
             if (failure) { settle(new Error(failure)); return; }
+            if (checkBytes.length !== clips.length) {
+              settle(new Error("Не все сохранённые клипы прочитаны"));
+              return;
+            }
             void Promise.all(checkBytes.map(async sample => {
               if (!await sampledClipBytesMatch(sample.expected, sample.stored))
                 throw new Error("Сохранённый видеоклип " + sample.id + " отличается от исходных данных");
@@ -182,6 +192,7 @@ export async function assertSavedClipsReadable(clips: readonly RecordedClip[]): 
           tx.onabort = () => settle(new Error("Проверка записанного видео прервана"));
           tx.onerror = () => settle(new Error("Ошибка чтения сохранённого видео"));
         } catch (error) {
+          try { tx?.abort(); } catch { /* Transaction absent or inactive. */ }
           settle(new Error("Не удалось проверить записанные клипы: " + String(error)));
         }
       };
@@ -247,7 +258,10 @@ export async function readPersistedClip(clipId: string): Promise<RecordedClip> {
           };
           tx.onabort = () => settle(undefined, new Error("Чтение видеоклипа прервано"));
           tx.onerror = () => settle(undefined, new Error("Ошибка транзакции чтения клипа"));
-        } catch (error) { settle(undefined, error); }
+        } catch (error) {
+          try { tx?.abort(); } catch { /* Transaction absent or inactive. */ }
+          settle(undefined, error instanceof Error ? error : new Error(String(error)));
+        }
       };
     } catch (error) { settle(undefined, error); }
   });

@@ -82,8 +82,9 @@ export async function readProxy(id: string, signal?: AbortSignal): Promise<Blob 
       let get: IDBRequest;
       try {
         tx = db.transaction(["proxies", "proxy-meta"], "readwrite");
-        get = tx.objectStore("proxies").get(id);
       } catch (error) { reject(error); return; }
+      try { get = tx.objectStore("proxies").get(id); }
+      catch (error) { try { tx.abort(); } catch { /* Inactive. */ } reject(error); return; }
 
       let settled = false;
       let value: Blob | null = null;
@@ -147,8 +148,9 @@ export async function writeProxy(id:string,blob:Blob,signal?:AbortSignal):Promis
       let get:IDBRequest;
       try{
         tx=db.transaction(["proxies","proxy-meta"],"readwrite");
-        get=tx.objectStore("proxy-meta").getAll();
       }catch(error){reject(error);return;}
+      try{get=tx.objectStore("proxy-meta").getAll();}
+      catch(error){try{tx.abort();}catch{/* Inactive. */}reject(error);return;}
       let settled=false;
       let timer:ReturnType<typeof setTimeout>|null=null;
       const cleanup=()=>{
@@ -206,8 +208,9 @@ export async function cacheBytes():Promise<number>{
       let req:IDBRequest<IDBCursorWithValue|null>;
       try{
         tx=db.transaction("proxy-meta","readonly");
-        req=tx.objectStore("proxy-meta").openCursor();
       }catch(error){reject(error);return;}
+      try{req=tx.objectStore("proxy-meta").openCursor();}
+      catch(error){try{tx.abort();}catch{/* Inactive. */}reject(error);return;}
       let settled=false;
       let size=0;
       const cleanup=()=>{
@@ -256,9 +259,16 @@ export async function clearPreviewCache():Promise<number>{
       let tx:IDBTransaction;
       try{
         tx=db.transaction(["proxies","proxy-meta"],"readwrite");
+      }catch(error){reject(error);return;}
+      try{
         tx.objectStore("proxies").clear();
         tx.objectStore("proxy-meta").clear();
-      }catch(error){reject(error);return;}
+      }catch(error){
+        // A synchronous failure of the second clear must roll back the
+        // first clear as well, preserving the cache/metadata invariant.
+        try{tx.abort();}catch{/* Inactive. */}
+        reject(error);return;
+      }
       let settled=false;
       const cleanup=()=>{
         clearTimeout(timer);

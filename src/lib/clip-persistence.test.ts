@@ -130,3 +130,34 @@ it("distinguishes an absent saved clip from unreadable or damaged storage",async
   await expect(readOptionalPersistedClip("same",async()=>{throw Error(message);})).rejects.toThrow(message);
  }
 });
+
+it("aborts the entire recording group if a later add throws synchronously", async () => {
+  const staged: string[] = [];
+  const committed: string[] = [];
+  const add = vi.fn((clip: { id: string }) => {
+    if (clip.id === "second") throw new Error("DataCloneError");
+    staged.push(clip.id);
+  });
+  const abort = vi.fn(() => { staged.length = 0; });
+  const tx = { abort, objectStore: () => ({ add }), oncomplete: undefined as (() => void) | undefined };
+  const db = { close: vi.fn(), transaction: () => tx };
+  const request = { result: db, onsuccess: undefined as (() => void) | undefined };
+  const open = vi.fn(() => request);
+  vi.stubGlobal("indexedDB", { open });
+  try {
+    const clip = { id: "first", createdAt: 1, camera: 1, mode: "video",
+      profile: "standard", playbackRate: 1, blob: new Blob([new Uint8Array(2048)]) };
+    const pending = saveRecordedClipsAtomically([clip, { ...clip, id: "second", camera: 2 }]);
+    const failed = expect(pending).rejects.toThrow("DataCloneError");
+    request.onsuccess?.();
+    // Model the auto-commit which would otherwise preserve the first add.
+    committed.push(...staged);
+    tx.oncomplete?.();
+    await failed;
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(abort).toHaveBeenCalledOnce();
+    expect(committed).toEqual([]);
+    expect(db.close).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});
