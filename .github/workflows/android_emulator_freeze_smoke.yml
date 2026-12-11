@@ -2,7 +2,10 @@ name: Android Emulator Freeze Smoke
 
 on:
   push:
-    branches: [chatgpt/independent-preview-20261023, integration/lovable-site-and-freeze-20261106, chatgpt/freeze-stability-20261107]
+    branches: [chatgpt/independent-preview-20261023, integration/lovable-site-and-freeze-20261106, chatgpt/freeze-stability-20261107, chatgpt/freeze-repro-api35-20261211, chatgpt/camera-audit-resume-20261118]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:

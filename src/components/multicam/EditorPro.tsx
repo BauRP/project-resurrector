@@ -20,6 +20,8 @@ import { runEditorQuietMediaWork } from "@/lib/editor-cooperative-work";
 import { syncEditorAudioElement } from "@/lib/editor-audio-sync";
 import { sharedEditorVideoAudioIds } from "@/lib/editor-audio-routing";
 import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
+import { observeEditorGeometry } from "@/lib/editor-geometry-observer";
+import { traceUiAction } from "@/lib/freeze-action-trace";
 import { editorMediaWorkQueue } from "@/lib/editor-media-work-queue";
 import { staleEditorProxyIds, type EditorProxyHandle } from "@/lib/editor-proxy-url-lifecycle";
 import { restoreViewState } from "@/lib/fold-ui-recovery";
@@ -314,6 +316,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const dragRegistry = useRef<PointerGestureRegistry | null>(null);
   if (!dragRegistry.current) dragRegistry.current = new PointerGestureRegistry();
   useEffect(() => () => dragRegistry.current?.dispose(), []);
+  useEffect(() => { traceUiAction("editor: React commit complete"); }, []);
 
   const [media, setMedia] = useState<Media[]>([]);
   // Restore and sanitize the saved project only ONCE per editor mount. Each
@@ -446,6 +449,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       cancelInitialLoad = scheduleAfterResponsivePaint(() => {
         cancelInitialLoad = null;
         if (!alive) return;
+        if (initialPending) traceUiAction("editor: initial library scan");
         initialPending = false;
         void load();
       }, { stableFrames: 4, maxFrameGapMs: 350, backgroundFallbackMs: 1800, visibleOnly: true });
@@ -652,19 +656,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   const [aspOpen, setAspOpen] = useState(false); const [snap, setSnap] = useState<{ v: boolean; h: boolean }>({ v: false, h: false }); const tlRef = useRef<HTMLDivElement>(null); const [tlW, setTlW] = useState(0);
   useEffect(() => {
     const el = tlRef.current; if (!el) return;
-    const measure = () => setTlW(el.clientWidth);
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(measure);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    window.addEventListener("resize", measure);
-    window.addEventListener("orientationchange", measure);
-    return () => {
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("orientationchange", measure);
-    };
+    return observeEditorGeometry([el], () => setTlW(el.clientWidth));
   }, []);
   const { vTracks, aTracks, setVTracks, setATracks, addTrack } = useTimelineTracks({
     video: initialEditorProject.vTracks, audio: initialEditorProject.aTracks,
@@ -676,6 +668,10 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   latestProject.current = {items,overlays,transitions,hidden,muted,vTracks,aTracks,selectedItemId:selected,selectedTransitionId:selTr,selectedOverlayId:editing,pinMonitor:pinMon,pinTimeline:pinTl,timelineZoom:preferredZoom,editorPanel:panel,transitionCategory:trCat,cropDraft:cropFor&&cropDraft?{itemId:cropFor,...cropDraft}:null};
   const projectWriteTimer = useRef<number | null>(null);
   const projectDirty = useRef(false);
+  // A restored project is not a user edit. Avoid disk I/O on every entry,
+  // including the repeated mount-effect invocation in React StrictMode.
+  const projectRevision = [items,overlays,transitions,hidden,muted,vTracks,aTracks,selected,selTr,editing,pinMon,pinTl,preferredZoom,panel,trCat,cropFor,cropDraft] as const;
+  const lastScheduledRevision = useRef(projectRevision);
   const flushEditorProject = useCallback(() => {
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = null;
@@ -686,6 +682,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     // On each timeline edit, update the deadline; do not serialize the whole
     // project in an effect cleanup. React runs that cleanup on *every* edit,
     // which previously defeated the 400ms debounce and stalled WebView.
+    if (projectRevision.every((value,index) => Object.is(value,lastScheduledRevision.current[index]))) return;
+    lastScheduledRevision.current = projectRevision;
     projectDirty.current = true;
     if (projectWriteTimer.current !== null) window.clearTimeout(projectWriteTimer.current);
     projectWriteTimer.current = window.setTimeout(flushEditorProject, 400);
@@ -735,20 +733,10 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   }, []);
   useEffect(() => {
     const h = document.querySelector<HTMLElement>(".app-header"); const m = monRef.current;
-    const measure = () => { setHeaderH(h?.offsetHeight ?? 0); setMonH(m?.offsetHeight ?? 0); };
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(measure);
-      if (h) ro.observe(h);
-      if (m) ro.observe(m);
-      return () => ro.disconnect();
-    }
-    window.addEventListener("resize", measure);
-    window.addEventListener("orientationchange", measure);
-    return () => {
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("orientationchange", measure);
-    };
+    return observeEditorGeometry([h,m], () => {
+      setHeaderH(h?.offsetHeight ?? 0);
+      setMonH(m?.offsetHeight ?? 0);
+    });
   }, []);
   const mediaById = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
 
