@@ -5,7 +5,7 @@ ATTEMPT="${MULTICAM_SMOKE_ATTEMPT:-1}"
 SMOKE_MODE="${MULTICAM_SMOKE_MODE:-full}"
 TEST_TARGET="app.lovable.multicampov.MulticamFreezeNavigationInstrumentedTest"
 case "$SMOKE_MODE" in
-  full) ;;  # original complete 10-test suite
+  full) ;;  # complete instrumentation suite
   isolated)
     # Isolated real app cold start: no baseline Activity and no prior GPU
     # teardown in this Android process. Same app, same 30-second assertions.
@@ -51,14 +51,30 @@ QEMU_HEALTH_FILE="$GITHUB_WORKSPACE/android-freeze-qemu-health-${ATTEMPT}.txt"
     echo "===== $(date -u +%FT%TZ) QEMU host process ====="
     ps -eo pid=,comm=,rss=,vsz=,%cpu=,stat= 2>/dev/null |
       awk '$2 ~ /^qemu-system-x86/ { print }' || true
+    # Record host pressure while QEMU still exists.
+    awk '/^MemAvailable:|^SwapFree:/ {print}' /proc/meminfo || true
+    for qemu_pid in $(pgrep -f '[q]emu-system-x86_64' || true); do
+      cgroup_path="$(awk -F: '$1=="0" {print $3; exit}' "/proc/$qemu_pid/cgroup" 2>/dev/null || true)"
+      if [[ -n "$cgroup_path" && -r "/sys/fs/cgroup$cgroup_path/memory.events" ]]; then
+        echo "QEMU PID $qemu_pid cgroup memory.events"
+        cat "/sys/fs/cgroup$cgroup_path/memory.events" 2>/dev/null || true
+      fi
+    done
     sleep 4
   done
 ) </dev/null >"$QEMU_HEALTH_FILE" 2>&1 &
 QEMU_WATCHER_PID=$!
 (
   tail --pid="$WATCH_PARENT_PID" -n 0 -F "$LOG_FILE" | while IFS= read -r line; do
-    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* || "$line" == *"MultiCamFreezeTest: Activity failed to destroy its prior WebView"* ]]; then
+    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* || "$line" == *"MultiCamFreezeTest: Activity failed to destroy its prior WebView"* || "$line" == *"MultiCamUiFreeze: MULTI-CAM POV: Android UI thread blocked for"* ]]; then
       {
+        echo "===== Live failure trigger ====="
+        date -u
+        printf '%s\n' "$line"
+        echo "===== Host QEMU snapshot before slower CDP/Binder probes ====="
+        ps -eo pid,comm,rss,vsz,%cpu,stat | awk 'NR==1 || /qemu-system-x86/' || true
+        free -m || true
+        timeout 3 adb devices -l || true
         echo "===== V8 JavaScript call stack from debug-only WebView ====="
         timeout 11 node "$GITHUB_WORKSPACE/scripts/capture-webview-cdp.mjs" || true
         echo "===== Live Android threads when WebView callback stalled ====="
@@ -119,6 +135,11 @@ if [ "$result" -ne 0 ] && [ "$APP_FAILURE" -eq 0 ] && \
   { echo "===== Emulator disappearance evidence ====="
     ps -ef | grep -E '[q]emu-system|[e]mulator|[a]db' || true
     sudo dmesg --ctime 2>/dev/null | tail -n 160 || true
+    echo "===== Host process exit / OOM evidence (if available) ====="
+    timeout 8 sudo journalctl -k --no-pager -n 200 2>/dev/null || true
+    if command -v coredumpctl >/dev/null 2>&1; then
+      timeout 8 sudo coredumpctl --no-pager list qemu-system-x86_64 2>/dev/null || true
+    fi
   } >> "$HOST_FILE" 2>&1
   echo "INFRASTRUCTURE_LOST: virtual device disappeared; save logcat and retry on clean boot."
 elif [ "$result" -ne 0 ]; then

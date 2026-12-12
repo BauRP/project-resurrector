@@ -19,7 +19,8 @@ describe("Android native recovery for unresponsive or dead WebView renderer", ()
 
   it("provides a native dialog when Android MAIN runs but JavaScript heartbeat does not", () => {
     expect(activity).toContain("UiFreezeMonitor.setWebViewRecoveryListener(webViewRecovery)");
-    expect(monitor).toContain("MAIN.post(() -> { if (foreground) recovery.run(); })");
+    expect(monitor).toContain("MAIN.post(() -> { if (foreground && epoch == monitorEpoch.get()) recovery.run(); })");
+    expect(activity).toContain("UiFreezeMonitor.isCurrentEpoch(freezeMonitorEpoch)");
     expect(activity).toContain('setPositiveButton("Перезапустить интерфейс"');
     expect(activity).toContain('"Подождать"');
     expect(activity).toContain("UiFreezeMonitor.setWebViewRecoveryListener(null)");
