@@ -100,7 +100,24 @@ jobs:
       # Catch Android instrumentation Java/manifest errors before a costly
       # emulator boot. This compile requires no device and does not run tests.
       - name: Compile Android instrumentation tests before starting emulator
-        run: cd android && ./gradlew :app:compileDebugAndroidTestJavaWithJavac --no-daemon
+        run: |
+          set -o pipefail
+          cd android
+          # A Maven 429 is not a Java compilation error. Retry only this
+          # transient dependency-download failure, without changing sources.
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if ./gradlew :app:compileDebugAndroidTestJavaWithJavac --no-daemon 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code 429|HTTP[^0-9]*429|429 Too Many Requests' "$log"; then
+              exit 1
+            fi
+            echo "Maven rate limit: retrying dependency download (attempt $attempt)"
+            sleep "$((attempt * 20))"
+          done
+          exit 1
       - name: Enable KVM acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

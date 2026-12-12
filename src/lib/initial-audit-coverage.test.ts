@@ -562,3 +562,15 @@ it("resumes pairs with unknown original duration without awarding stored WebM pr
  expect(fullDecodeCandidates(history,modes,[editor],[{...output,durationSeconds:3}],[],[],true,true)).toEqual([]);
  expect(fullDecodeCandidates(history,modes,[{...editor,durationSeconds:4}],[output],[],[proof])[0]?.webmDone).toBe(true);
 });
+
+
+it("keeps separate full-decode capture groups and rejects only conflicted groups",()=>{
+ const ed={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,bytes:100000,decodedWidth:1280,decodedHeight:720,durationSeconds:4,checkedAt:110};
+ const ex={captureId:1,cameraId:"rear",width:1280,height:720,fps:30,outputWidth:1280,outputHeight:720,outputBytes:4096,durationSeconds:2,checkedAt:120,outputClipId:"native-diagnostic-export-1-120"};
+ const ed2={...ed,captureId:2,checkedAt:210};
+ const ex2={...ex,captureId:2,checkedAt:220,outputClipId:"native-diagnostic-export-2-220"};
+ const history={...h,entries:[{...row,diagnosticClip:true},{...row,captureId:2,savedAt:200,diagnosticClip:true}]};
+ const planned=[{cameraId:"rear",size:"1280x720",fps:30,recorded:true,editorVerified:false,exportVerified:false,editorThreePositions:false,chainThreePositions:false}];
+ expect(fullDecodeCandidates(history,planned,[ed,ed2],[ex,ex2],[],[]).map(x=>x.editor.captureId)).toEqual([2,1]);
+ expect(fullDecodeCandidates(history,planned,[ed,ed2],[ex,ex2,{...ex,outputBytes:4097}],[],[]).map(x=>x.editor.captureId)).toEqual([2]);
+});

@@ -124,7 +124,14 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
       inFlight=true;
       try{
         const [passport,history]=await Promise.all([cameraAudit.getPassport(),nativeCapture.auditHistory()]);
-        if(alive&&!document.hidden)setCoverage(cameraAuditPlanComplete(passport.audit)?{...auditSampledCoverage(passport.audit,history,readDiagnosticEditorObservations(),readDiagnosticExportObservations()),...auditFullDecodeCoverage(passport.audit,history,readDiagnosticEditorObservations(),readDiagnosticExportObservations(),readDiagnosticFrameDecodeProofs(),readDiagnosticWebmDecodeProofs())}:null);
+        if(alive&&!document.hidden){
+          if(!cameraAuditPlanComplete(passport.audit)){setCoverage(null);return;}
+          // Use one consistent storage snapshot for both coverage summaries.
+          const editors=readDiagnosticEditorObservations();
+          const exports=readDiagnosticExportObservations();
+          setCoverage({...auditSampledCoverage(passport.audit,history,editors,exports),
+            ...auditFullDecodeCoverage(passport.audit,history,editors,exports,readDiagnosticFrameDecodeProofs(),readDiagnosticWebmDecodeProofs())});
+        }
       }catch{if(alive)setCoverage(null);}
       finally{inFlight=false;if(alive&&dirty){dirty=false;void refresh();}}
     };

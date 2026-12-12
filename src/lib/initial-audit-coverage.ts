@@ -337,12 +337,24 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  const result:AuditFullDecodeCandidate[]=[];
+ // Validate each bounded history once per refresh, not once per editor.
+ // Preserve all compatible observations and their original order.
+ const exportsByCapture=new Map<number,DiagnosticExportObservation[]>();
+ for(const output of consistentDiagnosticExports(exports)){
+  const group=exportsByCapture.get(output.captureId);
+  if(group)group.push(output);else exportsByCapture.set(output.captureId,[output]);
+ }
+ const mp4ByCapture=new Map<number,DiagnosticFrameDecodeProof[]>();
+ for(const proof of mp4.slice(-64).filter(validDiagnosticFrameDecodeProof)){
+  const group=mp4ByCapture.get(proof.captureId);
+  if(group)group.push(proof);else mp4ByCapture.set(proof.captureId,[proof]);
+ }
  for(const editor of consistentDiagnosticEditors(editors)){
   if(conflicted.has(editor.captureId)||!modes.some(m=>m.recorded&&m.cameraId===editor.cameraId&&m.size===editor.width+"x"+editor.height&&m.fps===editor.fps))continue;
   const same=(x:{captureId:number;cameraId:string;width:number;height:number;fps:number})=>x.captureId===editor.captureId&&x.cameraId===editor.cameraId&&x.width===editor.width&&x.height===editor.height&&x.fps===editor.fps;
   const original=rows.find(row=>row?.["captureId"]===editor.captureId&&row["cameraId"]===editor.cameraId&&row["width"]===editor.width&&row["height"]===editor.height&&row["fps"]===editor.fps&&row["diagnosticClip"]===true&&row["state"]==="saved"&&row["audioRequested"]===false&&row["savedBytes"]===editor.bytes&&typeof row["savedAt"]==="number"&&row["savedAt"]<=editor.checkedAt&&confirmedInitialAuditRecordingRow(row));
   if(!original)continue;
-  const related=consistentDiagnosticExports(exports).filter(x=>x.captureId===editor.captureId);
+  const related=exportsByCapture.get(editor.captureId)??[];
   if(related.some(x=>!same(x)))continue;
   const outputs=related.filter(x=>!!x.outputClipId&&x.checkedAt>=editor.checkedAt&&
     (diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds)||(allowDurationRecovery&&recoverablePairDuration(editor,x)))).sort((a,b)=>Number(a.durationSeconds===null)-Number(b.durationSeconds===null)||b.checkedAt-a.checkedAt);
@@ -351,7 +363,7 @@ export function fullDecodeCandidates(history:NativeAuditHistory,modes:readonly A
   // linked file, otherwise keep the newest valid output as before.
   const preferred=outputs.find(x=>!!matchingWebmDecodeProof(x,webm))??outputs[0];
   const selected=includeAlternates?outputs:preferred?[preferred]:[];
-  const matching=mp4.slice(-64).filter(validDiagnosticFrameDecodeProof).filter(x=>x.captureId===editor.captureId);
+  const matching=mp4ByCapture.get(editor.captureId)??[];
   const mp4Done=matching.length>0&&matching.every(x=>same(x)&&x.bytes===editor.bytes&&x.checkedAt>=Number(original["savedAt"])&&x.submitted===matching[0]!.submitted&&agreesWithCaptureTimeline(rows,editor.captureId,x.submitted));
   for(const output of selected){
    if(related.some(x=>x!==output&&x.outputClipId===output.outputClipId&&!sameDiagnosticExportFile(x,output)))continue;
