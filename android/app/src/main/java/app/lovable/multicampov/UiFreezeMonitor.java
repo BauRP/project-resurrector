@@ -78,6 +78,12 @@ public final class UiFreezeMonitor {
     }
 
 
+    /** Revalidate queued recovery on MAIN, including a foreground transition. */
+    public static boolean hasSustainedWebViewStall() {
+        return WebViewRecoveryPolicy.shouldPrompt(foreground, webViewHeartbeat.get(),
+            SystemClock.uptimeMillis(), WEBVIEW_THRESHOLD_MS);
+    }
+
     private UiFreezeMonitor() {}
 
     public static synchronized long start(Context applicationContext, WebView webView) {

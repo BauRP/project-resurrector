@@ -154,9 +154,15 @@ public class MulticamFreezeNavigationInstrumentedTest {
     // A finally exception used to replace the original navigation/renderer
     // assertion. Keep both; a skipped fixture must never hide a real cleanup failure.
     private static void finishAndWaitPreservingFailure(Activity activity, Throwable primaryFailure) throws Exception {
+        // Preserve failures in streamed logcat even if teardown loses QEMU
+        // before Gradle can write the XML. Assumptions remain skips.
+        if (primaryFailure != null && !(primaryFailure instanceof org.junit.AssumptionViolatedException)) {
+            Log.e("MultiCamFreezeTest", "MULTICAM_TEST_FAILURE: primary", primaryFailure);
+        }
         try {
             finishAndWait(activity);
         } catch (Exception | AssertionError cleanupFailure) {
+            Log.e("MultiCamFreezeTest", "MULTICAM_TEST_FAILURE: teardown", cleanupFailure);
             if (primaryFailure == null) throw cleanupFailure;
             if (primaryFailure instanceof org.junit.AssumptionViolatedException) {
                 cleanupFailure.addSuppressed(primaryFailure);

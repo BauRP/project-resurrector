@@ -26,7 +26,9 @@ public class MainActivity extends BridgeActivity {
     private final Runnable webViewRecovery = () -> {
         // Watchdog posts are asynchronous. If JS recovered before MAIN
         // handles the callback, do not show an already-stale dialog.
-        if (ownsFreezeMonitor() && !UiFreezeMonitor.javascriptRespondedRecently()) showRecoveryDialog(false);
+        if (ownsFreezeMonitor() && !rendererTerminated && UiFreezeMonitor.hasSustainedWebViewStall()) {
+            showRecoveryDialog(false);
+        }
     };
     private final Runnable webViewResponsive = () -> {
         if (ownsFreezeMonitor() && !rendererTerminated && recoveryPromptShown) {
@@ -126,11 +128,9 @@ public class MainActivity extends BridgeActivity {
                         if (!ownsFreezeMonitor()) return;
                         UiFreezeMonitor.recordRendererUnresponsive();
                         // The renderer can recover before this queued MAIN callback.
-                        // Reuse the heartbeat-checked recovery path: opening a
-                        // transient native AlertDialog triggers another GPU surface
-                        // composition on API35 SwiftShader and can obstruct live UI.
-                        // Sustained JS stalls still show the original recovery dialog
-                        // through UiFreezeMonitor's independent watchdog.
+                        // Reuse the same sustained 12-second foreground threshold as
+                        // the watchdog. A transient callback must not create a second
+                        // GPU surface or cover healthy UI after pause/resume.
                         runOnUiThread(webViewRecovery);
                     }
                     @Override public void onRenderProcessResponsive(WebView view, WebViewRenderProcess renderer) {
@@ -180,6 +180,8 @@ public class MainActivity extends BridgeActivity {
             .create();
         try { recoveryDialog.show(); }
         catch (RuntimeException error) {
+            recoveryPromptShown = false;
+            dismissRecoveryDialog();
             Log.e("MultiCamWebView", "Could not show native recovery", error);
         }
     }

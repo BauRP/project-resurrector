@@ -125,8 +125,9 @@ echo "===== Instrumentation evidence (exit: $result, attempt $ATTEMPT) ====="
 # Only classify as infrastructure when ADB cannot reach the device AND
 # there is no explicit WebView assertion. Never mask a real application hang.
 APP_FAILURE=0
-if grep -q 'WebView did not reply\|WebView did not display\|Activity failed to destroy its prior WebView\|Real video playback did not advance with decoded frames' \
-    "$GITHUB_WORKSPACE"/android/app/build/outputs/androidTest-results/connected/debug/TEST-*.xml 2>/dev/null; then
+source "$GITHUB_WORKSPACE/scripts/android-freeze-failure-evidence.sh"
+if has_app_failure "$LOG_FILE" \
+    "$GITHUB_WORKSPACE"/android/app/build/outputs/androidTest-results/connected/debug/TEST-*.xml; then
   APP_FAILURE=1
 fi
 if [ "$result" -ne 0 ] && [ "$APP_FAILURE" -eq 0 ] && \

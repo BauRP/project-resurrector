@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 describe("Android native recovery for unresponsive or dead WebView renderer", () => {
   const activity = readFileSync("android/app/src/main/java/app/lovable/multicampov/MainActivity.java", "utf8");
@@ -28,6 +31,21 @@ describe("Android native recovery for unresponsive or dead WebView renderer", ()
     expect(activity).not.toContain("android.os.Process.killProcess");
     expect(activity).not.toContain("stopService(");
   });
+
+  it("requires a sustained foreground stall before creating native recovery surface", () => {
+    expect(activity).toContain("!rendererTerminated && UiFreezeMonitor.hasSustainedWebViewStall()");
+    expect(monitor).toContain("WebViewRecoveryPolicy.shouldPrompt(foreground, webViewHeartbeat.get(),");
+    expect(monitor).toContain("SystemClock.uptimeMillis(), WEBVIEW_THRESHOLD_MS)");
+    const out = mkdtempSync(join(tmpdir(), "multicam-webview-policy-"));
+    try {
+      execFileSync("javac", ["-d", out,
+        "android/app/src/main/java/app/lovable/multicampov/WebViewRecoveryPolicy.java",
+        "android/app/src/test/java/app/lovable/multicampov/WebViewRecoveryPolicyHostTest.java"], {timeout: 15000});
+      const result = execFileSync("java", ["-cp", out, "app.lovable.multicampov.WebViewRecoveryPolicyHostTest"],
+        {encoding: "utf8", timeout: 10000});
+      expect(result).toContain("seven scenarios passed");
+    } finally { rmSync(out, {recursive: true, force: true}); }
+  }, 30000);
 
   it("does not overwrite the diagnostic evidence or discard recording during restart", () => {
     expect(monitor).toContain("Manual recovery requested; previous report retained");
