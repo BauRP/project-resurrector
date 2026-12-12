@@ -2,6 +2,21 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const banner = readFileSync("src/components/multicam/CameraAuditBanner.tsx", "utf8");
 describe("Android camera audit polling", () => {
+  it("does not eagerly load the editor and decoder evidence graph on a first camera mount", () => {
+    const imports=banner.slice(0,banner.indexOf("/** Camera-only"));
+    for(const module of ["diagnostic-media-observations","native-diagnostic-frame-decode","diagnostic-full-decode-evidence"]){
+      expect(imports).not.toContain(module);
+      expect(banner).toContain('import("@/lib/'+module+'")');
+    }
+    expect(imports).toContain('import type { AuditSampledCoverage } from "@/lib/initial-audit-coverage"');
+    const refresh=banner.slice(banner.indexOf("const refresh=async"));
+    const deferred=refresh.indexOf('import("@/lib/initial-audit-coverage")');
+    expect(deferred).toBeGreaterThan(refresh.indexOf("if(!cameraAuditPlanComplete(passport.audit))"));
+    expect(refresh.indexOf("if(!alive||document.hidden)return;",deferred)).toBeLessThan(refresh.indexOf("const editors=readDiagnosticEditorObservations()"));
+    const light=readFileSync("src/lib/audit-coverage-summary.ts","utf8");
+    expect(light).toContain('import type { AuditSampledCoverage }');
+    expect(light).toContain('export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed"');
+  });
   it("only rerenders when the persisted checkpoint changes", () => {
     const step=banner.slice(banner.indexOf("const checkpoint = ["),banner.indexOf("// A vendor CameraService"));
     expect(step).toContain("if (checkpoint !== lastCheckpoint)");

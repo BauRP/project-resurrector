@@ -53,12 +53,19 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
       [1, "1", "100", "mCurrentFocus=null"],
       [1, "1", "100", "mCurrentFocus=Window{Application Not Responding}"],
       [1, "1", "x", "mCurrentFocus=Window{launcher}"],
+      [0, "1", "100", "  mCurrentFocus = Window{launcher}"],
+      [0, "1", "0090", "mCurrentFocus=Window{launcher}"],
+      [1, "1", "100", "mCurrentFocus=Window{ANR}"],
+      [1, "1", "0089", "mCurrentFocus=Window{launcher}"],
     ];
     for (const [expected, ...args] of cases) {
       const result = spawnSync("bash", ["-c", 'source "$1"; shift; boot_sample_ready "$@"', "test", helper, ...args]);
       expect(result.status).toBe(expected);
     }
-    expect(readFileSync(helper, "utf8")).toContain("device reachable, running unchanged tests");
+    const readiness=readFileSync(helper, "utf8");
+    expect(readiness).toContain("device reachable, running unchanged tests");
+    expect(readiness).toContain("shell dumpsys window 2>/dev/null");
+    expect(readiness).not.toContain("shell dumpsys window windows");
     const runner = readFileSync("scripts/run-android-freeze-test.sh", "utf8");
     expect(runner.indexOf("wait_for_emulator_readiness >>")).toBeLessThan(runner.indexOf("./gradlew connectedDebugAndroidTest"));
     expect(runner).toContain('cp -a "$RESULTS" "$EVIDENCE/results"');

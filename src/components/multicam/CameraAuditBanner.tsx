@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { isNative } from "@/lib/native";
 import { cameraAudit, cameraAuditPauseReason, cameraAuditPhase, cameraAuditPlanComplete, cameraAuditProgress, type CameraAuditCheckpoint } from "@/lib/first-run-camera-audit";
 import { nativeCapture } from "@/lib/native-capture";
-import { readDiagnosticEditorObservations,readDiagnosticExportObservations } from "@/lib/diagnostic-media-observations";
-import { readDiagnosticFrameDecodeProofs } from "@/lib/native-diagnostic-frame-decode";
-import { readDiagnosticWebmDecodeProofs } from "@/lib/diagnostic-full-decode-evidence";
-import { auditFullDecodeCoverage,auditSampledCoverage, sampledPlanComplete, AUDIT_EVIDENCE_CHANGED, type AuditSampledCoverage } from "@/lib/initial-audit-coverage";
+import { sampledPlanComplete, AUDIT_EVIDENCE_CHANGED } from "@/lib/audit-coverage-summary";
+import type { AuditSampledCoverage } from "@/lib/initial-audit-coverage";
 import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
 
 /** Camera-only display of a separate-process read-only Camera2 metadata scan. */
@@ -124,14 +122,26 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
       inFlight=true;
       try{
         const [passport,history]=await Promise.all([cameraAudit.getPassport(),nativeCapture.auditHistory()]);
-        if(alive&&!document.hidden){
-          if(!cameraAuditPlanComplete(passport.audit)){setCoverage(null);return;}
-          // Use one consistent storage snapshot for both coverage summaries.
-          const editors=readDiagnosticEditorObservations();
-          const exports=readDiagnosticExportObservations();
-          setCoverage({...auditSampledCoverage(passport.audit,history,editors,exports),
-            ...auditFullDecodeCoverage(passport.audit,history,editors,exports,readDiagnosticFrameDecodeProofs(),readDiagnosticWebmDecodeProofs())});
-        }
+        if(!alive||document.hidden)return;
+        if(!cameraAuditPlanComplete(passport.audit)){setCoverage(null);return;}
+        // First-install CameraWorkspace does not need to evaluate the editor,
+        // export or decoder evidence graph before its first visible frame.
+        // Load it only for a completed passport, in this existing deferred
+        // refresh, and recheck lifecycle before reading storage or publishing.
+        const [{auditSampledCoverage,auditFullDecodeCoverage},
+          {readDiagnosticEditorObservations,readDiagnosticExportObservations},
+          {readDiagnosticFrameDecodeProofs},{readDiagnosticWebmDecodeProofs}]=await Promise.all([
+          import("@/lib/initial-audit-coverage"),
+          import("@/lib/diagnostic-media-observations"),
+          import("@/lib/native-diagnostic-frame-decode"),
+          import("@/lib/diagnostic-full-decode-evidence"),
+        ]);
+        if(!alive||document.hidden)return;
+        // Use one consistent storage snapshot for both coverage summaries.
+        const editors=readDiagnosticEditorObservations();
+        const exports=readDiagnosticExportObservations();
+        setCoverage({...auditSampledCoverage(passport.audit,history,editors,exports),
+          ...auditFullDecodeCoverage(passport.audit,history,editors,exports,readDiagnosticFrameDecodeProofs(),readDiagnosticWebmDecodeProofs())});
       }catch{if(alive)setCoverage(null);}
       finally{inFlight=false;if(alive&&dirty){dirty=false;void refresh();}}
     };

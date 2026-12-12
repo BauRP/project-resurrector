@@ -5,7 +5,7 @@ import type {NativeAuditHistory} from "./native-audit-report";
 import {consistentDiagnosticEditors,consistentDiagnosticExports,validExportObservation,diagnosticExpectedExportDuration,diagnosticExportDurationMatches,sameDiagnosticExportFile,type DiagnosticEditorObservation,type DiagnosticExportObservation} from "./diagnostic-media-observations";
 import {confirmedInitialAuditRecordingRow,matchInitialAuditRecordings,conflictingAuditCaptureIds,plannedNormalAuditModes,type InitialAuditMode} from "./initial-audit-recording-evidence";
 import {durableDiagnosticClip} from "./native-diagnostic-sequence";
-export const AUDIT_EVIDENCE_CHANGED="multicam-audit-evidence-changed";
+export { AUDIT_EVIDENCE_CHANGED, sampledPlanComplete } from "./audit-coverage-summary";
 export interface AuditRecordingCoverage {total:number;recorded:number;unconfirmed:number}
 /** Plan coverage, not the entire diagnosis or a declaration of current
  * device availability. No native camera is opened to compute this. */
@@ -99,10 +99,6 @@ export function auditSampledCoverage(passport:CameraAuditCheckpoint,history:Nati
  const {editorModes,exportModes,sampledEditorModes,sampledChainModes,downloadModes}=auditMediaModeSets(passport,history,editors,exports);
  return {...auditRecordingCoverage(passport,history),editor:editorModes.size,exported:exportModes.size,
    editorThreePositions:sampledEditorModes.size,chainThreePositions:sampledChainModes.size,downloadsPublished:downloadModes.size};
-}
-export function sampledPlanComplete(coverage:AuditSampledCoverage|null):boolean{
- return !!coverage&&coverage.total>0&&coverage.recorded===coverage.total&&coverage.editor===coverage.total&&
-   coverage.exported===coverage.total&&coverage.editorThreePositions===coverage.total&&coverage.chainThreePositions===coverage.total;
 }
 export interface AuditPipelineMode extends InitialAuditMode {
  editorVerified:boolean;exportVerified:boolean;
