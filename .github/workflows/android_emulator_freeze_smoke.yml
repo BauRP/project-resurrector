@@ -89,6 +89,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          # Reuse the same Gradle dependency cache across emulator profiles.
+          # Cold runners otherwise fetch identical Maven artifacts eight times.
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/**/gradle-wrapper.properties
+            android/gradle.properties
+            package.json
+            bun.lock
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Prepare real Android WebView content

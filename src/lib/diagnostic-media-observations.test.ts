@@ -166,7 +166,7 @@ it("indexed export consistency preserves the previous bounded pairwise result",(
   const rows=Array.from({length:random(90)},()=>{
    const captureId=7+random(9),file=100+random(5);
    return exported({captureId,cameraId:random(8)===0?"front":"rear",
-    outputClipId:random(5)===0?undefined:"native-diagnostic-export-"+captureId+"-"+file,
+    ...(random(5)===0?{}:{outputClipId:"native-diagnostic-export-"+captureId+"-"+file}),
     checkedAt:file,outputBytes:64000+random(2),durationSeconds:random(6)===0?null:2,
     verifiedSeekFrames:random(3)});
   });
