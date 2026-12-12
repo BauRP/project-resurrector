@@ -2,6 +2,22 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const banner = readFileSync("src/components/multicam/CameraAuditBanner.tsx", "utf8");
 describe("Android camera audit polling", () => {
+  it("waits for the real lazy camera panel before automatic permission or coverage work", () => {
+    const workspace=readFileSync("src/components/multicam/CameraWorkspace.tsx","utf8");
+    expect(workspace).toContain("const [auditReady, setAuditReady] = useState(false)");
+    expect(workspace).toContain("<CameraAuditBanner screenReady={auditReady}");
+    expect(workspace.split("<CameraPanelCommit onCommit={onPanelCommit} />")).toHaveLength(3);
+    for(const panel of ["<CameraTab onOpenNativeMode=", "<NativeRecordingPanel />"]){
+      const at=workspace.indexOf(panel);
+      const commit=workspace.indexOf("<CameraPanelCommit",at);
+      expect(at).toBeGreaterThan(-1);
+      expect(commit).toBeGreaterThan(at);
+      expect(commit).toBeLessThan(workspace.indexOf("</Suspense>",at));
+    }
+    expect(banner).toContain("if (!isNative() || !screenReady) return;");
+    expect(banner).toContain("}, [attempt,screenReady]);");
+    expect(banner).toContain("if(!isNative()||!complete||!screenReady)return;");
+  });
   it("does not eagerly load the editor and decoder evidence graph on a first camera mount", () => {
     const imports=banner.slice(0,banner.indexOf("/** Camera-only"));
     for(const module of ["diagnostic-media-observations","native-diagnostic-frame-decode","diagnostic-full-decode-evidence"]){

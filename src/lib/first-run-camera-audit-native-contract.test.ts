@@ -9,6 +9,19 @@ const plugin=readFileSync(dir+"CameraAuditPlugin.java","utf8");
 const codec=readFileSync(dir+"CameraAuditCodecStage.java","utf8");
 const plan=readFileSync(dir+"CameraAuditPlanStage.java","utf8");
 describe("first-run native camera audit cost and evidence",()=>{
+  it("rejects stale permission and executor work after the original Activity closes",()=>{
+    const permission=plugin.slice(plugin.indexOf("private void onAuditPermission"),plugin.indexOf("private void startIfReady"));
+    expect(permission.indexOf("if (isClosing())")).toBeGreaterThan(-1);
+    expect(permission.indexOf("if (isClosing())")).toBeLessThan(permission.indexOf("submitIo(call"));
+    const submit=plugin.slice(plugin.indexOf("private void submitIo"),plugin.indexOf("public void getStatus"));
+    expect(submit.split("if (isClosing())").length).toBe(3);
+    expect(submit).toContain("catch (RejectedExecutionException ignored)");
+    const start=plugin.slice(plugin.indexOf("private void startIfReady"),plugin.indexOf("protected void handleOnDestroy"));
+    expect(start.indexOf("if (isClosing())")).toBeGreaterThan(-1);
+    expect(start.indexOf("if (isClosing())")).toBeLessThan(start.indexOf("getContext().startService(intent)"));
+    expect(plugin.indexOf("destroyed = true;")).toBeLessThan(plugin.indexOf("io.shutdown();"));
+    expect(plugin).not.toContain("stopService(");
+  });
   it("polls a tiny atomic status sidecar, keeping full passport on demand",()=>{
     expect(service).toContain("AtomicFile statusFile = new AtomicFile(");
     expect(service).toContain("public static JSONObject readStatus(Context context)");

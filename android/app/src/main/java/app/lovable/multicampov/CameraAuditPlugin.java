@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 import androidx.core.content.ContextCompat;
 
@@ -29,9 +30,38 @@ public final class CameraAuditPlugin extends Plugin {
         thread.setDaemon(true);
         return thread;
     });
+    private volatile boolean destroyed;
+
+    private boolean isClosing() {
+        if (destroyed) return true;
+        android.app.Activity activity = getActivity();
+        return activity == null || activity.isFinishing() || activity.isDestroyed();
+    }
+
+    private void rejectClosed(PluginCall call) {
+        try { call.reject("Camera audit Activity is closing"); }
+        catch (RuntimeException ignored) { /* The original bridge may already be gone. */ }
+    }
+
+    /** Permission callbacks and queued work can outlive their original Activity.
+     * Do not submit to a shut-down executor or launch a fresh service on behalf
+     * of that closed screen. Existing independent service work is not stopped.
+     */
+    private void submitIo(PluginCall call, Runnable task) {
+        if (isClosing()) { rejectClosed(call); return; }
+        try {
+            io.execute(() -> {
+                if (isClosing()) { rejectClosed(call); return; }
+                task.run();
+            });
+        } catch (RejectedExecutionException ignored) {
+            rejectClosed(call);
+        }
+    }
+
     @PluginMethod
     public void getStatus(PluginCall call) {
-        io.execute(() -> {
+        submitIo(call, () -> {
             org.json.JSONObject full = CameraAuditService.readStatus(getContext());
             JSObject summary = new JSObject();
             // Never serialize a potentially large 1MB camera passport through
@@ -69,7 +99,7 @@ public final class CameraAuditPlugin extends Plugin {
     /** Full per-camera evidence is fetched only when explicitly needed. */
     @PluginMethod
     public void getPassport(PluginCall call) {
-        io.execute(() -> {
+        submitIo(call, () -> {
             JSObject result = new JSObject();
             result.put("audit", CameraAuditService.read(getContext()));
             call.resolve(result);
@@ -78,17 +108,19 @@ public final class CameraAuditPlugin extends Plugin {
 
     @PluginMethod
     public void startIfNeeded(PluginCall call) {
+        if (isClosing()) { rejectClosed(call); return; }
         // The caller opens the app explicitly before requesting CAMERA permission.
         if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissionForAlias("camera", call, "onAuditPermission");
             return;
         }
-        io.execute(() -> startIfReady(call));
+        submitIo(call, () -> startIfReady(call));
     }
 
     @PermissionCallback
     private void onAuditPermission(PluginCall call) {
+        if (isClosing()) { rejectClosed(call); return; }
         if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             JSObject denied = new JSObject();
@@ -97,7 +129,7 @@ public final class CameraAuditPlugin extends Plugin {
             call.resolve(denied);
             return;
         }
-        io.execute(() -> startIfReady(call));
+        submitIo(call, () -> startIfReady(call));
     }
 
     private void startIfReady(PluginCall call) {
@@ -108,6 +140,7 @@ public final class CameraAuditPlugin extends Plugin {
             call.resolve(complete);
             return;
         }
+        if (isClosing()) { rejectClosed(call); return; }
         try {
             // This is a short metadata scan, not camera capture. Do not claim
             // it is an unrestricted foreground/background recording service.
@@ -125,6 +158,7 @@ public final class CameraAuditPlugin extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        destroyed = true;
         io.shutdown();
         super.handleOnDestroy();
     }

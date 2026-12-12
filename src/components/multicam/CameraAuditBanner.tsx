@@ -7,7 +7,7 @@ import type { AuditSampledCoverage } from "@/lib/initial-audit-coverage";
 import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
 
 /** Camera-only display of a separate-process read-only Camera2 metadata scan. */
-export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>void}={}) {
+export function CameraAuditBanner({onOpenDiagnostics,screenReady=true}:{onOpenDiagnostics?:()=>void;screenReady?:boolean}={}) {
   const [audit, setAudit] = useState<CameraAuditCheckpoint | null>(null);
   const [problem, setProblem] = useState("");
   const startedHere = useRef(false);
@@ -16,7 +16,7 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
   const [paused, setPaused] = useState(false);
   const [coverage,setCoverage]=useState<(AuditSampledCoverage&{fullMp4:number;fullWebm:number;fullChain:number})|null>(null);
   useEffect(() => {
-    if (!isNative()) return;
+    if (!isNative() || !screenReady) return;
     let alive = true;
     startedHere.current = false;
     setPaused(false);
@@ -107,14 +107,14 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
       });
     }, { stableFrames: 5, maxFrameGapMs: 350, backgroundFallbackMs: 1800, visibleOnly: true });
     return () => { alive = false; cancel(); if (timer) window.clearTimeout(timer); };
-  }, [attempt]);
+  }, [attempt,screenReady]);
 
   // The saved baseline is not a repeated startup progress screen.
   // Full functional diagnosis has its own future completion state.
   const phase = audit ? cameraAuditPhase(audit) : "metadata";
   const complete = audit !== null && cameraAuditPlanComplete(audit);
   useEffect(()=>{
-    if(!isNative()||!complete)return;
+    if(!isNative()||!complete||!screenReady)return;
     let alive=true,inFlight=false,dirty=false;
     const refresh=async()=>{
       if(!alive||document.hidden)return;
@@ -150,7 +150,7 @@ export function CameraAuditBanner({onOpenDiagnostics}:{onOpenDiagnostics?:()=>vo
     window.addEventListener(AUDIT_EVIDENCE_CHANGED,onVisible);
     document.addEventListener("visibilitychange",onVisible);
     return()=>{alive=false;cancel();window.removeEventListener(AUDIT_EVIDENCE_CHANGED,onVisible);document.removeEventListener("visibilitychange",onVisible);};
-  },[complete]);
+  },[complete,screenReady]);
   if (!isNative()) return null;
   if(complete&&!showCompleted){
     if(sampledPlanComplete(coverage)&&coverage&&coverage.downloadsPublished===coverage.total&&coverage.fullChain===coverage.total)return null;

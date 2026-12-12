@@ -9,6 +9,7 @@ import { startNativeStatusRecovery } from "@/lib/camera-availability-retry";
 import { scheduleAfterResponsivePaint } from "@/lib/after-paint-task";
 import { Button } from "@/components/ui/button";
 import { CameraAuditBanner } from "./CameraAuditBanner";
+import { CameraPanelCommit } from "./CameraPanelCommit";
 // The complete web camera and media/AI tools load after the native shell paints.
 const CameraTab = lazy(() => import("./CameraTab").then(m => ({ default: m.CameraTab })));
 // Native Camera2 viewer is excluded from the ordinary WebView startup bundle.
@@ -25,6 +26,11 @@ export function CameraWorkspace() {
   const [mode, setMode] = useState<Mode>("web"); // No permission or camera stream is opened here.
   const [nativeUiReady, setNativeUiReady] = useState(false);
   const [webUiReady, setWebUiReady] = useState(() => !isNative());
+  // The initial lazy import can take longer than the parent frame gate.
+  // Do not compete with it by launching a permission window or audit worker.
+  // Once started, the existing independent metadata scan survives mode changes.
+  const [auditReady, setAuditReady] = useState(false);
+  const onPanelCommit = useCallback(() => setAuditReady(true), []);
   const [notice, setNotice] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
   const [switching, setSwitching] = useState(false);
@@ -145,7 +151,7 @@ export function CameraWorkspace() {
   }, [mode,switching,blocked]);
 
   return <div className={mode==="native"?"native-camera-fold-workspace flex h-full min-h-0 flex-col":"flex h-full min-h-0 flex-col"}>
-    <CameraAuditBanner {...(mode==="web"&&!blocked&&!switching?{onOpenDiagnostics:()=>void switchTo("native")}:{})} />
+    <CameraAuditBanner screenReady={auditReady} {...(mode==="web"&&!blocked&&!switching?{onOpenDiagnostics:()=>void switchTo("native")}:{})} />
     {isNative() && mode === "native" && <div className="camera-mode-switch flex shrink-0 items-center justify-end gap-1 border-b border-border/40 bg-card/50 px-2 py-1" role="group" aria-label="Режим камеры">
       <span className="mr-auto truncate text-[10px] text-muted-foreground">Режим</span>
       <Button size="sm" className="h-7 min-h-0 px-2 text-[10px]" variant="outline"
@@ -162,6 +168,7 @@ export function CameraWorkspace() {
     {mode === "web" ? <div className="relative min-h-0 flex-1">
       {webUiReady ? <Suspense fallback={<p role="status" className="p-3 text-xs text-muted-foreground">Загрузка камеры…</p>}>
         <CameraTab onOpenNativeMode={isNative() ? () => { void switchTo("native"); } : undefined} />
+        <CameraPanelCommit onCommit={onPanelCommit} />
       </Suspense> : <p role="status" className="p-3 text-xs text-muted-foreground">Подготовка камеры…</p>}
     </div> :
       <div className="native-camera-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
@@ -172,6 +179,7 @@ export function CameraWorkspace() {
         </p>
         {nativeUiReady ? <Suspense fallback={<p role="status" className="p-3 text-xs text-muted-foreground">Загрузка нативной камеры…</p>}>
           <NativeRecordingPanel />
+          <CameraPanelCommit onCommit={onPanelCommit} />
         </Suspense> : <p role="status" className="p-3 text-xs text-muted-foreground">Подготовка нативной камеры…</p>}
       </div>}
   </div>;
