@@ -66,7 +66,7 @@ QEMU_HEALTH_FILE="$GITHUB_WORKSPACE/android-freeze-qemu-health-${ATTEMPT}.txt"
 QEMU_WATCHER_PID=$!
 (
   tail --pid="$WATCH_PARENT_PID" -n 0 -F "$LOG_FILE" | while IFS= read -r line; do
-    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* || "$line" == *"MultiCamFreezeTest: Activity failed to destroy its prior WebView"* || "$line" == *"MultiCamUiFreeze: MULTI-CAM POV: Android UI thread blocked for"* ]]; then
+    if [[ "$line" == *"MultiCamFreezeTest: WebView did not reply"* || "$line" == *"MultiCamFreezeTest: Activity failed to destroy its prior WebView"* || "$line" == *"MultiCamFreezeTest: MULTICAM_TEST_FAILURE: MAIN task timed out"* || "$line" == *"MultiCamUiFreeze: MULTI-CAM POV: Android UI thread blocked for"* ]]; then
       {
         echo "===== Live failure trigger ====="
         date -u
@@ -99,7 +99,9 @@ trap 'kill "$LOGCAT_PID" "$STACK_WATCHER_PID" "$QEMU_WATCHER_PID" 2>/dev/null ||
 cd "$GITHUB_WORKSPACE/android"
 chmod +x ./gradlew
 set +e
-./gradlew connectedDebugAndroidTest --no-daemon --stacktrace \
+# Both APKs were assembled before boot. Bound Gradle worker concurrency while
+# the software GPU and Android system processes share the hosted CPU.
+./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 --stacktrace \
   -Pandroid.testInstrumentationRunnerArguments.class="$TEST_TARGET"
 result=$?
 set -e

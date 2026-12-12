@@ -106,8 +106,9 @@ jobs:
           bunx cap sync android
       - name: Check Android 9 WebView 69 JavaScript syntax
         run: node scripts/verify-android9-bundle.mjs
-      # Catch Android instrumentation Java/manifest errors before a costly
-      # emulator boot. This compile requires no device and does not run tests.
+      # Assemble both actual APKs before boot: dexing, resource packaging and
+      # Java compilation must not compete with software GPU drawing. The
+      # connected test still validates/installs those APKs and runs every assertion.
       - name: Compile Android instrumentation tests before starting emulator
         run: |
           set -o pipefail
@@ -117,7 +118,7 @@ jobs:
           log="$(mktemp)"
           trap 'rm -f "$log"' EXIT
           for attempt in 1 2 3; do
-            if ./gradlew :app:compileDebugAndroidTestJavaWithJavac --no-daemon 2>&1 | tee "$log"; then
+            if ./gradlew :app:compileDebugAndroidTestJavaWithJavac :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee "$log"; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code 429|HTTP[^0-9]*429|429 Too Many Requests' "$log"; then

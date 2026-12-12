@@ -42,6 +42,20 @@ public class MulticamFreezeNavigationInstrumentedTest {
         return null;
     }
 
+    private static void runOnMainBounded(String operation, Runnable task) throws Exception {
+        android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
+        try {
+            BoundedInstrumentationTask.run(handler::post, handler::removeCallbacks, task, 12000L);
+        } catch (java.util.concurrent.TimeoutException timeout) {
+            StringBuilder evidence = new StringBuilder("MULTICAM_TEST_FAILURE: MAIN task timed out: ")
+                .append(operation);
+            for (StackTraceElement frame : Looper.getMainLooper().getThread().getStackTrace())
+                evidence.append("\n  at ").append(frame);
+            Log.e("MultiCamFreezeTest", evidence.toString());
+            throw new AssertionError(evidence.toString(), timeout);
+        }
+    }
+
     private static String eval(Activity activity, WebView view, String javascript) throws Exception {
         CountDownLatch reply = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>("");
@@ -209,7 +223,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -263,7 +277,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -342,7 +356,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -396,17 +410,18 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
             WebView view = web.get();
             assertNotNull("Capacitor WebView is missing", view);
             eventually(running, view, "!!document.querySelector('.bottom-nav button:nth-child(3)')");
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
-                view.setLayerType(View.LAYER_TYPE_SOFTWARE, null));
-            assertEquals("Software layer diagnostic must actually activate",
-                View.LAYER_TYPE_SOFTWARE, view.getLayerType());
+            runOnMainBounded("activate diagnostic software layer", () -> {
+                view.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+                assertEquals("Software layer diagnostic must actually activate",
+                    View.LAYER_TYPE_SOFTWARE, view.getLayerType());
+            });
             Log.i("MultiCamFreezeTest", "DIAGNOSTIC ONLY: WebView software layer for Settings navigation");
             for (int i = 0; i < 2; i++) {
                 click(running, view, ".bottom-nav button:nth-child(3)");
@@ -440,7 +455,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -496,7 +511,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -542,7 +557,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             // The old test read the reference immediately and falsely failed
             // "WebView is missing" before the runnable had even executed.
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
@@ -589,7 +604,7 @@ public class MulticamFreezeNavigationInstrumentedTest {
             Activity running = activity;
             AtomicReference<WebView> web = new AtomicReference<>();
             for (int attempt = 0; attempt < 60 && web.get() == null; attempt++) {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                runOnMainBounded("find WebView", () ->
                     web.set(findWebView(running.getWindow().getDecorView())));
                 if (web.get() == null) Thread.sleep(100);
             }
