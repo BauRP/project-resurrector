@@ -41,6 +41,16 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
  const sampledEditorModes=new Set<string>(),sampledWebmModes=new Set<string>(),sampledChainModes=new Set<string>(),downloadModes=new Set<string>(),recoverableWebmModes=new Set<string>();
  const validEditors=consistentDiagnosticEditors(editors);
  const validExports=consistentDiagnosticExports(exports);
+ const editorsByCapture=new Map<number,DiagnosticEditorObservation[]>();
+ const outputsByCapture=new Map<number,DiagnosticExportObservation[]>();
+ for(const editor of validEditors){
+  const group=editorsByCapture.get(editor.captureId);
+  if(group)group.push(editor);else editorsByCapture.set(editor.captureId,[editor]);
+ }
+ for(const output of validExports){
+  const group=outputsByCapture.get(output.captureId);
+  if(group)group.push(output);else outputsByCapture.set(output.captureId,[output]);
+ }
  const rows=[...(Array.isArray(history.modeEntries)?history.modeEntries.slice(-128):[]),...history.entries.slice(-24)];
  const conflicted=conflictingAuditCaptureIds(rows);
  for(const row of rows){
@@ -52,15 +62,19 @@ function auditMediaModeSets(passport:CameraAuditCheckpoint,history:NativeAuditHi
     x.cameraId===row["cameraId"]&&x.width===row["width"]&&x.height===row["height"]&&x.fps===row["fps"];
   const savedAt=row["savedAt"];
   if(typeof savedAt!=="number")continue;
-  const sourceRows=validEditors.filter(x=>x.captureId===row["captureId"]);
-  const outputRows=validExports.filter(x=>x.captureId===row["captureId"]);
+  const captureId=row["captureId"];
+  if(typeof captureId!=="number")continue;
+  const sourceRows=editorsByCapture.get(captureId)??[];
+  const outputRows=outputsByCapture.get(captureId)??[];
   if(sourceRows.some(x=>!same(x)||x.bytes!==row["savedBytes"]))continue;
   const matchingEditors=sourceRows.filter(x=>x.checkedAt>=savedAt);
   if(!matchingEditors.length)continue;
   editorModes.add(k);
   if(matchingEditors.some(editor=>editor.verifiedSeekFrames===2))sampledEditorModes.add(k);
+  // Export consistency already rejects all conflicting file identities.
+  // Match this retained recording once before iterating its editor history.
+  if(outputRows.some(x=>!same(x)))continue;
   for(const editor of matchingEditors){
-   if(outputRows.some(x=>!same(x)||(x.outputClipId&&outputRows.some(y=>y!==x&&y.outputClipId===x.outputClipId&&!sameDiagnosticExportFile(x,y)))))continue;
    const linked=outputRows.filter(x=>x.checkedAt>=editor.checkedAt&&
      diagnosticExportDurationMatches(editor.durationSeconds,x.durationSeconds));
    if(linked.length)exportModes.add(k);

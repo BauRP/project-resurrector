@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {
  EDITOR_OBSERVATION_KEY,EXPORT_OBSERVATION_KEY,
- readDiagnosticEditorObservations,readDiagnosticExportObservations,consistentDiagnosticEditors,diagnosticExportCandidate,recordDiagnosticExportSampling,recordDiagnosticDownloadVerification,sameDiagnosticExportFile,
+ readDiagnosticEditorObservations,readDiagnosticExportObservations,consistentDiagnosticEditors,consistentDiagnosticExports,validExportObservation,diagnosticExportCandidate,recordDiagnosticExportSampling,recordDiagnosticDownloadVerification,sameDiagnosticExportFile,
  type DiagnosticEditorObservation,type DiagnosticExportObservation,
 } from "./diagnostic-media-observations";
 const editor=(overrides:Partial<DiagnosticEditorObservation>={}):DiagnosticEditorObservation=>({
@@ -133,4 +133,43 @@ it("retains distinct output identities across sampling and Downloads updates wit
  expect(recordDiagnosticDownloadVerification(older,150)).toBe(true);
  expect(readDiagnosticExportObservations()).toEqual([{...older,verifiedSeekFrames:2,downloadsVerifiedAt:150},newer]);
  expect(recordDiagnosticDownloadVerification({...newer,outputBytes:1},160)).toBe(false);
+});
+
+
+it("indexed export consistency preserves the previous bounded pairwise result",()=>{
+ // Retain the old implementation as the oracle, including legacy rows,
+ // duplicate files, changes to mutable evidence, conflicts and row order.
+ const reference=(rows:readonly DiagnosticExportObservation[])=>{
+  const valid=rows.slice(-64).filter(validExportObservation);
+  return valid.filter(row=>!valid.some(other=>other.captureId===row.captureId&&(
+   row.cameraId!==other.cameraId||row.width!==other.width||row.height!==other.height||row.fps!==other.fps||
+   (!!other.outputClipId&&valid.some(copy=>copy.captureId===other.captureId&&copy.outputClipId===other.outputClipId&&!sameDiagnosticExportFile(other,copy)))
+  )));
+ };
+ const a=exported({outputClipId:"native-diagnostic-export-7-110"});
+ const b=exported({captureId:8,outputClipId:"native-diagnostic-export-8-110"});
+ const cases=[
+  [a,{...a,verifiedSeekFrames:2,downloadsVerifiedAt:130},b],
+  [a,{...a,outputBytes:64001},b],
+  [a,{...a,durationSeconds:null},b],
+  [a,exported({cameraId:"front"}),b],
+  [exported(),a,{...a,outputClipId:"native-diagnostic-export-7-130",checkedAt:130},b],
+  [a,{...a,outputBytes:64001},...Array.from({length:64},()=>b)],
+ ];
+ for(const rows of cases){
+  expect(consistentDiagnosticExports(rows)).toEqual(reference(rows));
+  expect(consistentDiagnosticExports([...rows].reverse())).toEqual(reference([...rows].reverse()));
+ }
+ let seed=0x12345678;
+ const random=(n:number)=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n;};
+ for(let iteration=0;iteration<120;iteration++){
+  const rows=Array.from({length:random(90)},()=>{
+   const captureId=7+random(9),file=100+random(5);
+   return exported({captureId,cameraId:random(8)===0?"front":"rear",
+    outputClipId:random(5)===0?undefined:"native-diagnostic-export-"+captureId+"-"+file,
+    checkedAt:file,outputBytes:64000+random(2),durationSeconds:random(6)===0?null:2,
+    verifiedSeekFrames:random(3)});
+  });
+  expect(consistentDiagnosticExports(rows)).toEqual(reference(rows));
+ }
 });

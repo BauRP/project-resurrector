@@ -144,10 +144,28 @@ export function sameDiagnosticExportFile(a:DiagnosticExportObservation,b:Diagnos
  * render of the same capture. Compatible distinct output IDs remain valid. */
 export function consistentDiagnosticExports(rows:readonly DiagnosticExportObservation[]):DiagnosticExportObservation[]{
  const valid=rows.slice(-64).filter(validExportObservation);
- return valid.filter(row=>!valid.some(other=>other.captureId===row.captureId&&(
-   row.cameraId!==other.cameraId||row.width!==other.width||row.height!==other.height||row.fps!==other.fps||
-   (!!other.outputClipId&&valid.some(copy=>copy.captureId===other.captureId&&copy.outputClipId===other.outputClipId&&!sameDiagnosticExportFile(other,copy)))
- )));
+ const captureIdentity=new Map<number,DiagnosticExportObservation>();
+ const outputIdentity=new Map<string,DiagnosticExportObservation>();
+ const conflicted=new Set<number>();
+ // Valid output IDs already encode their capture ID. Compare each identity
+ // once, then reject the entire conflicting capture while retaining the
+ // original order, duplicates and independent outputs of healthy captures.
+ for(const row of valid){
+  if(conflicted.has(row.captureId))continue;
+  const first=captureIdentity.get(row.captureId);
+  if(first&&(first.cameraId!==row.cameraId||first.width!==row.width||first.height!==row.height||first.fps!==row.fps)){
+   conflicted.add(row.captureId);continue;
+  }
+  if(!first)captureIdentity.set(row.captureId,row);
+  if(row.outputClipId){
+   const prior=outputIdentity.get(row.outputClipId);
+   if(prior&&!sameDiagnosticExportFile(prior,row)){
+    conflicted.add(row.captureId);continue;
+   }
+   if(!prior)outputIdentity.set(row.outputClipId,row);
+  }
+ }
+ return valid.filter(row=>!conflicted.has(row.captureId));
 }
 /** Upgrade sampled evidence for the existing output, never its original export
  * timestamp or historical Downloads receipt. Refuse a replaced observation. */
