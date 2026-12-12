@@ -202,4 +202,5 @@ jobs:
             android-freeze-renderer-stacks-*.txt
             android-freeze-stack-watcher-*.txt
             android-freeze-qemu-health-*.txt
+            android-freeze-attempt-*/
             android-emulator-infra-lost.txt

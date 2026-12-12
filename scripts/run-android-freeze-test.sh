@@ -96,15 +96,29 @@ QEMU_WATCHER_PID=$!
 ) </dev/null >"$GITHUB_WORKSPACE/android-freeze-stack-watcher-${ATTEMPT}.txt" 2>&1 &
 STACK_WATCHER_PID=$!
 trap 'kill "$LOGCAT_PID" "$STACK_WATCHER_PID" "$QEMU_WATCHER_PID" 2>/dev/null || true' EXIT
+# Preserve each attempt's XML separately before a retry can replace it.
+# Only generated test reports are cleared; never APKs or application data.
+RESULTS="$GITHUB_WORKSPACE/android/app/build/outputs/androidTest-results/connected"
+REPORTS="$GITHUB_WORKSPACE/android/app/build/reports/androidTests/connected"
+rm -rf -- "$RESULTS" "$REPORTS"
+source "$GITHUB_WORKSPACE/scripts/android-emulator-boot-readiness.sh"
 cd "$GITHUB_WORKSPACE/android"
 chmod +x ./gradlew
 set +e
-# Both APKs were assembled before boot. Bound Gradle worker concurrency while
-# the software GPU and Android system processes share the hosted CPU.
-./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 --stacktrace \
-  -Pandroid.testInstrumentationRunnerArguments.class="$TEST_TARGET"
-result=$?
+if wait_for_emulator_readiness >> "$HOST_FILE" 2>&1; then
+  # Both APKs were assembled before boot. Bound Gradle worker concurrency while
+  # the software GPU and Android system processes share the hosted CPU.
+  ./gradlew connectedDebugAndroidTest --no-daemon --max-workers=2 --stacktrace \
+    -Pandroid.testInstrumentationRunnerArguments.class="$TEST_TARGET"
+  result=$?
+else
+  result=1
+fi
 set -e
+EVIDENCE="$GITHUB_WORKSPACE/android-freeze-attempt-$ATTEMPT"
+mkdir -p "$EVIDENCE"
+if [[ -d "$RESULTS" ]]; then cp -a "$RESULTS" "$EVIDENCE/results"; fi
+if [[ -d "$REPORTS" ]]; then cp -a "$REPORTS" "$EVIDENCE/reports"; fi
 echo "===== Instrumentation evidence (exit: $result, attempt $ATTEMPT) ====="
 (find "$GITHUB_WORKSPACE/android/app/build/outputs/androidTest-results" \
      "$GITHUB_WORKSPACE/android/app/build/reports/androidTests" \
@@ -142,6 +156,12 @@ if [ "$result" -ne 0 ] && [ "$APP_FAILURE" -eq 0 ] && \
     timeout 8 sudo journalctl -k --no-pager -n 200 2>/dev/null || true
     if command -v coredumpctl >/dev/null 2>&1; then
       timeout 8 sudo coredumpctl --no-pager list qemu-system-x86_64 2>/dev/null || true
+    fi
+    # Crashpad's metadata can identify whether the emulator recorded a
+    # native crash. Do not upload raw host memory dumps to a public repo.
+    echo "===== Android Emulator Crashpad file metadata ====="
+    if [[ -d /tmp/android-runner ]]; then
+      find /tmp/android-runner -maxdepth 5 -type f -path '*/emu-crash-*/*' -printf '%TY-%Tm-%Td %TH:%TM:%TS %s %p\n' 2>/dev/null || true
     fi
   } >> "$HOST_FILE" 2>&1
   echo "INFRASTRUCTURE_LOST: virtual device disappeared; save logcat and retry on clean boot."

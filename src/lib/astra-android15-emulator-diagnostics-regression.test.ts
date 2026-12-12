@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,10 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(code).not.toContain("checks >= 15");
     expect(code).toContain('eval(running, view, "1+1===2")');
     expect(code).toContain("!!document.querySelector('.bottom-nav button:nth-child(3)')");
+    const mounted = code.indexOf("eventually(running, view, \"!!document.querySelector('.camera-screen')\")");
+    expect(mounted).toBeGreaterThan(-1);
+    expect(mounted).toBeLessThan(code.indexOf("long start = android.os.SystemClock.uptimeMillis()"));
+    expect(code.slice(code.indexOf("while ("))).toContain("!!document.querySelector('.camera-screen')");
     expect(test).toContain("reply.await(12, TimeUnit.SECONDS)");
   });
   it("bounds Android MAIN test dispatch without hiding assertions or late queued work", () => {
@@ -39,6 +43,26 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(pre).toBeLessThan(workflow.indexOf("Run navigation tests in real emulator WebView"));
     const runner = readFileSync("scripts/run-android-freeze-test.sh", "utf8");
     expect(runner).toContain("connectedDebugAndroidTest --no-daemon --max-workers=2 --stacktrace");
+  });
+  it("requires boot age and a focused system window without skipping slow reachable devices", () => {
+    const helper = "scripts/android-emulator-boot-readiness.sh";
+    const cases: Array<[number, string, string, string]> = [
+      [0, "1", "90", "mCurrentFocus=Window{launcher}"],
+      [1, "0", "100", "mCurrentFocus=Window{launcher}"],
+      [1, "1", "89", "mCurrentFocus=Window{launcher}"],
+      [1, "1", "100", "mCurrentFocus=null"],
+      [1, "1", "100", "mCurrentFocus=Window{Application Not Responding}"],
+      [1, "1", "x", "mCurrentFocus=Window{launcher}"],
+    ];
+    for (const [expected, ...args] of cases) {
+      const result = spawnSync("bash", ["-c", 'source "$1"; shift; boot_sample_ready "$@"', "test", helper, ...args]);
+      expect(result.status).toBe(expected);
+    }
+    expect(readFileSync(helper, "utf8")).toContain("device reachable, running unchanged tests");
+    const runner = readFileSync("scripts/run-android-freeze-test.sh", "utf8");
+    expect(runner.indexOf("wait_for_emulator_readiness >>")).toBeLessThan(runner.indexOf("./gradlew connectedDebugAndroidTest"));
+    expect(runner).toContain('cp -a "$RESULTS" "$EVIDENCE/results"');
+    expect(workflow).toContain("android-freeze-attempt-*/");
   });
   it("releases debug-only WebView GPU surface before the full app starts", () => {
     expect(baseline).toContain("retiring.stopLoading()");

@@ -462,6 +462,9 @@ public class MulticamFreezeNavigationInstrumentedTest {
             WebView view = web.get();
             assertNotNull("Cold-launch Capacitor WebView is missing", view);
             eventually(running, view, "!!document.querySelector('.bottom-nav button:nth-child(3)')");
+            // Navigation chrome alone does not prove the lazy CameraTab mounted.
+            // Keep the original 30s idle observation AFTER the real camera screen.
+            eventually(running, view, "!!document.querySelector('.camera-screen')");
             long start = android.os.SystemClock.uptimeMillis();
             int checks = 0;
             while (android.os.SystemClock.uptimeMillis() - start < 30000L) {
@@ -469,7 +472,8 @@ public class MulticamFreezeNavigationInstrumentedTest {
                     "true", eval(running, view, "1+1===2"));
                 assertEquals("Cold-launch camera shell disappeared", "true",
                     eval(running, view,
-                        "!!document.querySelector('.bottom-nav button:nth-child(3)')"));
+                        "!!document.querySelector('.bottom-nav button:nth-child(3)')&&" +
+                        "!!document.querySelector('.camera-screen')"));
                 checks++;
                 // Keep positive evidence before a software GPU dies. A
                 // missing final summary alone cannot distinguish a stalled
