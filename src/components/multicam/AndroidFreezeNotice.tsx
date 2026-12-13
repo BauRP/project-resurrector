@@ -19,7 +19,10 @@ export function AndroidFreezeNotice() {
       pulsePending = true;
       // A hung JS loop simply stops invoking this callback. The Android
       // daemon then records which side (UI/renderer) became unresponsive.
-      void bounded(uiFreeze.pulse(), 1600, "WebView heartbeat")
+      // A JS deadline does not cancel a queued native call. Keep the
+      // lease until the actual reply/rejection, not a wrapper timeout.
+      // The independent native watchdog still applies its own deadlines.
+      void Promise.resolve().then(() => live ? uiFreeze.pulse() : undefined)
         .catch(() => undefined)
         .finally(() => { pulsePending = false; });
     };

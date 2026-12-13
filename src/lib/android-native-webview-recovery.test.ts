@@ -58,10 +58,31 @@ describe("Android native recovery for unresponsive or dead WebView renderer", ()
   it("measures available Android RAM and WebView version without accessing user content", () => {
     expect(monitor).toContain("getMemoryInfo(memory)");
     expect(monitor).toContain("WebView.getCurrentWebViewPackage()");
-    expect(monitor).toContain("environmentEvidence()");
+    expect(monitor).toContain("environmentEvidence(Context app)");
     expect(monitor).not.toContain("getExternalStorageDirectory(");
   });
 
+  it("keeps freeze report I/O and system-service sampling off the watchdog scheduler", () => {
+    const check = monitor.slice(monitor.indexOf("private static void check(long epoch)"), monitor.indexOf("public static synchronized void stop()"));
+    expect(check).not.toContain("environmentEvidence(");
+    expect(check).not.toContain(".commit()");
+    expect(check).toContain("persistReport(details.toString(), true)");
+    const report=monitor.slice(monitor.indexOf("private static synchronized void persistReport(String report, boolean"),monitor.indexOf("private static void checkRendererIndependently"));
+    expect(report.indexOf('Log.e("MultiCamUiFreeze", report)')).toBeLessThan(report.indexOf("REPORT_WRITER.execute"));
+    expect(report.indexOf("writeReport(ctx, report, recordedAt)")).toBeLessThan(report.indexOf("environmentEvidence(ctx)"));
+    expect(report).toContain("ENVIRONMENT_WORKER.execute");
+    expect(report).toContain("if (sequence != reportSequence.get()) return;");
+    expect(report).toContain("prefs.getLong(RECORDED_AT, -1L) != recordedAt");
+    expect(report.split("synchronized (REPORT_STORAGE_LOCK)").length).toBe(3);
+    const clear=monitor.slice(monitor.indexOf("static void clearSavedReport"),monitor.indexOf("private static synchronized void persistReport"));
+    expect(clear).toContain("synchronized (REPORT_STORAGE_LOCK)");
+    expect(clear.indexOf("reportSequence.incrementAndGet()")).toBeLessThan(clear.indexOf(".remove(REPORT)"));
+    expect(readFileSync("android/app/src/main/java/app/lovable/multicampov/UiFreezePlugin.java","utf8")).toContain("UiFreezeMonitor.clearSavedReport(app)");
+    expect(monitor).toContain('reportExecutor("multicam-freeze-report-writer", 2)');
+    expect(monitor).toContain('reportExecutor("multicam-freeze-environment", 1)');
+    expect(monitor).toContain("new java.util.concurrent.ArrayBlockingQueue<Runnable>(capacity)");
+    expect(monitor).toContain("new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()");
+  });
   it("does not synchronously persist native capture failure audit from Service MAIN", () => {
     expect(capture).toContain("NativeCaptureAuditStore.append(auditContext, status(auditContext))");
     const start = capture.indexOf('Android отказал в запуске службы камеры');

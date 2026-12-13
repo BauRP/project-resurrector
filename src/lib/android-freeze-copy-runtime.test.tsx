@@ -38,6 +38,30 @@ async function showReport() {
 }
 
 describe("Android freeze report remains usable after WebView stall", () => {
+  it("never stacks heartbeat calls behind an unanswered native bridge request", async () => {
+    vi.useFakeTimers();
+    mocks.read.mockResolvedValue({report:"",recordedAt:0});
+    let finish!: () => void;
+    mocks.pulse.mockImplementationOnce(() => new Promise<void>(resolve => { finish=resolve; }))
+      .mockResolvedValue(undefined);
+    const view=render(<AndroidFreezeNotice />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(mocks.pulse).toHaveBeenCalledOnce();
+    await act(async () => { finish(); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(mocks.pulse).toHaveBeenCalledTimes(2);
+    view.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(mocks.pulse).toHaveBeenCalledTimes(2);
+  });
+  it("resumes heartbeat after native rejection rather than getting permanently stuck", async () => {
+    vi.useFakeTimers();
+    mocks.read.mockResolvedValue({report:"",recordedAt:0});
+    mocks.pulse.mockRejectedValueOnce(new Error("bridge unavailable")).mockResolvedValue(undefined);
+    render(<AndroidFreezeNotice />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(mocks.pulse).toHaveBeenCalledTimes(2);
+  });
   it("uses Android clipboard asynchronously and does not remove original report", async () => {
     mocks.copyReport.mockResolvedValue(undefined);
     await showReport();

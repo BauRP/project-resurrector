@@ -52,7 +52,25 @@ public final class UiFreezeMonitor {
     private static final AtomicBoolean rendererUnresponsiveRecorded = new AtomicBoolean();
     private static volatile String rendererLastEvidence = "";
     private static ScheduledExecutorService worker;
-    private static Context context;
+    private static volatile Context context;
+    // The watchdog, primary report writer and optional system-service
+    // sampler must not wait for each other. Keep the most recent queued
+    // work during a stalled disk or Binder call; log every primary report.
+    private static final AtomicLong reportSequence = new AtomicLong();
+    private static final Object REPORT_STORAGE_LOCK = new Object();
+    private static final java.util.concurrent.ThreadPoolExecutor REPORT_WRITER =
+        reportExecutor("multicam-freeze-report-writer", 2);
+    private static final java.util.concurrent.ThreadPoolExecutor ENVIRONMENT_WORKER =
+        reportExecutor("multicam-freeze-environment", 1);
+
+    private static java.util.concurrent.ThreadPoolExecutor reportExecutor(String name, int capacity) {
+        return new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<Runnable>(capacity), r -> {
+                Thread thread = new Thread(r, name);
+                thread.setDaemon(true);
+                return thread;
+            }, new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+    }
     private static volatile java.lang.ref.WeakReference<Runnable> webViewRecoveryListener =
         new java.lang.ref.WeakReference<>(null);
     private static volatile java.lang.ref.WeakReference<Runnable> webViewResponsiveListener =
@@ -212,10 +230,9 @@ public final class UiFreezeMonitor {
      * All system-service queries run on the independent monitor thread.
      * Never include camera media, clip names, device identifiers or user data.
      */
-    private static String environmentEvidence() {
+    private static String environmentEvidence(Context app) {
         StringBuilder info = new StringBuilder();
         try {
-            Context app = context;
             android.app.ActivityManager manager = app == null ? null :
                 (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
             if (manager != null) {
@@ -252,13 +269,71 @@ public final class UiFreezeMonitor {
     }
 
     private static void persistReport(String report) {
-        Context ctx = context;
-        if (ctx == null) return;
+        persistReport(report, false);
+    }
+
+    private static void writeReport(Context ctx, String report, long recordedAt) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(REPORT, report.length() > 4096 ? report.substring(0, 4096) : report)
-            .putLong(RECORDED_AT, System.currentTimeMillis())
+            .putLong(RECORDED_AT, recordedAt)
             .commit();
+    }
+
+    /** Called on the plugin's background clear thread, never on MAIN. */
+    static void clearSavedReport(Context ctx) {
+        synchronized (REPORT_STORAGE_LOCK) {
+            // Cancel pending older primary/enrichment writes. A later actual
+            // freeze obtains a fresh sequence and remains reportable.
+            reportSequence.incrementAndGet();
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(REPORT).remove(RECORDED_AT).apply();
+        }
+    }
+
+    private static synchronized void persistReport(String report, boolean includeEnvironment) {
+        // Log the actual stack/action BEFORE any potentially blocking I/O.
+        // The live host watcher can preserve it even if Android disappears.
         Log.e("MultiCamUiFreeze", report);
+        final Context ctx = context;
+        if (ctx == null) return;
+        final long recordedAt = System.currentTimeMillis();
+        final long sequence = reportSequence.incrementAndGet();
+        REPORT_WRITER.execute(() -> {
+            try {
+                synchronized (REPORT_STORAGE_LOCK) {
+                    if (sequence != reportSequence.get()) return;
+                    writeReport(ctx, report, recordedAt);
+                }
+            } catch (RuntimeException error) {
+                Log.w("MultiCamUiFreeze", "Freeze report writer unavailable", error);
+            }
+        });
+        if (!includeEnvironment) return;
+        ENVIRONMENT_WORKER.execute(() -> {
+            if (sequence != reportSequence.get()) return;
+            String environment = environmentEvidence(ctx);
+            if (environment.isEmpty()) return;
+            Log.e("MultiCamUiFreeze", "Freeze environment (sampled after event):" + environment);
+            if (sequence != reportSequence.get()) return;
+            REPORT_WRITER.execute(() -> {
+                if (sequence != reportSequence.get()) return;
+                try {
+                    // Do not restore a report that the user already cleared,
+                    // nor overwrite a newer failure with a late Binder result.
+                    synchronized (REPORT_STORAGE_LOCK) {
+                        if (sequence != reportSequence.get()) return;
+                        android.content.SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                        if (prefs.getLong(RECORDED_AT, -1L) != recordedAt ||
+                            !prefs.getString(REPORT, "").equals(report.length() > 4096 ? report.substring(0, 4096) : report)) return;
+                        int limit = Math.max(0, 4096 - environment.length());
+                        String primary = report.length() > limit ? report.substring(0, limit) : report;
+                        writeReport(ctx, primary + environment, recordedAt);
+                    }
+                } catch (RuntimeException error) {
+                    Log.w("MultiCamUiFreeze", "Freeze environment writer unavailable", error);
+                }
+            });
+        });
     }
 
     private static void checkRendererIndependently(long now) {
@@ -343,8 +418,8 @@ public final class UiFreezeMonitor {
                         webDelay + " ms; Android MAIN alive. Independent renderer callback " +
                         (rendererProbeAnswered ? "responded" : "has not replied recently") +
                         ". Last renderer evidence: " + rendererLastEvidence +
-                        actionContext(now) + environmentEvidence() +
-                        " No app functions or camera operation were stopped.");
+                        actionContext(now) +
+                        " No app functions or camera operation were stopped.", true);
                 }
                 if (webDelay >= WEBVIEW_THRESHOLD_MS &&
                     webViewCaptured.compareAndSet(false, true)) {
@@ -374,8 +449,8 @@ public final class UiFreezeMonitor {
                         webDelay + " ms while Android main thread remains responsive. " +
                         diagnosis + " Independent renderer evidence: " +
                         rendererLastEvidence + ". This report does not identify a confirmed culprit." +
-                        actionContext(now) + environmentEvidence() +
-                        " Capture logcat for more detail.");
+                        actionContext(now) +
+                        " Capture logcat for more detail.", true);
                 }
                 return;
             }
@@ -384,13 +459,13 @@ public final class UiFreezeMonitor {
             StringBuilder details = new StringBuilder();
             details.append("MULTI-CAM POV: Android UI thread blocked for ")
                 .append(blockedFor).append(" ms")
-                .append(actionContext(now)).append(environmentEvidence());
+                .append(actionContext(now));
             int limit = Math.min(stack.length, 28);
             for (int i = 0; i < limit; i++) {
                 details.append("\n").append(stack[i].toString());
             }
-            // SharedPreferences persistence is done on the worker, never UI.
-            persistReport(details.toString());
+            // Log and enqueue the stack before optional Binder queries.
+            persistReport(details.toString(), true);
         } catch (Exception e) {
             Log.w("MultiCamUiFreeze", "Failed to capture UI stall", e);
         }

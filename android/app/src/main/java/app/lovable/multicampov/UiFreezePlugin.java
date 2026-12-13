@@ -171,9 +171,7 @@ public class UiFreezePlugin extends Plugin {
         Context app = getContext().getApplicationContext();
         new Thread(() -> {
             try {
-                app.getSharedPreferences(UiFreezeMonitor.PREFS, Context.MODE_PRIVATE)
-                    .edit().remove(UiFreezeMonitor.REPORT)
-                    .remove(UiFreezeMonitor.RECORDED_AT).apply();
+                UiFreezeMonitor.clearSavedReport(app);
                 call.resolve();
             } catch (Exception error) {
                 call.reject("Не удалось закрыть отчёт: " + error.getMessage());

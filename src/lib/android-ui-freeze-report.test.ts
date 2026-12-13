@@ -26,7 +26,8 @@ describe("Android freezes leave evidence without disabling features", () => {
     expect(notice).toContain('bounded(uiFreeze.read(), 1500');
     expect(notice).toContain("navigator.clipboard?.writeText");
     expect(notice).toContain('window.setInterval(heartbeat, 2000)');
-    expect(notice).toContain('bounded(uiFreeze.pulse(), 1600');
+    expect(notice).toContain('Promise.resolve().then(() => live ? uiFreeze.pulse() : undefined)');
+    expect(notice).not.toContain('bounded(uiFreeze.pulse()');
     const settings = readFileSync("src/components/multicam/SettingsTab.tsx", "utf8");
     const plugin = readFileSync("android/app/src/main/java/app/lovable/multicampov/UiFreezePlugin.java", "utf8");
     const trace = readFileSync("src/lib/freeze-action-trace.ts", "utf8");
