@@ -24,7 +24,9 @@ if [[ "${MULTICAM_EMULATOR_RESOLUTION:-full}" == "compact" ]]; then
 fi
 HOST_FILE="$GITHUB_WORKSPACE/android-freeze-host-${ATTEMPT}.txt"
 {
-  echo "===== Host and emulator before test, attempt $ATTEMPT; mode=$SMOKE_MODE ====="
+  echo "===== Host and emulator before test, attempt $ATTEMPT; mode=$SMOKE_MODE; configured guest cores=${MULTICAM_EMULATOR_CORES:-unknown} ====="
+  echo "Host logical CPUs: $(nproc)"
+  timeout 5 adb shell getconf _NPROCESSORS_ONLN || true
   date -u
   uname -a
   free -m
@@ -53,7 +55,11 @@ QEMU_HEALTH_FILE="$GITHUB_WORKSPACE/android-freeze-qemu-health-${ATTEMPT}.txt"
       awk '$2 ~ /^qemu-system-x86/ { print }' || true
     # Record host pressure while QEMU still exists.
     awk '/^MemAvailable:|^SwapFree:/ {print}' /proc/meminfo || true
+    if [[ -r /proc/pressure/cpu ]]; then cat /proc/pressure/cpu; fi
     for qemu_pid in $(pgrep -f '[q]emu-system-x86_64' || true); do
+      # Host-only thread states help identify a silent guest without
+      # adding more ADB/Binder requests to an already blocked Android.
+      ps -L -p "$qemu_pid" -o tid=,comm=,stat=,wchan:24=,%cpu= 2>/dev/null || true
       cgroup_path="$(awk -F: '$1=="0" {print $3; exit}' "/proc/$qemu_pid/cgroup" 2>/dev/null || true)"
       if [[ -n "$cgroup_path" && -r "/sys/fs/cgroup$cgroup_path/memory.events" ]]; then
         echo "QEMU PID $qemu_pid cgroup memory.events"
@@ -119,6 +125,14 @@ EVIDENCE="$GITHUB_WORKSPACE/android-freeze-attempt-$ATTEMPT"
 mkdir -p "$EVIDENCE"
 if [[ -d "$RESULTS" ]]; then cp -a "$RESULTS" "$EVIDENCE/results"; fi
 if [[ -d "$REPORTS" ]]; then cp -a "$REPORTS" "$EVIDENCE/reports"; fi
+# A zero Gradle exit alone is not evidence that every required scenario ran.
+# Never combine attempts or convert missing/skipped/failed XML into success.
+if python3 "$GITHUB_WORKSPACE/scripts/android-freeze-result.py" "$RESULTS" "$SMOKE_MODE" > "$EVIDENCE/summary.json"; then
+  cat "$EVIDENCE/summary.json"
+else
+  cat "$EVIDENCE/summary.json"
+  if [[ "$result" -eq 0 ]]; then result=1; fi
+fi
 echo "===== Instrumentation evidence (exit: $result, attempt $ATTEMPT) ====="
 (find "$GITHUB_WORKSPACE/android/app/build/outputs/androidTest-results" \
      "$GITHUB_WORKSPACE/android/app/build/reports/androidTests" \

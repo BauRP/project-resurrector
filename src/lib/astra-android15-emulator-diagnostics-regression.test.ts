@@ -71,6 +71,20 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(runner).toContain('cp -a "$RESULTS" "$EVIDENCE/results"');
     expect(workflow).toContain("android-freeze-attempt-*/");
   });
+  it("counts only actual unique completed emulator scenarios and rejects incomplete successes", () => {
+    const output = execFileSync("python3", ["scripts/host-tests/android-freeze-result-test.py"], {encoding:"utf8", timeout:15000});
+    expect(typeof output).toBe("string");
+    const parser = readFileSync("scripts/android-freeze-result.py","utf8");
+    const methods = [...test.matchAll(/@Test\s+public void (\w+)/g)].map(match=>match[1]);
+    expect(methods).toHaveLength(11);
+    for (const method of methods) expect(parser).toContain('"'+method+'"');
+    const runner = readFileSync("scripts/run-android-freeze-test.sh","utf8");
+    expect(runner).toContain('if [[ "$result" -eq 0 ]]; then result=1; fi');
+    expect(runner).toContain('> "$EVIDENCE/summary.json"');
+    const retry = workflow.slice(workflow.indexOf("Retry infrastructure-disconnected emulator once"));
+    expect(workflow.slice(0,workflow.indexOf("Retry infrastructure-disconnected emulator once"))).toContain("cores: 4");
+    expect(retry).toContain("cores: ${{ matrix.gpu == 'swiftshader' && 2 || 4 }}");
+  });
   it("releases debug-only WebView GPU surface before the full app starts", () => {
     expect(baseline).toContain("retiring.stopLoading()");
     expect(baseline).toContain("((ViewGroup) parent).removeView(retiring)");

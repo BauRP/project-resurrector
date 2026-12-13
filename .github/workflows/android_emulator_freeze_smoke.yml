@@ -139,6 +139,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           MULTICAM_SMOKE_ATTEMPT: "1"
+          MULTICAM_EMULATOR_CORES: "4"
           MULTICAM_EMULATOR_RESOLUTION: ${{ matrix.resolution }}
           MULTICAM_SMOKE_MODE: ${{ matrix.mode }}
         with:
@@ -163,6 +164,10 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           MULTICAM_SMOKE_ATTEMPT: "2"
+          # Four guest vCPUs on a four-core hosted runner compete with
+          # software GPU threads. Only the existing infrastructure retry
+          # changes CPU allocation; initial profiles and all assertions remain.
+          MULTICAM_EMULATOR_CORES: ${{ matrix.gpu == 'swiftshader' && '2' || '4' }}
           MULTICAM_EMULATOR_RESOLUTION: ${{ matrix.resolution }}
           MULTICAM_SMOKE_MODE: ${{ matrix.mode }}
         with:
@@ -172,7 +177,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
-          cores: 4
+          cores: ${{ matrix.gpu == 'swiftshader' && 2 || 4 }}
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -accel on
           script: bash "$GITHUB_WORKSPACE/scripts/run-android-freeze-test.sh"
@@ -202,5 +207,6 @@ jobs:
             android-freeze-renderer-stacks-*.txt
             android-freeze-stack-watcher-*.txt
             android-freeze-qemu-health-*.txt
+            android-freeze-emulator-shutdown-*.txt
             android-freeze-attempt-*/
             android-emulator-infra-lost.txt
