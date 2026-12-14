@@ -8,7 +8,6 @@ import { acquireWebViewPreviewWithNativeGuard, NativeCameraBusyError } from "@/l
 import { RecordingChunkSpool } from "@/lib/recording-chunk-spool";
 import { recordingInputLostReason } from "@/lib/recording-finalization";
 import { markUnfinishedCapture, clearUnfinishedCapture } from "@/lib/capture-interruption";
-import { probeStoredClipCheckpoints } from "@/lib/clip-checkpoints";
 import { getActiveFoldBaseline } from "@/lib/fold-recording-evidence";
 import { CaptureDurationClock } from "@/lib/recording-duration";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -30,7 +29,6 @@ import { createLimiter } from "@/lib/audio-limiter";
 import { cameraController, focusPointInVideoPreview, focusSupport } from "@/lib/camera-controller";
 import { saveRecordedClip } from "@/lib/clip-persistence";
 import { canPublishCaptureStatus, createRecorderStartGuard, createRecordingStopGuard, planRecordingFinalization } from "@/lib/recording-finalization";
-import { verifyStoredClipPlayback, sampleStoredClipDisplayedFps, assessSavedVideoDuration } from "@/lib/clip-playback";
 import { isCameraSwitchBlocked } from "@/lib/camera-device-switch";
 import { ForegroundReturnEpoch, backgroundCaptureAction, bindCameraLifecycleEvents } from "@/lib/camera-foreground-recovery";
 import { CameraHotplugGeneration, confirmSelectedCameraRemoved, verifyCameraPresence,
@@ -778,7 +776,11 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
             captureSaveError: (plan.incomplete ? plan.message + " " : "") +
               "Видео сохранено. Проверяю воспроизведение…" });
           window.dispatchEvent(new Event("multicam-clips-changed"));
-          void verifyStoredClipPlayback(clipId).then(evidence => {
+          // Do not evaluate the video verification graph on an idle camera.
+          // The clip is already durable; a failed lazy import is handled by
+          // the same verification error path, never by the save-failure path.
+          void import("@/lib/clip-playback").then(async ({verifyStoredClipPlayback, sampleStoredClipDisplayedFps, assessSavedVideoDuration}) => {
+            const evidence = await verifyStoredClipPlayback(clipId);
             const durationEvidence = assessSavedVideoDuration(elapsedMs, evidence.durationSeconds);
             // Do not leave a materially shortened recording marked as
             // successfully verified merely because its first frame decoded.
@@ -792,7 +794,8 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
                 "Клип сохранён; первый кадр декодирован. " + durationEvidence.message + " " +
                 (sample.approximateFps !== null ? "Оценка показанных кадров: " + sample.approximateFps + " FPS. " : "Оценка FPS недоступна. ") +
                 "Проверяю последующие участки файла…" });
-              void probeStoredClipCheckpoints(clipId, evidence.durationSeconds).then(checks => {
+              void import("@/lib/clip-checkpoints").then(({probeStoredClipCheckpoints}) =>
+                probeStoredClipCheckpoints(clipId, evidence.durationSeconds)).then(checks => {
                 updateCurrentSession({ captureSaveError: (plan.incomplete ? plan.message + " " : "") +
                   durationEvidence.message + " " + checks.message +
                   " FPS кодека, HDR, EIS/OIS и полная непрерывность не подтверждены." });

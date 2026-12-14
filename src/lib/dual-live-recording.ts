@@ -1,9 +1,7 @@
 import { recordingInputLostReason } from "./recording-finalization";
 import { RecordingChunkSpool } from "./recording-chunk-spool";
-import { probeVideoBlobCheckpoints } from "./clip-checkpoints";
 import { getActiveFoldBaseline } from "./fold-recording-evidence";
 import { readPersistedClip, saveRecordedClipsAtomically, type RecordedClip } from "./clip-persistence";
-import { assessSavedVideoDuration, verifyDecodedVideoBlob } from "./clip-playback";
 import { FOLD_EVENT, appendFoldTransition, normalizeFoldTransition, type FoldTransitionEvidence } from "./fold-recording-evidence";
 
 /** The UI's recording=false may mean a recorder is still stopping or
@@ -277,6 +275,9 @@ export function startDualRecording(
     for (const clip of clips) {
       try {
         const stored = await readPersistedClip(clip.id);
+        // The dual-recording module is also used by the idle CameraTab for
+        // ownership predicates. Decoder code belongs to saved-file verification.
+        const {assessSavedVideoDuration, verifyDecodedVideoBlob} = await import("./clip-playback");
         const decoded = await verifyDecodedVideoBlob(stored.blob, undefined, 5000);
         fileDurations[clip.camera - 1] = decoded.durationSeconds;
         // The first frame was actually decoded. A failure of OPTIONAL late
@@ -284,6 +285,7 @@ export function startDualRecording(
         // was unreadable or discard a successfully persisted camera.
         // Later-frame completeness remains explicitly unverified.
         try {
+          const {probeVideoBlobCheckpoints} = await import("./clip-checkpoints");
           const laterFrames = await probeVideoBlobCheckpoints(stored.blob, decoded.durationSeconds, 4500);
           if (laterFrames.status === "sampled") sampledLaterClips++;
         } catch {
