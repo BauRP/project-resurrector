@@ -27,12 +27,14 @@ jobs:
       matrix:
         # Owner 15.12.2026: one phone-like automated Android profile.
         # API35 matches the reported MuMu Android version, NOT its WebView
-        # build or emulator engine. Keep the full eleven-scenario suite.
+        # build or emulator engine. Match the owner's new 720x1600 / 4 GB
+        # settings; 320 dpi is a proxy because the actual dpi is unknown.
+        # Keep the full eleven-scenario suite.
         # Other profiles are historical diagnostics, not release blockers.
         include:
           - api: 35
             gpu: swangle
-            resolution: full
+            resolution: mumu720
             mode: full
     steps:
       - uses: actions/checkout@v4

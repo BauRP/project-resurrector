@@ -97,7 +97,7 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     const matrix = workflow.slice(workflow.indexOf("      matrix:"), workflow.indexOf("    steps:"));
     expect(matrix.match(/- api:/g)).toHaveLength(1);
     expect(matrix).toContain("api: 35");
-    expect(matrix).toContain("gpu: swangle\n            resolution: full\n            mode: full");
+    expect(matrix).toContain("gpu: swangle\n            resolution: mumu720\n            mode: full");
     expect(matrix).not.toContain("gpu: swiftshader");
     expect(matrix).not.toContain("mode: isolated");
     expect(workflow).toContain("cancel-in-progress: true");
@@ -109,6 +109,9 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(runner).toContain("#a00ColdStartIdleThirtySecondsWithoutTouches");
     expect(runner).toContain('TEST_TARGET="$TEST_TARGET#a00ColdStartIdleThirtySecondsWithoutTouches"');
     expect(runner).toContain('case "$SMOKE_MODE" in');
+    expect(runner).toContain("timeout 12 adb shell wm size 720x1600");
+    expect(runner).toContain("timeout 12 adb shell wm density 320");
+    expect(workflow.match(/ram-size: 4096M/g)).toHaveLength(2);
     expect(runner).toContain('QEMU_HEALTH_FILE=');
     expect(runner).toContain('"$QEMU_WATCHER_PID"');
   });

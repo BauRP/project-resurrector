@@ -15,13 +15,19 @@ esac
 INFRA_MARKER="$GITHUB_WORKSPACE/android-emulator-infra-lost.txt"
 rm -f "$INFRA_MARKER"
 LOG_FILE="$GITHUB_WORKSPACE/android-freeze-emulator-logcat-${ATTEMPT}.txt"
-# Only the separately labelled compact comparison changes emulator pixels.
-# It does not alter application rendering, WebView flags or Android features.
-# All existing full-resolution tests remain mandatory.
-if [[ "${MULTICAM_EMULATOR_RESOLUTION:-full}" == "compact" ]]; then
-  timeout 12 adb shell wm size 540x1200
-  timeout 12 adb shell wm density 240
-fi
+# Match the owner's current MuMu framebuffer in the sole regular profile.
+# The real DPI is unknown; 320 is an explicit phone-layout proxy, not a
+# measurement of MuMu. Historic compact/full options remain runnable.
+case "${MULTICAM_EMULATOR_RESOLUTION:-full}" in
+  mumu720)
+    timeout 12 adb shell wm size 720x1600
+    timeout 12 adb shell wm density 320 ;;
+  compact)
+    timeout 12 adb shell wm size 540x1200
+    timeout 12 adb shell wm density 240 ;;
+  full) ;;
+  *) echo "Unknown emulator resolution" >&2; exit 2 ;;
+esac
 HOST_FILE="$GITHUB_WORKSPACE/android-freeze-host-${ATTEMPT}.txt"
 {
   echo "===== Host and emulator before test, attempt $ATTEMPT; mode=$SMOKE_MODE; configured guest cores=${MULTICAM_EMULATOR_CORES:-unknown} ====="

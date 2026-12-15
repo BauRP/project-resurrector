@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import QRCode from "qrcode";
-import jsQR from "jsqr";
 import { ChevronLeft, Hash, LogOut, QrCode, ScanLine, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mesh } from "@/lib/mesh";
@@ -131,6 +129,9 @@ function QrFlow() {
   }; }, []);
   const current = (id: number) => alive.current && id === operation.current;
   const show = async (c: string, a: string[], id: number) => {
+    // Compile the encoder only for an explicit QR operation, not app startup.
+    const { default: QRCode } = await bounded(import("qrcode"), 4000, "QR encoder");
+    if (!current(id)) return;
     const image = await retry(() => bounded(QRCode.toDataURL(c, { errorCorrectionLevel: "L", margin: 1, width: 480 }), 4000, "QR generation"));
     if (current(id)) { setCode(c); setAddresses(a); setQr(image); setPhase("show"); }
   };
@@ -197,7 +198,11 @@ function Scanner({ label, onCode }: { label: string; onCode: (code: string) => v
       },isNative()?()=>nativeCapture.status():null,
       {preempt:false,isCurrent:()=>alive});
     };
-    void acquireQr().then(st=>{
+    // Load the decoder BEFORE requesting camera ownership. A closed dialog
+    // or failed import must never start a late camera permission request.
+    void bounded(import("jsqr"),4000,"QR decoder").then(async ({default:jsQR})=>{
+      if(!alive)return;
+      const st=await acquireQr();
       if(!alive){release();return;}
       if(!st.getVideoTracks().some(track=>track.readyState==="live")){
         setBlocked(true);release();return;

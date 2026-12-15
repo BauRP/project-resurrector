@@ -40,6 +40,28 @@ describe("Astra cold Android start stages heavy camera module after WindowManage
     expect(dual.indexOf('await import("./clip-checkpoints")')).toBeGreaterThan(dual.indexOf("await verifyDecodedVideoBlob(stored.blob"));
     expect(dual).toContain("playable.push(clip)");
   });
+  it("keeps native heavy tabs behind the cached capability restore, not a GPU callback", () => {
+    const app = readFileSync("src/components/multicam/MulticamApp.tsx","utf8");
+    const splash = readFileSync("src/components/multicam/SplashScreen.tsx","utf8");
+    expect(app).toContain("nativeWebView && !ready ? null : tab");
+    expect(app).toContain("!ready && <SplashScreen onDone={onProbed}");
+    expect(app).toContain("<AndroidFreezeNotice />");
+    expect(splash).toContain("loadMatrix() ?? emptyCapabilityMatrix(");
+    expect(splash).not.toContain("probeDeviceSafe(");
+  });
+  it("does not compile QR libraries at startup or acquire camera after decoder cancellation", () => {
+    const modal = readFileSync("src/components/multicam/ConnectModal.tsx","utf8");
+    expect(modal.split("\n").filter(line => /^import\s/.test(line)).join("\n")).not.toMatch(/from "(qrcode|jsqr)"/);
+    const encoder = modal.indexOf('bounded(import("qrcode"), 4000');
+    const scanner = modal.slice(modal.indexOf("function Scanner("));
+    const decoder = scanner.indexOf('bounded(import("jsqr"),4000');
+    expect(encoder).toBeGreaterThan(-1);
+    expect(modal.indexOf("if (!current(id)) return;",encoder)).toBeLessThan(modal.indexOf("QRCode.toDataURL",encoder));
+    expect(decoder).toBeGreaterThan(-1);
+    expect(scanner.slice(decoder)).toContain("if(!alive)return;\n      const st=await acquireQr();");
+    expect(scanner).toContain("{preempt:false,isCurrent:()=>alive}");
+    expect(scanner).toContain("return ()=>{alive=false;release();};");
+  });
   it("does not postpone camera UI in regular browser previews", () => {
     expect(camera).toContain("useState(() => !isNative())");
   });
