@@ -1,12 +1,15 @@
 // Serverless P2P mesh: WebRTC data channels with QR/copy-paste signaling (LAN, no internet),
 // plus BroadcastChannel sessions for windows/tabs on the same device (numeric ID).
 import { bounded } from "./async";
+import { createBoundedRead } from "./single-flight";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 interface NativeDeviceMetrics {
   read(): Promise<{battery: number | null; storageMB: number | null}>;
 }
 const androidMetrics = registerPlugin<NativeDeviceMetrics>("DeviceMetrics");
+// Shared across camera panels and mesh instances in the same WebView.
+const readAndroidMetrics = createBoundedRead(() => androidMetrics.read(), 1800);
 export type RemoteRecordStatus = "received" | "recording" | "stopping" | "saved" | "error";
 export interface PeerInfo {
   id: string; name: string; battery: number | null; storageMB: number | null;
@@ -133,6 +136,12 @@ export class Mesh {
   private snapshot: PeerInfo[] = [];
   private timer: number | null = null;
   private telemetryPromise: Promise<{ battery: number | null; storageMB: number | null }> | null = null;
+  private readonly readBattery = createBoundedRead(() => {
+    const getBattery = (navigator as Navigator & { getBattery?: () => Promise<{level:number}> }).getBattery;
+    return getBattery ? getBattery.call(navigator) : Promise.resolve(null);
+  }, 750);
+  private readonly readStorage = createBoundedRead(() =>
+    navigator.storage?.estimate?.() ?? Promise.resolve(null), 750);
   localId: string | null = null;
   selfRecording = false;
 
@@ -165,8 +174,8 @@ export class Mesh {
     // On Android use native BatteryManager and StatFs, not optional Web APIs.
     // Native work runs in a dedicated Java worker; the UI never waits on it.
     if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("DeviceMetrics")) {
-      try {
-        const result = await bounded(androidMetrics.read(), 1800, "Android device metrics");
+      const result = await readAndroidMetrics();
+      if (result) {
         battery = typeof result.battery === "number" && Number.isFinite(result.battery)
           ? Math.round(Math.max(0, Math.min(100, result.battery))) : null;
         storageMB = typeof result.storageMB === "number" && Number.isFinite(result.storageMB)
@@ -174,30 +183,19 @@ export class Mesh {
         this.send({ type: "telemetry", from: this.selfId, name: this.name,
           battery, storageMB, recording: this.selfRecording });
         return {battery, storageMB};
-      } catch {
-        // The Android native metrics read failed. Preserve reporting by
-        // falling back to bounded browser Battery/Storage APIs below.
       }
+      // A failed or overdue native read still permits bounded browser fallback.
+      // Do not submit another native call until the original actually settles.
     }
     // OEM WebViews can hang getBattery()/storage.estimate() while Activity
     // changes. Telemetry must still arrive so the remote controller can
     // identify its peer; unknown metrics are valid and never fabricated.
-    try {
-      const getBattery = (navigator as Navigator & { getBattery?: () => Promise<{level:number}> }).getBattery;
-      if (getBattery) {
-        const value = await bounded(getBattery.call(navigator), 750, "Battery telemetry");
-        if (Number.isFinite(value.level))
-          battery = Math.round(Math.max(0, Math.min(1, value.level)) * 100);
-      }
-    } catch { battery = null; }
-    try {
-      const estimate = navigator.storage?.estimate?.();
-      if (estimate) {
-        const value = await bounded(estimate, 750, "Storage telemetry");
-        if (Number.isFinite(value.quota) && Number.isFinite(value.usage))
-          storageMB = Math.max(0, Math.round(((value.quota ?? 0) - (value.usage ?? 0)) / 1048576));
-      }
-    } catch { storageMB = null; }
+    const value = await this.readBattery();
+    if (value && Number.isFinite(value.level))
+      battery = Math.round(Math.max(0, Math.min(1, value.level)) * 100);
+    const estimate = await this.readStorage();
+    if (estimate && Number.isFinite(estimate.quota) && Number.isFinite(estimate.usage))
+      storageMB = Math.max(0, Math.round(((estimate.quota ?? 0) - (estimate.usage ?? 0)) / 1048576));
     this.send({ type: "telemetry", from: this.selfId, name: this.name, battery, storageMB, recording: this.selfRecording });
     return { battery, storageMB };
   }
