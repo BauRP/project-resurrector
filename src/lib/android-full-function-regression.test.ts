@@ -7,7 +7,12 @@ describe("all runtime features stay enabled while Android operations are asynchr
     expect(camera).toContain("const id = window.setInterval(poll, 5000)");
     expect(camera).not.toContain('s.role === "solo" && peers.length === 0) return');
     expect(mesh).toContain('registerPlugin<NativeDeviceMetrics>("DeviceMetrics")');
-    expect(mesh).toContain('await bounded(androidMetrics.read(), 1800');
+    const reads=readFileSync("src/lib/single-flight.ts","utf8");
+    expect(mesh).toContain("createBoundedRead(() => androidMetrics.read(), 1800)");
+    expect(mesh).toContain("const result = await readAndroidMetrics()");
+    expect(reads).toContain("const timer = setTimeout(() => finish(null), timeoutMs)");
+    expect(reads).toContain("if (active) return active;");
+    expect(reads).toContain("if (active === outcome) active = null;");
     expect(mesh).toContain("navigator.storage?.estimate?.()");
   });
   it("queries native Camera2 owner without blocking Android main thread", () => {
