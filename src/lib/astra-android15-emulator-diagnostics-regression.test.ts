@@ -83,7 +83,8 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(runner).toContain('> "$EVIDENCE/summary.json"');
     const retry = workflow.slice(workflow.indexOf("Retry infrastructure-disconnected emulator once"));
     expect(workflow.slice(0,workflow.indexOf("Retry infrastructure-disconnected emulator once"))).toContain("cores: 4");
-    expect(retry).toContain("cores: ${{ matrix.gpu == 'swiftshader' && 2 || 4 }}");
+    expect(retry).toContain("cores: 4");
+    expect(retry).toContain('MULTICAM_EMULATOR_CORES: "4"');
   });
   it("releases debug-only WebView GPU surface before the full app starts", () => {
     expect(baseline).toContain("retiring.stopLoading()");
@@ -92,19 +93,18 @@ describe("Astra Android 15 freeze smoke must distinguish renderer stalls from te
     expect(baseline.indexOf("removeView(retiring)")).toBeLessThan(baseline.indexOf("retiring.destroy()"));
     expect(test).toContain("activity instanceof MinimalWebViewActivity ? 1500 : 300");
   });
-  it("checks a smaller SwiftShader surface in addition to the original full Android 15 test", () => {
-    expect(workflow).toContain("gpu: swiftshader\n            resolution: full");
-    expect(workflow).toContain("gpu: swiftshader\n            resolution: compact");
-    expect(workflow).toContain("gpu: swangle\n            resolution: full");
+  it("runs only the owner-approved Android 15 phone-like profile with the complete suite", () => {
+    const matrix = workflow.slice(workflow.indexOf("      matrix:"), workflow.indexOf("    steps:"));
+    expect(matrix.match(/- api:/g)).toHaveLength(1);
+    expect(matrix).toContain("api: 35");
+    expect(matrix).toContain("gpu: swangle\n            resolution: full\n            mode: full");
+    expect(matrix).not.toContain("gpu: swiftshader");
+    expect(matrix).not.toContain("mode: isolated");
     expect(workflow).toContain("cancel-in-progress: true");
     expect(workflow).toContain("Retry infrastructure-disconnected emulator once");
-    expect(workflow).toContain("api: 28");
-    expect(workflow).toContain("gpu: swangle");
-    expect(workflow).toContain("mode: isolated");
-    expect(workflow).toContain("emulator_build: '15917651'");
     expect(workflow).toContain("emulator-build: ${{ matrix.emulator_build || '' }}");
-    expect(workflow).toContain("mode: full");
-    expect(workflow).toContain("MULTICAM_SMOKE_MODE: ${{ matrix.mode }}");
+    expect(workflow.match(/MULTICAM_SMOKE_MODE: \$\{\{ matrix\.mode \}\}/g)).toHaveLength(2);
+    expect(workflow.match(/emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu \$\{\{ matrix\.gpu \}\} -feature -Vulkan -accel on/g)).toHaveLength(2);
     const runner = readFileSync("scripts/run-android-freeze-test.sh", "utf8");
     expect(runner).toContain("#a00ColdStartIdleThirtySecondsWithoutTouches");
     expect(runner).toContain('TEST_TARGET="$TEST_TARGET#a00ColdStartIdleThirtySecondsWithoutTouches"');

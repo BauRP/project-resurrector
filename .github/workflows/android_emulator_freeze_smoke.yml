@@ -25,60 +25,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Android 15 ships old WebView 124 on these system images. Run the
-        # same unchanged production app on Android 16 to identify whether the
-        # failure is tied to its old Chromium compositor. Keep API35 as a
-        # strict regression check; never conceal a failure with new API.
+        # Owner 15.12.2026: one phone-like automated Android profile.
+        # API35 matches the reported MuMu Android version, NOT its WebView
+        # build or emulator engine. Keep the full eleven-scenario suite.
+        # Other profiles are historical diagnostics, not release blockers.
         include:
-          # LDPlayer report: API28 (Android 9), WebView 124 and responsive
-          # Android MAIN while Editor renderer stops answering. Test the
-          # matching Android API before any unrelated Android 15 regressions.
-          - api: 28
-            gpu: swangle
-            resolution: compact
-            mode: full
-          - api: 35
-            gpu: swiftshader
-            resolution: full
-            mode: full
-          # Diagnose whether the API35 SwiftShader full-resolution crash
-          # depends on the virtual GPU framebuffer size. This adds evidence
-          # without replacing or weakening the mandatory full-size profile.
-          - api: 35
-            gpu: swiftshader
-            resolution: compact
-            mode: full
-          # Run app cold start DIRECTLY on the unstable GPU, without a
-          # previously destroyed baseline WebView. This isolates whether
-          # renderer teardown is triggering QEMU loss. Keep all five full
-          # navigation regressions unchanged and mandatory.
-          - api: 35
-            gpu: swiftshader
-            resolution: full
-            mode: isolated
-          # July 2026 Android Emulator 37.1.11, build 15917651.
-          # A previous stable emulator is compared against the current
-          # SwiftShader failure, while the original current-version tests
-          # remain mandatory. No app or Android feature is disabled.
-          - api: 35
-            gpu: swiftshader
-            resolution: full
-            mode: isolated
-            emulator_build: '15917651'
           - api: 35
             gpu: swangle
             resolution: full
-            mode: full
-          - api: 36
-            gpu: swangle
-            resolution: full
-            mode: full
-          # An additional 540x1200 profile distinguishes an application
-          # renderer deadlock from the GitHub runner's extraordinarily slow
-          # 1080x2400 software GPU. Keep every full-resolution regression.
-          - api: 36
-            gpu: swangle
-            resolution: compact
             mode: full
     steps:
       - uses: actions/checkout@v4
@@ -153,10 +107,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -accel on
           script: bash "$GITHUB_WORKSPACE/scripts/run-android-freeze-test.sh"
-      # Prefer explicit SwiftShader over auto-selected software backends on
-      # hosted runners; disabling Vulkan removes one unstable host rendering
-      # dependency without affecting app features or device GPU capability.
-      # Retry only if the VIRTUAL DEVICE disappeared, not for a WebView assertion.
+      # Retry the SAME sole profile only after infrastructure loss.
+      # Never retry a demonstrated app assertion or switch GPU/API to get a pass.
       - name: Retry infrastructure-disconnected emulator once
         id: retry
         if: steps.initial.outcome == 'failure' && hashFiles('android-emulator-infra-lost.txt') != ''
@@ -164,10 +116,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           MULTICAM_SMOKE_ATTEMPT: "2"
-          # Four guest vCPUs on a four-core hosted runner compete with
-          # software GPU threads. Only the existing infrastructure retry
-          # changes CPU allocation; initial profiles and all assertions remain.
-          MULTICAM_EMULATOR_CORES: ${{ matrix.gpu == 'swiftshader' && '2' || '4' }}
+          MULTICAM_EMULATOR_CORES: "4"
           MULTICAM_EMULATOR_RESOLUTION: ${{ matrix.resolution }}
           MULTICAM_SMOKE_MODE: ${{ matrix.mode }}
         with:
@@ -177,7 +126,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
-          cores: ${{ matrix.gpu == 'swiftshader' && 2 || 4 }}
+          cores: 4
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -accel on
           script: bash "$GITHUB_WORKSPACE/scripts/run-android-freeze-test.sh"
