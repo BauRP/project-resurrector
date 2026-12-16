@@ -16,6 +16,9 @@
 
 Короткие имена TS/TSX в таблице относятся к src/lib или src/components/multicam согласно типу модуля; Java — android/app/src/main/java/app/lovable/multicampov/. Проверять конкретный путь по дереву, не выдумывать новый файл. Подробные карты старых C/F требований также сохранены в AGENTS2 (исторические §4–5) и PROGRESS (§6).
 
+### Пакет 211 — Android SDK 37 signer-output compatibility
+Real #2092 apksigner 37.0.0 verified the V2 signature and printed "V2 Signer: certificate SHA-256 digest", not the legacy "Signer #1" label. The debug verifier now supports both labels and scheme-specific records, requires exactly one reported signer, matches every recognized certificate digest to Gradle's fingerprint and rejects duplicates, unknown certificate rows and wrong indices. Real report/signature/badging evidence captured in a regression fixture; 24/24 self-tests pass. Actual cryptographic apksigner invocation and publishing gates remain mandatory.
+
 ### Пакет 210 — verified debug signer and explicit APK delivery failures
 The debug assemble records the actual Gradle :app:signingReport; the verifier compares the unique debug variant SHA-256 fingerprint to the cryptographically verified single APK signer, normalizes case/colons, and checks app ID/version/minSdk/launcher. Select a real executable SDK apksigner and aapt/aapt2 pair (follow symlinks); tee tool output and report explicit failure messages. Release asset must be uploaded with exact size and digest; if digest is absent, re-download and compare bytes. Existing unsigned-official-release gate, artifact-first delivery, exact tag and no-overwrite rules remain. Fixture tests reject wrong identity, multiple/wrong signer and malformed metadata; CI pending.
 

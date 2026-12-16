@@ -1,5 +1,25 @@
 import { readFileSync } from "node:fs";
 
+function verifiedSignerFingerprint(signature,expected){
+ const require=(condition,message)=>{if(!condition)throw new Error(message);};
+ const normalize=(value)=>{const digest=value.trim().replace(/:/g,"").toLowerCase();require(/^[0-9a-f]{64}$/.test(digest),"Invalid SHA-256 fingerprint");return digest;};
+ const lines=signature.replace(/\r/g,"");
+ const counts=[...lines.matchAll(/^[ \t]*Number of signers:[ \t]*(\d+)[ \t]*$/gm)];
+ require(counts.length===1&&counts[0][1]==="1","APK must have exactly one verified signer");
+ const records=[...lines.matchAll(/^[ \t]*(Signer #(\d+)|V(?:1|2|3(?:\.[12])?|4) Signer(?: #(\d+))?):?[ \t]+certificate SHA-256 digest:[ \t]*([^\n]+)$/gm)];
+ require(records.length>0,"No recognized APK signing certificate fingerprint");
+ const labels=new Set();
+ for(const record of records){
+  const label=record[1].replace(/ #1$/,"");
+  require((record[2]===undefined||record[2]==="1")&&(record[3]===undefined||record[3]==="1"),"Unexpected APK signer index");
+  require(!labels.has(label),"Duplicate APK signer certificate record");labels.add(label);
+  require(normalize(record[4])===expected,"APK certificate differs from actual Gradle debug signer");
+ }
+ const allCertificateLines=lines.split("\n").filter(line=>/certificate SHA-256 digest:/i.test(line));
+ require(allCertificateLines.length===records.length,"Unrecognized APK signing certificate record");
+ return expected;
+}
+
 function verifyApkIdentity(report,signature,badging,appId,version){
  const require=(condition,message)=>{if(!condition)throw new Error(message);};
  const normalize=(value)=>{const digest=value.trim().replace(/:/g,"").toLowerCase();require(/^[0-9a-f]{64}$/.test(digest),"Invalid SHA-256 fingerprint");return digest;};
@@ -13,12 +33,7 @@ function verifyApkIdentity(report,signature,badging,appId,version){
  const expectedRows=[...block.matchAll(/^[ \t]*SHA-256:[ \t]*([^\r\n]+)$/gm)];
  require(expectedRows.length===1,"Gradle debug certificate fingerprint missing or ambiguous");
  const expected=normalize(expectedRows[0][1]);
- const actualRows=[...signature.replace(/\r/g,"").matchAll(/^[ \t]*Signer #(\d+) certificate SHA-256 digest:[ \t]*([^\r\n]+)$/gm)];
- require(actualRows.length===1&&actualRows[0][1]==="1","APK must have exactly one verified signing certificate");
- const actual=normalize(actualRows[0][2]);
- require(actual===expected,"APK certificate differs from actual Gradle debug signer");
- const counts=[...signature.matchAll(/^[ \t]*Number of signers:[ \t]*(\d+)[ \t]*\r?$/gm)];
- require(counts.length<=1&&(counts.length===0||counts[0][1]==="1"),"Unexpected APK signer count");
+ const actual=verifiedSignerFingerprint(signature,expected);
  const rows=badging.replace(/\r/g,"").split("\n");
  const pkg=rows.filter(line=>line.startsWith("package:"));
  require(pkg.length===1,"APK package metadata missing or ambiguous");
@@ -52,6 +67,21 @@ function selfTest(){
  negative(report,signature,metadata.replace(id,"other.app"));
  negative(report,signature,metadata.replace("sdkVersion:'24'","sdkVersion:'25'"));
  negative(report,signature,metadata.replace(".MainActivity",".OtherActivity"));
+
+ // Relevant actual report, signature and metadata lines from run #2092, SDK 37.0.0.
+ const actualReport="Variant: debug\nConfig: debug\nStore: /home/runner/.config/.android/debug.keystore\nAlias: AndroidDebugKey\nMD5: 93:BD:98:44:A5:77:A3:13:9F:23:13:1B:53:E5:87:B1\nSHA1: 5D:6B:95:C2:76:31:D7:6A:7C:EE:F1:D5:02:26:9E:0F:40:70:6E:9A\nSHA-256: 19:1B:14:6F:EC:B0:64:84:67:D1:C5:23:2F:6D:B4:60:81:F6:16:C8:B5:38:CE:7D:B7:BE:4E:31:FB:DB:14:C6\nValid until: Friday, December 8, 2056\n----------";
+ const actualSignature="Verifies\nVerified using v1 scheme (JAR signing): false\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): false\nVerified using v3.1 scheme (APK Signature Scheme v3.1): false\nVerified using v3.2 scheme (APK Signature Scheme v3.2): false\nVerified using v4 scheme (APK Signature Scheme v4): false\nVerified for SourceStamp: false\nNumber of signers: 1\nV2 Signer: certificate DN: C=US, O=Android, CN=Android Debug\nV2 Signer: certificate SHA-256 digest: 191b146fecb0648467d1c5232f6db46081f616c8b538ce7db7be4e31fbdb14c6\nV2 Signer: certificate SHA-1 digest: 5d6b95c27631d76a7ceef1d502269e0f40706e9a\nV2 Signer: certificate MD5 digest: 93bd9844a577a3139f23131b53e587b1\nV2 Signer: key algorithm: RSA\nV2 Signer: key size (bits): 2048\nV2 Signer: public key SHA-256 digest: 1c93966ede5cf14dfbcdb4ebf0888acade1003d24067400093b2ff6e55b89888\nV2 Signer: public key SHA-1 digest: 71d33048e152af4bd7e24e141d90050c7d19b5cf\nV2 Signer: public key MD5 digest: 417836ac4f9e8fa4c51fedbdf0ea1e4d";
+ const actualBadging="package: name='app.lovable.multicampov' versionCode='2092' versionName='1.0.2092' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'\nsdkVersion:'24'\nlaunchable-activity: name='app.lovable.multicampov.MainActivity'  label='MULTI-CAM POV' icon=''";
+ if(verifyApkIdentity(actualReport,actualSignature,actualBadging,id,version)!=="191b146fecb0648467d1c5232f6db46081f616c8b538ce7db7be4e31fbdb14c6")throw Error("Real #2092 APK evidence rejected");passes++;
+ positive(report,"Verifies\nNumber of signers: 1\nV2 Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ positive(report,"Verifies\nNumber of signers: 1\nV2 Signer: certificate SHA-256 digest: "+fp+"\nV3 Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ negative(report,"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: "+other+"\n",metadata);
+ negative(report,"Number of signers: 2\nV2 Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ negative(report,"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: "+fp+"\nV2 Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ negative(report,"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: "+fp+"\nV3 Signer: certificate SHA-256 digest: "+other+"\n",metadata);
+ negative(report,"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: "+fp+"\nUnknown Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ negative(report,"V2 Signer: certificate SHA-256 digest: "+fp+"\n",metadata);
+ negative(report,"Number of signers: 1\nV2 Signer #2: certificate SHA-256 digest: "+fp+"\n",metadata);
  return passes;
 }
 
