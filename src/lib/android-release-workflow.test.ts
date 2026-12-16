@@ -74,14 +74,19 @@ it("publishes a separately verified debug APK only when permanent signing is def
  }
  expect(workflow.slice(build,verify)).toContain(":app:assembleDebug");
  expect(workflow.slice(verify,upload)).toContain('"$APKSIGNER" verify --verbose --print-certs');
- expect(workflow.slice(verify,upload)).toContain('debug.keystore');
- expect(workflow.slice(verify,upload)).toContain('Signer #1 certificate SHA-256 digest: $EXPECTED_CERT');
+ expect(workflow.slice(build,verify)).toContain(":app:signingReport");
+ expect(workflow.slice(verify,upload)).toContain("find -L");
+ expect(workflow.slice(verify,upload)).toContain("scripts/verify-android-test-apk.mjs --self-test");
+ expect(workflow.slice(verify,upload)).toContain("multicam-debug-signing-report.txt");
+ expect(workflow.slice(verify,upload)).toContain('tee "$RUNNER_TEMP/multicam-test-signature.txt"');
+ expect(readFileSync("scripts/verify-android-test-apk.mjs","utf8")).toContain("APK certificate differs from actual Gradle debug signer");
  expect(workflow.slice(verify,upload)).toContain('"$AAPT" dump badging "$APK"');
  expect(workflow.slice(upload,publish)).toContain("path: output/test/multi-cam-pov-test.apk");
  expect(workflow.slice(publish)).toContain('TAG="test-apk-$GITHUB_RUN_NUMBER"');
  expect(workflow.slice(publish)).toContain('test "$REF" = "commit:$GITHUB_SHA"');
  expect(workflow.slice(publish)).toContain("--prerelease --latest=false");
- expect(workflow.slice(publish)).toContain(".digest==$hash");
+ expect(workflow.slice(publish)).toContain('test "$ASSET_DIGEST" = "$HASH"');
+ expect(workflow.slice(publish)).toContain('cmp "$APK" "$DOWNLOAD_DIR/multi-cam-pov-test.apk"');
  expect(workflow.slice(publish)).toContain("browser_download_url");
  expect(workflow.slice(publish)).not.toContain("--clobber");
 });

@@ -340,9 +340,9 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug --no-daemon \
+          ./gradlew :app:assembleDebug :app:signingReport --no-daemon --console=plain \
             -PversionCode=${{ github.run_number }} \
-            -PversionName=1.0.${{ github.run_number }}
+            -PversionName=1.0.${{ github.run_number }} 2>&1 | tee "$RUNNER_TEMP/multicam-debug-signing-report.txt"
           mkdir -p ../output/test
           cp app/build/outputs/apk/debug/app-debug.apk ../output/test/multi-cam-pov-test.apk
 
@@ -358,19 +358,38 @@ jobs:
           unzip -tq "$APK"
           unzip -Z1 "$APK" > "$RUNNER_TEMP/multicam-test-apk-entries.txt"
           grep -Fx 'assets/public/index.html' "$RUNNER_TEMP/multicam-test-apk-entries.txt"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          AAPT="$(dirname "$APKSIGNER")/aapt"
-          test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/multicam-test-signature.txt"
-          EXPECTED_CERT="$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f1)"
-          test "${#EXPECTED_CERT}" -eq 64
-          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/multicam-test-signature.txt"
-          test "$(grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/multicam-test-signature.txt")" -eq 1
-          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/multicam-test-badging.txt"
-          grep -F "package: name='$APP_ID' versionCode='$EXPECTED_VERSION' versionName='1.0.$EXPECTED_VERSION'" "$RUNNER_TEMP/multicam-test-badging.txt"
-          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/multicam-test-badging.txt"
-          grep -F "launchable-activity: name='$APP_ID.MainActivity'" "$RUNNER_TEMP/multicam-test-badging.txt"
+          node scripts/verify-android-test-apk.mjs --self-test
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT/build-tools" ]]; then
+            echo "::error::Android SDK build-tools directory is missing"
+            exit 1
+          fi
+          APKSIGNER=""
+          AAPT=""
+          while IFS= read -r candidate; do
+            [[ -x "$candidate" ]] || continue
+            directory="$(dirname "$candidate")"
+            if [[ -x "$directory/aapt" ]]; then
+              AAPT="$directory/aapt"
+            elif [[ -x "$directory/aapt2" ]]; then
+              AAPT="$directory/aapt2"
+            else
+              continue
+            fi
+            APKSIGNER="$candidate"
+            break
+          done < <(find -L "$SDK_ROOT/build-tools" -type f -name apksigner | sort -Vr)
+          if [[ -z "$APKSIGNER" || -z "$AAPT" ]]; then
+            echo "::error::No executable Android apksigner and aapt/aapt2 pair found"
+            exit 1
+          fi
+          echo "Using Android tools: $APKSIGNER / $AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee "$RUNNER_TEMP/multicam-test-signature.txt"
+          "$AAPT" dump badging "$APK" 2>&1 | tee "$RUNNER_TEMP/multicam-test-badging.txt"
+          node scripts/verify-android-test-apk.mjs \
+            "$RUNNER_TEMP/multicam-debug-signing-report.txt" \
+            "$RUNNER_TEMP/multicam-test-signature.txt" \
+            "$RUNNER_TEMP/multicam-test-badging.txt" "$APP_ID" "$EXPECTED_VERSION"
 
       - name: Upload verified test APK
         if: steps.signing.outputs.persistent == 'false'
@@ -418,6 +437,15 @@ jobs:
           RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
           HASH="sha256:$(sha256sum "$APK" | cut -d ' ' -f1)"
           SIZE="$(stat -c %s "$APK")"
-          URL="$(jq -er --arg hash "$HASH" --argjson size "$SIZE" '[.assets[] | select(.name=="multi-cam-pov-test.apk" and .size==$size and .digest==$hash)] | if length==1 then .[0].browser_download_url else error("Test APK asset does not match verified file") end' <<< "$RELEASE")"
+          ASSET="$(jq -ec --argjson size "$SIZE" '[.assets[] | select(.name=="multi-cam-pov-test.apk" and .size==$size and .state=="uploaded")] | if length==1 then .[0] else error("Test APK asset missing or wrong size") end' <<< "$RELEASE")"
+          ASSET_DIGEST="$(jq -r '.digest // empty' <<< "$ASSET")"
+          if [[ -n "$ASSET_DIGEST" ]]; then
+            test "$ASSET_DIGEST" = "$HASH"
+          else
+            DOWNLOAD_DIR="$(mktemp -d "$RUNNER_TEMP/test-apk-check.XXXXXX")"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern multi-cam-pov-test.apk --dir "$DOWNLOAD_DIR"
+            cmp "$APK" "$DOWNLOAD_DIR/multi-cam-pov-test.apk"
+          fi
+          URL="$(jq -er '.browser_download_url | select(type=="string" and length>0)' <<< "$ASSET")"
           test -n "$URL"
           printf '\n### [⬇ Скачать APK MULTI-CAM POV (тестовая сборка)](%s)\n' "$URL" >> "$GITHUB_STEP_SUMMARY"
