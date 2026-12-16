@@ -16,6 +16,9 @@
 
 Короткие имена TS/TSX в таблице относятся к src/lib или src/components/multicam согласно типу модуля; Java — android/app/src/main/java/app/lovable/multicampov/. Проверять конкретный путь по дереву, не выдумывать новый файл. Подробные карты старых C/F требований также сохранены в AGENTS2 (исторические §4–5) и PROGRESS (§6).
 
+### Пакет 209 — separate test APK delivery while release signing is deferred
+When all four permanent signing secrets are absent, compile and structurally check the official APK/AAB but never upload them. Then build a separate Android debug APK with the same app ID and run-number version, verify ZIP, single actual debug keystore signer, package/version/minSdk/launcher, and upload only that file. Publish as a distinct non-latest GitHub prerelease test-apk-N; confirm exact tag commit and asset SHA256/size, never overwrite. Actions ZIP remains available if direct release publishing fails. Partial/invalid keys, signature mismatch, build/check/upload errors remain failures. The permanent signed official release path remains gated and unchanged in meaning; no new permanent key, no unsigned release, no production app changes. Test certificates may differ across runners; no update compatibility promised. CI pending.
+
 ### Неприкосновенные архитектурные границы
 - Не переписывать NativeCaptureService, CameraTab, NativeRecordingPanel, EditorPro или styles целиком ради скорости. Использовать существующий общий механизм, исправлять первопричину. Не менять UI, форматы, API, данные, ресурсы или произвольные лимиты без исходного требования.
 - Общая геометрия для Б; точная реальная цепочка для А; существующие декодеры/рендереры для В. Не создавать параллельные подсистемы. Main не менять; действует одно направление №2 (стабильность Android и доступное автоматическое подтверждение, решение владельца 15.12.2026); завершённый C заморожен кроме реальной зависимости/дефекта. Независимые задачи раньше очереди только при необходимости.

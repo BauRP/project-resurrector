@@ -126,7 +126,7 @@ jobs:
           done
           if [[ "$configured" -eq 0 ]]; then
             echo "persistent=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No persistent Android signing key is configured. Compilation can run, but installable APK delivery will fail closed."
+            echo "::warning::No persistent Android signing key is configured. Official release delivery is deferred; a separate verified debug APK will be available for testing."
             exit 0
           fi
           if [[ "$configured" -ne 4 ]]; then
@@ -170,13 +170,16 @@ jobs:
           unzip -Z1 "$APK" > "$RUNNER_TEMP/multicam-apk-entries.txt"
           grep -Fx 'assets/public/index.html' "$RUNNER_TEMP/multicam-apk-entries.txt"
           ls -lh output/
-          if [[ "$PERSISTENT_SIGNING" != "true" ]]; then
+          if [[ "$PERSISTENT_SIGNING" == "false" ]]; then
             {
-              echo "## ⛔ APK недоступен для установки"
-              echo "Сборка скомпилирована, но постоянный ключ Android не настроен. Неподписанные APK/AAB не публикуются."
-              echo "Настройка: Settings → Secrets and variables → Actions; нужны ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+              echo "## Официальная сборка отложена"
+              echo "Release APK/AAB скомпилированы, но не публикуются без постоянной подписи."
+              echo "Отдельный тестовый APK будет проверен и опубликован ниже."
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::APK нельзя установить на Android: persistent signing secrets are missing. No APK/AAB will be uploaded."
+            exit 0
+          fi
+          if [[ "$PERSISTENT_SIGNING" != "true" ]]; then
+            echo "::error::Unknown signing status; refusing release delivery."
             exit 1
           fi
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
@@ -201,6 +204,7 @@ jobs:
           grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:|native-code:)' "$RUNNER_TEMP/multicam-apk-badging.txt"
 
       - name: Upload APK and AAB as workflow artifacts
+        if: steps.signing.outputs.persistent == 'true'
         id: android_artifact
         uses: actions/upload-artifact@v4
         with:
@@ -211,6 +215,7 @@ jobs:
             output/${{ env.AAB_NAME }}
 
       - name: Show download link on Actions summary
+        if: steps.signing.outputs.persistent == 'true'
         env:
           ARTIFACT_URL: ${{ steps.android_artifact.outputs.artifact-url }}
         shell: bash
@@ -329,3 +334,90 @@ jobs:
                       file.write(f"- [Скачать APK из GitHub Release]({download_url})\n")
           print(download_url or "APK uploaded as workflow artifact")
           PY
+
+      - name: Build separately signed Android test APK
+        if: steps.signing.outputs.persistent == 'false'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --no-daemon \
+            -PversionCode=${{ github.run_number }} \
+            -PversionName=1.0.${{ github.run_number }}
+          mkdir -p ../output/test
+          cp app/build/outputs/apk/debug/app-debug.apk ../output/test/multi-cam-pov-test.apk
+
+      - name: Verify Android test APK signature and identity
+        if: steps.signing.outputs.persistent == 'false'
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          APK="output/test/multi-cam-pov-test.apk"
+          test -s "$APK"
+          unzip -tq "$APK"
+          unzip -Z1 "$APK" > "$RUNNER_TEMP/multicam-test-apk-entries.txt"
+          grep -Fx 'assets/public/index.html' "$RUNNER_TEMP/multicam-test-apk-entries.txt"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          AAPT="$(dirname "$APKSIGNER")/aapt"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/multicam-test-signature.txt"
+          EXPECTED_CERT="$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f1)"
+          test "${#EXPECTED_CERT}" -eq 64
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/multicam-test-signature.txt"
+          test "$(grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/multicam-test-signature.txt")" -eq 1
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/multicam-test-badging.txt"
+          grep -F "package: name='$APP_ID' versionCode='$EXPECTED_VERSION' versionName='1.0.$EXPECTED_VERSION'" "$RUNNER_TEMP/multicam-test-badging.txt"
+          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/multicam-test-badging.txt"
+          grep -F "launchable-activity: name='$APP_ID.MainActivity'" "$RUNNER_TEMP/multicam-test-badging.txt"
+
+      - name: Upload verified test APK
+        if: steps.signing.outputs.persistent == 'false'
+        id: test_apk_artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-cam-pov-test-${{ github.run_number }}
+          if-no-files-found: error
+          path: output/test/multi-cam-pov-test.apk
+
+      - name: Publish direct test APK download
+        if: steps.signing.outputs.persistent == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_URL: ${{ steps.test_apk_artifact.outputs.artifact-url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="test-apk-$GITHUB_RUN_NUMBER"
+          APK="output/test/multi-cam-pov-test.apk"
+          test -n "$ARTIFACT_URL"
+          {
+            echo "## Тестовая сборка MULTI-CAM POV"
+            printf '[Резерв: скачать проверенный APK в ZIP](%s)\n\n' "$ARTIFACT_URL"
+            echo "Только для испытаний. Это не официальный релиз и не AAB для магазина."
+            echo "Тестовый сертификат может отличаться от предыдущей установки. Не удаляйте старое приложение без резервной копии данных."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "MULTI-CAM POV Test APK #$GITHUB_RUN_NUMBER" \
+              --notes "Тестовый APK, автоматическая debug-подпись. Не для магазина. Commit: $GITHUB_SHA. Возможна несовместимость подписи со старой установкой; сначала сохраните данные."
+          fi
+          REF="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')"
+          test "$REF" = "commit:$GITHUB_SHA"
+          RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          test "$(jq -r '.prerelease' <<< "$RELEASE")" = true
+          test "$(jq -r '.draft' <<< "$RELEASE")" = false
+          COUNT="$(jq '[.assets[] | select(.name=="multi-cam-pov-test.apk")] | length' <<< "$RELEASE")"
+          if [[ "$COUNT" == 0 ]]; then
+            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY"
+          elif [[ "$COUNT" != 1 ]]; then
+            echo "::error::Ambiguous existing test APK assets"
+            exit 1
+          fi
+          RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          HASH="sha256:$(sha256sum "$APK" | cut -d ' ' -f1)"
+          SIZE="$(stat -c %s "$APK")"
+          URL="$(jq -er --arg hash "$HASH" --argjson size "$SIZE" '[.assets[] | select(.name=="multi-cam-pov-test.apk" and .size==$size and .digest==$hash)] | if length==1 then .[0].browser_download_url else error("Test APK asset does not match verified file") end' <<< "$RELEASE")"
+          test -n "$URL"
+          printf '\n### [⬇ Скачать APK MULTI-CAM POV (тестовая сборка)](%s)\n' "$URL" >> "$GITHUB_STEP_SUMMARY"

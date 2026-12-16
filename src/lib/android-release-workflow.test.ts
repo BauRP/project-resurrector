@@ -12,13 +12,15 @@ describe("Android release signing and CI safeguards",()=>{
   expect(workflow).toContain("ANDROID_KEY_ALIAS");
   expect(workflow).toContain("ANDROID_KEY_PASSWORD");
  });
- it("fails closed before upload without persistent signing and checks the APK/AAB signer",()=>{
+ it("never uploads the unsigned official APK/AAB and checks the release signer",()=>{
   const verify=workflow.slice(workflow.indexOf("      - name: Verify APK files"),workflow.indexOf("      - name: Upload APK and AAB as workflow artifacts"));
   expect(workflow).toContain('echo "persistent=false" >> "$GITHUB_OUTPUT"');
   expect(workflow).toContain('echo "persistent=true" >> "$GITHUB_OUTPUT"');
   expect(verify).toContain('PERSISTENT_SIGNING: ${{ steps.signing.outputs.persistent }}');
   expect(verify).toContain('if [[ "$PERSISTENT_SIGNING" != "true" ]]; then');
-  expect(verify).toContain('APK нельзя установить на Android');
+  expect(verify).toContain('if [[ "$PERSISTENT_SIGNING" == "false" ]]; then');
+  expect(verify).toContain('Release APK/AAB скомпилированы, но не публикуются без постоянной подписи.');
+  expect(verify).toContain('Unknown signing status; refusing release delivery.');
   expect(verify).toContain('exit 1');
   expect(verify).toContain('"$APKSIGNER" verify --verbose --print-certs');
   expect(verify).toContain('keytool -exportcert');
@@ -51,8 +53,35 @@ it("links only the verified signed archive in Summary",()=>{
  expect(workflow.slice(upload,summary)).toContain("id: android_artifact");
  expect(workflow.slice(summary,release)).toContain("steps.android_artifact.outputs.artifact-url");
  expect(workflow.slice(summary,release)).toContain('>> "$GITHUB_STEP_SUMMARY"');
- expect(workflow.slice(summary,release)).not.toContain("if: steps.signing.outputs.persistent");
+ expect(workflow.slice(upload,summary)).toContain("if: steps.signing.outputs.persistent == 'true'");
+ expect(workflow.slice(summary,release)).toContain("if: steps.signing.outputs.persistent == 'true'");
  expect(workflow.slice(summary,release)).not.toContain("ZIP, без подписи");
  expect(workflow.slice(upload,summary)).not.toContain("always()");
  expect(workflow.slice(upload,summary)).not.toContain("continue-on-error");
+});
+
+it("publishes a separately verified debug APK only when permanent signing is deferred",()=>{
+ const build=workflow.indexOf("      - name: Build separately signed Android test APK");
+ const verify=workflow.indexOf("      - name: Verify Android test APK signature and identity");
+ const upload=workflow.indexOf("      - name: Upload verified test APK");
+ const publish=workflow.indexOf("      - name: Publish direct test APK download");
+ expect(build).toBeGreaterThan(workflow.indexOf("      - name: Create GitHub Release and upload files"));
+ expect(verify).toBeGreaterThan(build); expect(upload).toBeGreaterThan(verify); expect(publish).toBeGreaterThan(upload);
+ for(const step of [workflow.slice(build,verify),workflow.slice(verify,upload),workflow.slice(upload,publish),workflow.slice(publish)]){
+  expect(step).toContain("if: steps.signing.outputs.persistent == 'false'");
+  expect(step).not.toContain("always()");
+  expect(step).not.toContain("continue-on-error");
+ }
+ expect(workflow.slice(build,verify)).toContain(":app:assembleDebug");
+ expect(workflow.slice(verify,upload)).toContain('"$APKSIGNER" verify --verbose --print-certs');
+ expect(workflow.slice(verify,upload)).toContain('debug.keystore');
+ expect(workflow.slice(verify,upload)).toContain('Signer #1 certificate SHA-256 digest: $EXPECTED_CERT');
+ expect(workflow.slice(verify,upload)).toContain('"$AAPT" dump badging "$APK"');
+ expect(workflow.slice(upload,publish)).toContain("path: output/test/multi-cam-pov-test.apk");
+ expect(workflow.slice(publish)).toContain('TAG="test-apk-$GITHUB_RUN_NUMBER"');
+ expect(workflow.slice(publish)).toContain('test "$REF" = "commit:$GITHUB_SHA"');
+ expect(workflow.slice(publish)).toContain("--prerelease --latest=false");
+ expect(workflow.slice(publish)).toContain(".digest==$hash");
+ expect(workflow.slice(publish)).toContain("browser_download_url");
+ expect(workflow.slice(publish)).not.toContain("--clobber");
 });
