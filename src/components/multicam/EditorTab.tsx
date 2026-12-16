@@ -22,7 +22,7 @@ export function EditorTab() {
   // entire global snapshot re-rendered the heavy timeline on every EQ slider
   // or audio option tap, even when no video was playing.
   const exportOpen = useMulticamStore(state => state.exportOpen);
-  return <div className="editor-fold-workspace pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-foreground">
+  return <div className="editor-fold-workspace text-foreground">
     <EditorPro chroma={<ChromaPanel />} audio={<AudioPanel />} />
     <AnimatePresence>{exportOpen && <ExportDrawer />}</AnimatePresence>
   </div>;

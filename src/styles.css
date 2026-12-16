@@ -3042,3 +3042,20 @@ html[data-active-multicam-tab="settings"] .settings-fold-workspace :is(
 @media (prefers-reduced-motion: reduce) {
   .camera-settings-sheet { transform: none !important; }
 }
+
+/* Editor pins belong to the real app scrollport, never a nested horizontal
+ * overflow clip. The same flow box is used in both pin states. Move the
+ * existing end padding inside the sticky containing block, so its bottom
+ * does not release a pinned panel before the end of the scroll. */
+.app-scroll-editor {overflow-x:hidden;}
+.app-scroll-editor > .app-header-editor {flex-shrink:0;background-color:var(--background);}
+.app-scroll-editor > div {flex:0 0 auto;}
+.editor-adaptive-workspace {overflow:visible;padding-bottom:calc(6.5rem + env(safe-area-inset-bottom));}
+.editor-adaptive-workspace > [data-editor-pinned="true"][data-editor-pin-active="true"] {
+  position:sticky;
+  top:var(--editor-pin-top);
+  bottom:var(--editor-pin-bottom);
+  background-color:var(--background);
+}
+.editor-adaptive-workspace > .editor-monitor-block[data-editor-pin-active="true"] {z-index:20;}
+.editor-adaptive-workspace > .editor-timeline-block[data-editor-pin-active="true"] {z-index:10;}

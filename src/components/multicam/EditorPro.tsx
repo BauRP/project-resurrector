@@ -718,8 +718,10 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     };
   }), [items]);
   const [ghost, setGhost] = useState<{ type: string; x: number; y: number } | null>(null); const [dropErr, setDropErr] = useState("");
-  const [headerH, setHeaderH] = useState(0); const [monH, setMonH] = useState(0);
-  const monRef = useRef<HTMLDivElement>(null); const laneRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const workspaceRef = useRef<HTMLElement>(null);
+  const monRef = useRef<HTMLDivElement>(null); const timelineBlockRef = useRef<HTMLDivElement>(null);
+  const pinPositions = useRef<{monitor:number|null;timeline:number|null}>({monitor:null,timeline:null});
+  const laneRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [addOpen, setAddOpen] = useState(false); const [importErr, setImportErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null); const pendingRef = useRef<{ id: string; track: number } | null>(null);
   const attachRef = useRef<{ kind: TrackKind; track: number } | null>(null);
@@ -731,13 +733,57 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       fileRef.current.click();
     }
   }, []);
-  useEffect(() => {
-    const h = document.querySelector<HTMLElement>(".app-header"); const m = monRef.current;
-    return observeEditorGeometry([h,m], () => {
-      setHeaderH(h?.offsetHeight ?? 0);
-      setMonH(m?.offsetHeight ?? 0);
-    });
-  }, []);
+  // Both pins refer to the same real vertical scrollport. Capture the
+  // on-screen position on activation, without changing either panel's box.
+  // Two sticky insets keep that position on scrolling in either direction.
+  useLayoutEffect(() => {
+    const workspace=workspaceRef.current, m=monRef.current, tl=timelineBlockRef.current;
+    const scroll=workspace?.closest<HTMLElement>(".app-scroll");
+    if(!workspace||!m||!tl||!scroll)return;
+    const h=scroll.querySelector<HTMLElement>(".app-header");
+    const anchors=pinPositions.current;
+    const clear=(element:HTMLElement)=>{
+      delete element.dataset.editorPinActive;
+      element.style.removeProperty("--editor-pin-top");
+      element.style.removeProperty("--editor-pin-bottom");
+    };
+    if(!pinMon){anchors.monitor=null;clear(m);}
+    if(!pinTl){anchors.timeline=null;clear(tl);}
+    if(!pinMon&&!pinTl)return;
+    const measure=()=>{
+      const root=document.documentElement;
+      // Keep the established compact/fold safety rule: do not trap all
+      // usable space behind pinned blocks on a genuinely tiny pane.
+      if(root.dataset.windowHeight==="short"||root.dataset.foldWorkspace==="pane"){
+        clear(m);clear(tl);return;
+      }
+      const origin=scroll.getBoundingClientRect().top+scroll.clientTop;
+      const height=scroll.clientHeight;
+      const floor=Math.max(0,h?h.getBoundingClientRect().bottom-origin:0);
+      const mr=m.getBoundingClientRect(), tr=tl.getBoundingClientRect();
+      const mh=mr.height, th=tr.height;
+      if(height<=floor||mh<=0||th<=0)return;
+      if(pinMon&&anchors.monitor===null)anchors.monitor=mr.top-origin;
+      if(pinTl&&anchors.timeline===null)anchors.timeline=tr.top-origin;
+      const available=height-floor;
+      const keepMonitor=pinMon&&mh<=available;
+      const keepTimeline=pinTl&&th<=available&&(!keepMonitor||mh+th<=available);
+      const clamp=(value:number,low:number,high:number)=>Math.min(Math.max(value,low),Math.max(low,high));
+      const monitorTop=clamp(anchors.monitor??floor,floor,height-mh-(keepTimeline?th:0));
+      const timelineFloor=keepMonitor?monitorTop+mh:floor;
+      const timelineTop=clamp(anchors.timeline??timelineFloor,timelineFloor,height-th);
+      const apply=(element:HTMLElement,enabled:boolean,top:number,panelHeight:number)=>{
+        if(!enabled){clear(element);return;}
+        element.style.setProperty("--editor-pin-top",top+"px");
+        element.style.setProperty("--editor-pin-bottom",Math.max(0,height-top-panelHeight)+"px");
+        element.dataset.editorPinActive="true";
+      };
+      apply(m,keepMonitor,monitorTop,mh);
+      apply(tl,keepTimeline,timelineTop,th);
+    };
+    measure();
+    return observeEditorGeometry([h,m,tl,workspace,scroll],measure);
+  }, [pinMon,pinTl]);
   const mediaById = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
 
   const addMedia = (m: Media, forceTrack?: number) => setItems((cur) => {
@@ -1227,8 +1273,8 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [items, zoom, hidden, muted, selected, selTr, thumbs, mediaById, validTr, vTracks, aTracks, scrollX, tlW, addTrack, attachMedia, attaching]);
 
-  return <section data-cropping={cropDraft&&cropItem?"true":undefined} className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 overflow-x-hidden px-3 pt-2 text-xs">
-    <div ref={monRef} className={`editor-monitor-block ${pinMon ? "sticky z-20 -mx-4 bg-background px-4 pb-2 pt-1" : "relative"}`} style={pinMon ? { top: headerH } : undefined}>
+  return <section ref={workspaceRef} data-cropping={cropDraft&&cropItem?"true":undefined} className="editor-adaptive-workspace mb-2 min-w-0 space-y-2 px-3 pt-2 text-xs">
+    <div ref={monRef} data-editor-pinned={pinMon?"true":undefined} className="editor-monitor-block relative">
     <EditorMonitorFrame onClick={() => { setEditing(null); setAspOpen(false); }}>
     <EditorMonitorCanvas ref={previewRef} ratio={ratio}>
       {visibleVideos.filter(i => needsEditorColorFilter(i.color)).map(i=><svg key={i.id} className="absolute size-0" aria-hidden><defs><ColorFilterDef id={`cc-${i.id}`} c={colorOf(i)} /></defs></svg>)}
@@ -1258,7 +1304,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       </div>}
     </EditorMonitorCanvas>
       <span className="studio-timecode absolute left-2 top-2 rounded bg-background px-1.5 py-0.5 font-mono text-[10px]">{fmt(t)}</span>
-      <button aria-label={pinMon ? "Открепить монитор" : "Закрепить монитор"} aria-pressed={pinMon} onClick={(e) => { e.stopPropagation(); setPinMon(!pinMon); }} className={`absolute right-2 top-2 z-10 flex size-7 items-center justify-center rounded-full ${pinMon ? "bg-primary text-primary-foreground" : "bg-background text-foreground"}`}>{pinMon ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}</button>
+      <button aria-label={pinMon ? "Открепить монитор" : "Закрепить монитор"} aria-pressed={pinMon} onClick={(e) => { e.stopPropagation(); setPinMon(value=>!value); }} className={`absolute right-2 top-2 z-10 flex size-7 items-center justify-center rounded-full ${pinMon ? "bg-primary text-primary-foreground" : "bg-background text-foreground"}`}>{pinMon ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}</button>
       {!cropDraft && <button aria-label="Формат кадра" aria-expanded={aspOpen} onClick={(e) => { e.stopPropagation(); setAspOpen(!aspOpen); }} className="absolute bottom-2 right-2 z-30 flex h-7 items-center gap-1 rounded-full bg-background px-2.5 font-mono text-[10px] font-semibold"><RectangleHorizontal className="size-3.5" />{aspect}<ChevronDown className="size-3" /></button>}
       <AnimatePresence>{aspOpen && <motion.div role="menu" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: .15 }} onClick={(e) => e.stopPropagation()} className="glass-panel absolute bottom-11 right-2 z-40 grid w-44 gap-0.5 rounded-xl p-1">
         {ASPECTS.map(([id, label]) => <button key={id} role="menuitemradio" aria-checked={aspect === id} onClick={() => { setStore({ aspect: id }); setAspOpen(false); }} className={`flex items-center justify-between rounded-md px-2 py-1.5 text-start text-[11px] ${aspect === id ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`}><span className="font-mono font-semibold">{id}</span><span className="opacity-80">{label}</span></button>)}
@@ -1293,7 +1339,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     </div>
 
 
-    <div className={`editor-timeline-block ${pinTl ? "sticky z-10 -mx-4 bg-background px-4 pb-1" : "relative"}`} style={pinTl ? { top: headerH + (pinMon ? monH : 0) } : undefined}>
+    <div ref={timelineBlockRef} data-editor-pinned={pinTl?"true":undefined} className="editor-timeline-block relative">
     <div ref={tlRef} onScroll={(e) => {
       const left = e.currentTarget.scrollLeft;
       setScrollX(left);
@@ -1311,7 +1357,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       }, 160);
     }} className={`w-full max-w-full ${items.length ? "overflow-x-auto" : "overflow-x-hidden"} overflow-y-hidden overscroll-x-contain rounded-md border border-border bg-timeline`} onPointerDown={() => { setSelected(null); setSelTr(null); }}>
       <div className="relative" style={{ width: timelineContentWidth(tlW, HEAD, mediaEnd, zoom) }}>
-        <button aria-label={pinTl ? "Открепить таймлайн" : "Закрепить таймлайн"} aria-pressed={pinTl} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPinTl(!pinTl)} className={`sticky left-0 z-20 float-left flex h-7 items-center justify-center bg-timeline ${pinTl ? "text-primary" : "text-muted-foreground"}`} style={{ width: HEAD }}>{pinTl ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}</button>
+        <button aria-label={pinTl ? "Открепить таймлайн" : "Закрепить таймлайн"} aria-pressed={pinTl} onPointerDown={(e) => e.stopPropagation()} onClick={() => setPinTl(value=>!value)} className={`sticky left-0 z-20 float-left flex h-7 items-center justify-center bg-timeline ${pinTl ? "text-primary" : "text-muted-foreground"}`} style={{ width: HEAD }}>{pinTl ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}</button>
         <div ref={rulerRef} className="relative h-7 cursor-pointer border-b border-border [touch-action:none]" style={{ marginLeft: HEAD }} onPointerDown={scrub}>
           {rulerTicks.map((s) => <span key={s} className="absolute top-[9px] h-2.5 border-l border-foreground/80 pl-0.5 text-[9px] font-semibold leading-none text-foreground tabular-nums" style={{ left: s * zoom }}>{s}s</span>)}
         </div>

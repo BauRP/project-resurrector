@@ -79,7 +79,7 @@ describe("editor measuring on older Android WebViews", () => {
     const editor=readFileSync("src/components/multicam/EditorPro.tsx","utf8");
     const geometry=readFileSync("src/lib/editor-geometry-observer.ts","utf8");
     expect(editor).toContain("observeEditorGeometry([el], () => setTlW(el.clientWidth))");
-    expect(editor).toContain("observeEditorGeometry([h,m], () => {");
+    expect(editor).toContain("observeEditorGeometry([h,m,tl,workspace,scroll],measure)");
     expect(geometry).toContain('typeof ResizeObserver !== "undefined"');
     expect(geometry).toContain('window.addEventListener("resize", schedule)');
     expect(geometry).toContain('window.addEventListener("orientationchange", schedule)');

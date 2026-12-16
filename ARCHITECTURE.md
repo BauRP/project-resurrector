@@ -16,6 +16,9 @@
 
 Короткие имена TS/TSX в таблице относятся к src/lib или src/components/multicam согласно типу модуля; Java — android/app/src/main/java/app/lovable/multicampov/. Проверять конкретный путь по дереву, не выдумывать новый файл. Подробные карты старых C/F требований также сохранены в AGENTS2 (исторические §4–5) и PROGRESS (§6).
 
+### Пакет 212 — editor monitor and timeline independent pin coordinates
+The regular editor uses the real app-scroll-editor vertical scrollport; no intermediate overflow clip intercepts sticky. Monitor and timeline retain identical normal-flow boxes in both pin states. On activation capture the current viewport coordinate and measure panel/viewport dimensions with the existing coalesced observer; top and bottom sticky insets retain position during scrolling both ways, without per-scroll React state, remounting or moving media. Clamp only for real viewport bounds/non-overlap; preserve compact/fold safety and temporarily suspend a pin that cannot fit. Existing end padding lies inside the sticky boundary. Editor header remains above scrolling content with a solid background; horizontal timeline scroll and saved project pins remain unchanged. Browser regression covers all four combinations, scroll extremes and mid-scroll pin/unpin. CI pending.
+
 ### Пакет 211 — Android SDK 37 signer-output compatibility
 Real #2092 apksigner 37.0.0 verified the V2 signature and printed "V2 Signer: certificate SHA-256 digest", not the legacy "Signer #1" label. The debug verifier now supports both labels and scheme-specific records, requires exactly one reported signer, matches every recognized certificate digest to Gradle's fingerprint and rejects duplicates, unknown certificate rows and wrong indices. Real report/signature/badging evidence captured in a regression fixture; 24/24 self-tests pass. Actual cryptographic apksigner invocation and publishing gates remain mandatory.
 

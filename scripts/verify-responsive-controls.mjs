@@ -180,6 +180,55 @@ try{
   for(const b of tabs){const r=b.getBoundingClientRect();if(r.width<43.5||r.height<43.5||r.left<bounds.left-1||r.right>bounds.right+1)errors.push("editor "+b.textContent+" "+r.width+"x"+r.height);}
   return errors;
  })()`);
+
+ // Actual editor, actual scrollport and both real pin buttons.
+ await viewport(430,740);
+ await waitFor(()=>evaluate("!!document.querySelector('.app-scroll-editor .editor-monitor-block') && document.documentElement.dataset.windowHeight !== 'short' && !document.documentElement.dataset.tabletLayout"),"phone editor unavailable");
+ await delay(350);
+ await check("phone Editor: independent pins retain both coordinates through scroll and release",`(async()=>{
+  const errors=[],scroll=document.querySelector(".app-scroll-editor"),header=scroll.querySelector(".app-header-editor");
+  const monitor=scroll.querySelector(".editor-monitor-block"),timeline=scroll.querySelector(".editor-timeline-block");
+  const mb=monitor.querySelector("button[aria-label*='монитор']"),tb=timeline.querySelector("button[aria-label*='таймлайн']");
+  const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const rect=el=>{const r=el.getBoundingClientRect();return [r.top,r.left,r.width,r.height];};
+  const near=(a,b)=>Math.abs(a-b)<=2;
+  const same=(a,b)=>a.every((n,i)=>near(n,b[i]));
+  const setPin=async(b,on)=>{if((b.getAttribute("aria-pressed")==="true")!==on){b.click();await settle();}};
+  const move=async(y)=>{scroll.scrollTop=y;await settle();};
+  try{
+   if(!mb||!tb)return ["missing pin buttons"];
+   for(const [pm,pt] of [[false,false],[true,false],[false,true],[true,true]]){
+    await move(0);await setPin(mb,false);await setPin(tb,false);await move(0);
+    const before=[rect(monitor),rect(timeline)],head=rect(header);
+    await setPin(mb,pm);await setPin(tb,pt);
+    if(!same(before[0],rect(monitor))||!same(before[1],rect(timeline)))errors.push("pin toggle shifts layout "+pm+"/"+pt);
+    const max=scroll.scrollHeight-scroll.clientHeight;
+    if(max<24){errors.push("insufficient real vertical scroll: "+max);break;}
+    for(const y of [Math.min(48,max),max,Math.min(24,max),0]){
+     await move(y);
+     const actual=scroll.scrollTop;
+     if(!same(head,rect(header)))errors.push("header moves at "+actual);
+     for(const [el,pinned,index] of [[monitor,pm,0],[timeline,pt,1]]){
+      const r=rect(el),expected=before[index][0]-(pinned?0:actual);
+      if(!near(r[0],expected))errors.push((index?"timeline":"monitor")+" pin "+pinned+" at "+actual+": "+r[0]+" vs "+expected);
+      if(!near(r[1],before[index][1])||!near(r[2],before[index][2])||!near(r[3],before[index][3]))errors.push("panel size/width changed");
+     }
+    }
+   }
+   await setPin(mb,false);await setPin(tb,false);await move(Math.min(30,scroll.scrollHeight-scroll.clientHeight));
+   const at=rect(timeline);
+   await setPin(tb,true);
+   if(!same(at,rect(timeline)))errors.push("timeline jumps when pinned while scrolled");
+   await move(0);
+   if(!same(at,rect(timeline)))errors.push("timeline moves on scroll upward after pinning mid-scroll");
+   await move(Math.min(40,scroll.scrollHeight-scroll.clientHeight));
+   await setPin(tb,false);
+   const unpinned=rect(timeline);
+   await move(0);
+   if(near(unpinned[0],rect(timeline)[0]))errors.push("unpin does not restore normal scrolling");
+  }finally{await setPin(mb,false);await setPin(tb,false);await move(0);}
+  return errors;
+ })()`);
 }finally{
  ws?.close();
  try{await closeChrome();}finally{await new Promise(r=>server.close(r));}
