@@ -16,6 +16,27 @@
 
 Короткие имена TS/TSX в таблице относятся к src/lib или src/components/multicam согласно типу модуля; Java — android/app/src/main/java/app/lovable/multicampov/. Проверять конкретный путь по дереву, не выдумывать новый файл. Подробные карты старых C/F требований также сохранены в AGENTS2 (исторические §4–5) и PROGRESS (§6).
 
+### Направление №7 — ChatGPT Codex (карта работ, не доказательство реализации)
+Источник и критерии закрытия: PROGRESS, Cdx-01–13, отчёт APK №2095. Начинать с фактического контракта сохранности, не переписывать подсистемы. Указанные пути — входы для адресного чтения, а не подтверждение наличия/работоспособности новых механизмов.
+
+| ID | Область | Вход в существующий код |
+|---|---|---|
+| Cdx-01 | Потеря сохранённого видео | CameraTab.tsx; recording-chunk-spool.ts; clip-persistence.ts |
+| Cdx-02 | Двойная запись | dual-live-recording.ts; DualCameraPreview.tsx; clip-persistence.ts |
+| Cdx-03 | Повреждение экспорта с обработкой | editor-webm-render.ts; EditorPro.tsx; editor-sequential-render.ts; editor-sequential-audio.ts |
+| Cdx-04 | Несовместимые подписи обновлений тестового APK | android_build.yml; android/app/build.gradle; scripts/verify-android-test-apk.mjs |
+| Cdx-05 | Аппаратное ускорение | SettingsTab.tsx; реальные движки рендера/кодировщика |
+| Cdx-06 | Измерение скорости сети | SettingsNetworkContent.tsx; mesh.ts |
+| Cdx-07 | Общий эквалайзер | EditorTab.tsx; EditorPro.tsx; editor-sequential-audio.ts |
+| Cdx-08 | Де-эссер | EditorTab.tsx; действующий аудиодвижок |
+| Cdx-09 | Автоусиление | EditorTab.tsx; действующий аудиодвижок |
+| Cdx-10 | Шумоподавление | EditorTab.tsx; действующий аудиодвижок |
+| Cdx-11 | Хромакей | EditorTab.tsx; EditorPro.tsx; действующий видеорендер |
+| Cdx-12 | Настоящие автосубтитры | EditorPro.tsx; существующий механизм титров |
+| Cdx-13 | Политика конфиденциальности | SettingsPrivacyDialog.tsx; реальные разрешения, хранилища и сеть |
+
+Сохранение: временный spool и долговечные оригиналы разделены; после публикации клипа очистка не должна инвалидировать байты; два потока имеют самостоятельные идентификаторы/результаты. Экспорт: подтверждать декодирование, временную шкалу, число кадров и синхронизацию, а не только наличие файла. Эффекты: существующие контролы должны иметь реальную цепочку обработки предпросмотра/экспорта, без ложной имитации; внешние сервисы и новые разрешения согласовывать отдельно. Тестовая подпись: воспроизводимая защищённая идентичность будущих сборок, не официальный ключ; различающиеся старые сертификаты нельзя заменить задним числом. Политика: только фактические свойства приложения, неизвестные сведения не выдумывать. Нативная и браузерная доказательная база раздельны. Пакет 213 меняет только очередь и карту; технические изменения ещё не внесены.
+
 ### Пакет 212 — editor monitor and timeline independent pin coordinates
 The regular editor uses the real app-scroll-editor vertical scrollport; no intermediate overflow clip intercepts sticky. Monitor and timeline retain identical normal-flow boxes in both pin states. On activation capture the current viewport coordinate and measure panel/viewport dimensions with the existing coalesced observer; top and bottom sticky insets retain position during scrolling both ways, without per-scroll React state, remounting or moving media. Clamp only for real viewport bounds/non-overlap; preserve compact/fold safety and temporarily suspend a pin that cannot fit. Existing end padding lies inside the sticky boundary. Editor header remains above scrolling content with a solid background; horizontal timeline scroll and saved project pins remain unchanged. Browser regression covers all four combinations, scroll extremes and mid-scroll pin/unpin. CI pending.
 
@@ -30,7 +51,7 @@ When all four permanent signing secrets are absent, compile and structurally che
 
 ### Неприкосновенные архитектурные границы
 - Не переписывать NativeCaptureService, CameraTab, NativeRecordingPanel, EditorPro или styles целиком ради скорости. Использовать существующий общий механизм, исправлять первопричину. Не менять UI, форматы, API, данные, ресурсы или произвольные лимиты без исходного требования.
-- Общая геометрия для Б; точная реальная цепочка для А; существующие декодеры/рендереры для В. Не создавать параллельные подсистемы. Main не менять; действует одно направление №2 (стабильность Android и доступное автоматическое подтверждение, решение владельца 15.12.2026); завершённый C заморожен кроме реальной зависимости/дефекта. Независимые задачи раньше очереди только при необходимости.
+- Общая геометрия для Б; точная реальная цепочка для А; существующие декодеры/рендереры для В. Не создавать параллельные подсистемы. Main не менять; действует одно направление №7 (ChatGPT Codex, решение владельца 16.12.2026); №2 завершено и остаётся в истории; завершённый C заморожен кроме реальной зависимости/дефекта. Независимые задачи раньше очереди только при необходимости.
 - Не допускать скрытой съёмки, конкурирующих владельцев сенсора, ложного доказательства, потери исходных файлов, неограниченной памяти, поломки отмены, старых асинхронных ответов поверх новых. Программное доказательство не равно физическому устройству; подпись и аппаратная приёмка отдельно.
 
 ### Минимальная проверка затронутых контрактов
