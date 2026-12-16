@@ -183,7 +183,7 @@ try{
 
  // Actual editor, actual scrollport and both real pin buttons.
  await viewport(430,740);
- await waitFor(()=>evaluate("!!document.querySelector('.app-scroll-editor .editor-monitor-block') && document.documentElement.dataset.windowHeight !== 'short' && !document.documentElement.dataset.tabletLayout"),"phone editor unavailable");
+ await waitFor(()=>evaluate("!!document.querySelector('.app-scroll-editor .editor-monitor-block') && document.documentElement.dataset.windowHeight !== 'short' && document.documentElement.dataset.tabletLayout === 'none'"),"phone editor unavailable");
  await delay(350);
  await check("phone Editor: independent pins retain both coordinates through scroll and release",`(async()=>{
   const errors=[],scroll=document.querySelector(".app-scroll-editor"),header=scroll.querySelector(".app-header-editor");

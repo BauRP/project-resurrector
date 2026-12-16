@@ -743,7 +743,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
     const h=scroll.querySelector<HTMLElement>(".app-header");
     const anchors=pinPositions.current;
     const clear=(element:HTMLElement)=>{
-      delete element.dataset.editorPinActive;
+      delete element.dataset["editorPinActive"];
       element.style.removeProperty("--editor-pin-top");
       element.style.removeProperty("--editor-pin-bottom");
     };
@@ -754,7 +754,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
       const root=document.documentElement;
       // Keep the established compact/fold safety rule: do not trap all
       // usable space behind pinned blocks on a genuinely tiny pane.
-      if(root.dataset.windowHeight==="short"||root.dataset.foldWorkspace==="pane"){
+      if(root.dataset["windowHeight"]==="short"||root.dataset["foldWorkspace"]==="pane"){
         clear(m);clear(tl);return;
       }
       const origin=scroll.getBoundingClientRect().top+scroll.clientTop;
@@ -776,7 +776,7 @@ export function EditorPro({ chroma, audio }: { chroma?: ReactNode; audio?: React
         if(!enabled){clear(element);return;}
         element.style.setProperty("--editor-pin-top",top+"px");
         element.style.setProperty("--editor-pin-bottom",Math.max(0,height-top-panelHeight)+"px");
-        element.dataset.editorPinActive="true";
+        element.dataset["editorPinActive"]="true";
       };
       apply(m,keepMonitor,monitorTop,mh);
       apply(tl,keepTimeline,timelineTop,th);
