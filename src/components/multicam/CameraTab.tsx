@@ -27,7 +27,7 @@ import { AudioRail, ColorTuning, FalseColorOverlay, FocusRail, LensZoomBlock, Sh
 import { MultiCamNative, hybridAI, isNative, nativeMetering } from "@/lib/native";
 import { createLimiter } from "@/lib/audio-limiter";
 import { cameraController, focusPointInVideoPreview, focusSupport } from "@/lib/camera-controller";
-import { saveRecordedClip } from "@/lib/clip-persistence";
+import { assertSavedClipsReadable, saveRecordedClip, type RecordedClip } from "@/lib/clip-persistence";
 import { canPublishCaptureStatus, createRecorderStartGuard, createRecordingStopGuard, planRecordingFinalization } from "@/lib/recording-finalization";
 import { isCameraSwitchBlocked } from "@/lib/camera-device-switch";
 import { ForegroundReturnEpoch, backgroundCaptureAction, bindCameraLifecycleEvents } from "@/lib/camera-foreground-recovery";
@@ -763,18 +763,20 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
         }
         updateCurrentSession({ recordingPhase: "saving", captureSaveError: plan.incomplete ? plan.message : "Проверяю сохранение записи…" });
         const clipId = `clip-${startedAt}-${Math.random().toString(36).slice(2, 8)}`;
-        void saveRecordedClip({
+        const clip: RecordedClip = {
           id: clipId, createdAt: startedAt, camera, mode, profile,
           playbackRate: lapse ? lapse / (1000 / 30) : 1, blob,
           foldTransitions, foldContinuityVerified: false,
-        }).then(() => {
-          void spool.clearAfterSave();
+        };
+        void saveRecordedClip(clip).then(async () => {
+          await spool.clearAfterSave();
+          // Reopen after cleanup: the earlier read alone did not prove
+          // independence from the temporary file.
+          await assertSavedClipsReadable([clip]);
           clearUnfinishedCapture("single", startedAt);
-          // Save is durable and independently read back. Decoding is checked
-          // separately: failure must not destroy or hide an already saved clip.
-          updateCurrentSession({ recordingPhase: plan.incomplete ? "error" : "saved",
+          updateCurrentSession({ recordingPhase: plan.incomplete ? "error" : "saving",
             captureSaveError: (plan.incomplete ? plan.message + " " : "") +
-              "Видео сохранено. Проверяю воспроизведение…" });
+              "Файл записан. Проверяю воспроизведение…" });
           window.dispatchEvent(new Event("multicam-clips-changed"));
           // Do not evaluate the video verification graph on an idle camera.
           // The clip is already durable; a failed lazy import is handled by
@@ -784,9 +786,8 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
             const durationEvidence = assessSavedVideoDuration(elapsedMs, evidence.durationSeconds);
             // Do not leave a materially shortened recording marked as
             // successfully verified merely because its first frame decoded.
-            if (durationEvidence.status === "short")
-              updateCurrentSession({ recordingPhase: "error" });
-            updateCurrentSession({ captureSaveError: (plan.incomplete ? plan.message + " " : "") +
+            updateCurrentSession({ recordingPhase: plan.incomplete || durationEvidence.status === "short" ? "error" : "saved",
+              captureSaveError: (plan.incomplete ? plan.message + " " : "") +
               "Видео сохранено; первый кадр декодирован: " + evidence.width + "×" + evidence.height +
               ". " + durationEvidence.message + " Измеряю отображаемые кадры…" });
             void sampleStoredClipDisplayedFps(clipId).then(sample => {
@@ -809,8 +810,8 @@ export function CameraTab({ onOpenNativeMode }: { onOpenNativeMode?: (() => void
                 durationEvidence.message + " Оценка FPS недоступна." });
             });
           }).catch(error => {
-            updateCurrentSession({ captureSaveError: (plan.incomplete ? plan.message + " " : "") +
-              "Видео сохранено, но декодирование не подтверждено: " +
+            updateCurrentSession({ recordingPhase: "error", captureSaveError: (plan.incomplete ? plan.message + " " : "") +
+              "Файл записан, но воспроизведение не подтверждено: " +
               (error instanceof Error ? error.message : String(error)) });
           });
         }).catch((error: unknown) => {

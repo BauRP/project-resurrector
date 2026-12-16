@@ -6,9 +6,14 @@ import {mkdtemp,readFile,rm,stat} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {resolve,extname,sep} from "node:path";
 const root=resolve(".output/public");
+const storageBuild=await Bun.build({entrypoints:["scripts/recording-storage-browser-fixture.ts"],target:"browser",format:"esm",write:false});
+if(!storageBuild.success||storageBuild.outputs.length!==1)throw Error("Recording regression bundle failed: "+storageBuild.logs.join("\n"));
+const storageFixture=await storageBuild.outputs[0].text();
 const mime={".html":"text/html",".js":"text/javascript",".mjs":"text/javascript",".css":"text/css",".json":"application/json",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2",".woff":"font/woff"};
 const server=createServer(async(req,res)=>{
  try{
+  if(req.url==="/__recording-storage-fixture.js"){res.writeHead(200,{"Content-Type":"text/javascript"});res.end(storageFixture);return;}
+  if(req.url==="/__recording-storage-test"){res.writeHead(200,{"Content-Type":"text/html"});res.end("<!doctype html><title>Recording storage regression</title>");return;}
   const path=resolve(root,"."+decodeURIComponent(new URL(req.url,"http://localhost").pathname));
   if(path!==root&&!path.startsWith(root+sep)){res.writeHead(403).end();return;}
   const file=(await stat(path)).isDirectory()?resolve(path,"index.html"):path;
@@ -42,7 +47,7 @@ async function startChrome(){
  // Each attempt owns a clean profile, with bounded startup and stderr.
  for(let attempt=1;attempt<=2;attempt++){
   profile=await mkdtemp(resolve(tmpdir(),"multicam-layout-"));
-  chrome=spawn(process.env.CHROME_BIN||"google-chrome",["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:["ignore","ignore","pipe"]});
+  chrome=spawn(process.env.CHROME_BIN||"google-chrome",["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--autoplay-policy=no-user-gesture-required","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:["ignore","ignore","pipe"]});
   let launchError,stderr="";
   chrome.on("error",e=>{launchError=e;});
   chrome.stderr?.on("data",chunk=>{stderr=(stderr+String(chunk)).slice(-8192);});
@@ -67,16 +72,16 @@ async function startChrome(){
  throw Error("Chrome did not start");
 }
 const pending=new Map();let nextId=0;
-function call(method,params={}){
+function call(method,params={},timeout=10000){
  return new Promise((resolve,reject)=>{
   const id=++nextId;
-  const timer=setTimeout(()=>{pending.delete(id);reject(Error("CDP timeout: "+method));},10000);
+  const timer=setTimeout(()=>{pending.delete(id);reject(Error("CDP timeout: "+method));},timeout);
   pending.set(id,{resolve,reject,timer});
   ws.send(JSON.stringify({id,method,params}));
  });
 }
-async function evaluate(expression){
- const r=await call("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
+async function evaluate(expression,timeout=10000){
+ const r=await call("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true},timeout);
  if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);
  return r.result.value;
 }
@@ -229,6 +234,18 @@ try{
   }finally{await setPin(mb,false);await setPin(tb,false);await move(0);}
   return errors;
  })()`);
+
+ // Real production storage modules, independent encoded streams and OPFS/IDB.
+ const storageUrl="http://127.0.0.1:"+server.address().port+"/__recording-storage-test";
+ await call("Page.navigate",{url:storageUrl});
+ await waitFor(()=>evaluate("location.pathname === '/__recording-storage-test' && document.readyState === 'complete'"),"storage test page unavailable");
+ const storageEvidence=await evaluate("import('/__recording-storage-fixture.js').then(m=>m.recordStorageFixtures())",90000);
+ const timeOrigin=await evaluate("performance.timeOrigin");
+ await call("Page.reload");
+ await waitFor(()=>evaluate("performance.timeOrigin !== "+timeOrigin+" && location.pathname === '/__recording-storage-test' && document.readyState === 'complete'"),"storage reload unavailable");
+ const storageErrors=await evaluate("import('/__recording-storage-fixture.js').then(m=>m.verifyReloadedFixtures("+JSON.stringify(storageEvidence)+"))",30000);
+ if(!Array.isArray(storageErrors)||storageErrors.length)throw Error("Recording storage regression: "+JSON.stringify(storageErrors));
+ console.log("PASS single/dual recording storage, large independent copy, reload, video and audio decode");
 }finally{
  ws?.close();
  try{await closeChrome();}finally{await new Promise(r=>server.close(r));}

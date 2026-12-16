@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordingIndexedChunks } from "./recording-indexed-chunks";
-import { RecordingChunkSpool } from "./recording-chunk-spool";
+import { RecordingChunkSpool, RECORDING_COPY_BLOCK_BYTES } from "./recording-chunk-spool";
 
 type Req = { result?: unknown; error?: Error | null; onupgradeneeded?: () => void; onsuccess?: () => void; onerror?: () => void; onblocked?: () => void };
 type Tx = {
@@ -98,6 +98,36 @@ describe("legacy WebView IndexedDB MediaRecorder chunk spool", () => {
     expect(pieces.size).toBe(2);
     await recording.clearAfterSave();
     expect(pieces.size).toBe(0);
+  });
+  it("copies long OPFS recordings into bounded independent indexed blocks in order", async () => {
+    const pieces = fakeIndexedDB();
+    const first = "a".repeat(RECORDING_COPY_BLOCK_BYTES);
+    const second = "tail";
+    let removed = false;
+    const temporary = new Blob([first, second]);
+    vi.stubGlobal("navigator", {storage:{getDirectory:async()=>({
+      getFileHandle:async()=>({
+        createWritable:async()=>({write:async()=>{},close:async()=>{}}),
+        getFile:async()=>{if(removed)throw Error("deleted");return temporary;},
+      }),
+      removeEntry:async()=>{removed=true;},
+    })}});
+    const spool=new RecordingChunkSpool("long-prefix");
+    spool.append(temporary);
+    const saved=await spool.finish("video/webm");
+    expect(pieces.size).toBe(2);
+    expect([...pieces.values()].map(block=>block.size)).toEqual([RECORDING_COPY_BLOCK_BYTES,second.length]);
+    await spool.clearAfterSave();
+    expect(removed).toBe(true);
+    expect(pieces.size).toBe(0);
+    expect(await readText(saved)).toBe(first+second);
+  });
+  it("rejects missing indexed chunks, including sparse array holes", async () => {
+    const pieces=fakeIndexedDB();
+    const recording=new RecordingIndexedChunks("missing");
+    await recording.append(new Blob(["lost"]));
+    pieces.clear();
+    await expect(recording.materialize()).rejects.toThrow("Recorded chunk is missing");
   });
   it("falls back to memory safely if IndexedDB is unavailable", async () => {
     vi.stubGlobal("indexedDB", undefined);

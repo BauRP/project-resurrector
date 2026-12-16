@@ -16,6 +16,22 @@ import { RecordingIndexedChunks } from "./recording-indexed-chunks";
 /** A no-disk WebView is allowed a bounded emergency RAM buffer. Its caller
  * must stop the encoder on pressure and salvage the already received data. */
 export const MAX_UNSPOOLED_BYTES = 32 * 1024 * 1024;
+export const RECORDING_COPY_BLOCK_BYTES = 4 * 1024 * 1024;
+
+/** File.slice/new Blob([file]) may keep a live reference to a temporary
+ * OPFS file. Materialize actual bytes before that file can be removed. */
+async function detachedRecordingBlock(blob: Blob): Promise<Blob> {
+  const bytes = await bounded(typeof blob.arrayBuffer === "function" ? blob.arrayBuffer() :
+    new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => reader.result instanceof ArrayBuffer ? resolve(reader.result) : reject(new Error("Invalid recording bytes"));
+      reader.onerror = () => reject(reader.error ?? new Error("Recording read failed"));
+      reader.onabort = () => reject(new Error("Recording read aborted"));
+      reader.readAsArrayBuffer(blob);
+    }), 12000, "Recording byte copy");
+  if (bytes.byteLength !== blob.size) throw new Error("Recording byte copy was truncated");
+  return new Blob([bytes]);
+}
 
 export class RecordingChunkSpool {
   private readonly filename: string;
@@ -29,6 +45,7 @@ export class RecordingChunkSpool {
   private confirmedBytes = 0;
   private opfsFailed = false;
   private indexed: RecordingIndexedChunks | null = null;
+  private ownedPrefix: RecordingIndexedChunks | null = null;
   private indexedDisabled = false;
   private settled = false;
   private assembled: Promise<Blob> | null = null;
@@ -112,7 +129,25 @@ export class RecordingChunkSpool {
     });
   }
 
-  /** Materialize a Blob backed by OPFS + any fallback chunks. No full read. */
+  /** Detach OPFS bytes before publishing. Keep at most one bounded copy
+   * block in JS memory; use browser-owned IDB blobs for long recordings.
+   * If copying fails, leave the original spool intact. */
+  private async detachPrefix(file: Blob): Promise<Blob[]> {
+    if (this.confirmedBytes <= RECORDING_COPY_BLOCK_BYTES)
+      return [await detachedRecordingBlock(file.slice(0, this.confirmedBytes))];
+    this.ownedPrefix ??= new RecordingIndexedChunks(this.id + "-owned-prefix");
+    for (let offset = 0; offset < this.confirmedBytes; offset += RECORDING_COPY_BLOCK_BYTES) {
+      const end = Math.min(this.confirmedBytes, offset + RECORDING_COPY_BLOCK_BYTES);
+      const block = await detachedRecordingBlock(file.slice(offset, end));
+      await this.ownedPrefix.append(block);
+    }
+    const parts = await this.ownedPrefix.materialize();
+    if (parts.reduce((total, block) => total + block.size, 0) !== this.confirmedBytes)
+      throw new Error("Detached recording prefix was truncated; original retained");
+    return parts;
+  }
+
+  /** Materialize a Blob with independent backing and ordered fallback chunks. */
   finish(mime: string): Promise<Blob> {
     if (this.assembled) return this.assembled;
     this.settled = true;
@@ -122,19 +157,19 @@ export class RecordingChunkSpool {
       // camera UI stuck in "saving"; never delete the uncertain staging file.
       await bounded(this.tail, 20000, "Pending recording chunks");
       if (this.writer) await bounded(this.writer.close(), 12000, "Recording file close");
-      let prefix: Blob | null = null;
+      let prefix: Blob[] = [];
       if (this.confirmedBytes > 0) {
         if (!this.handle) throw new Error("Temporary recording file lost");
         const file = await bounded(this.handle.getFile(), 12000, "Recording file read");
         if (file.size < this.confirmedBytes)
           throw new Error("Temporary recording was truncated; original data retained");
-        prefix = file.slice(0, this.confirmedBytes);
+        prefix = await this.detachPrefix(file);
       }
       // All confirmed IndexedDB chunks were appended after the OPFS prefix
       // and before the fallback array: preserve the original byte order.
       const indexedParts = this.indexed ? await this.indexed.materialize() : [];
       return new Blob([
-        ...(prefix ? [prefix] : []), ...indexedParts, ...this.fallback,
+        ...prefix, ...indexedParts, ...this.fallback,
       ], { type: mime });
     })();
     return this.assembled;
@@ -147,6 +182,9 @@ export class RecordingChunkSpool {
     this.fallback = [];
     if (this.indexed) {
       try { await this.indexed.clearAfterSave(); } catch { /* Keep original staged pieces. */ }
+    }
+    if (this.ownedPrefix) {
+      try { await this.ownedPrefix.clearAfterSave(); } catch { /* Retain independent staged pieces. */ }
     }
     if (this.root && this.handle) {
       try { await bounded(this.root.removeEntry(this.filename), 8000, "Recording staging cleanup"); }

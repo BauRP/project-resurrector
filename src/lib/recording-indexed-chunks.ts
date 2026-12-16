@@ -87,7 +87,8 @@ export class RecordingIndexedChunks {
         finished = true;
         clearTimeout(timer);
         if (error) { reject(error); return; }
-        if (parts.some(part => !(part instanceof Blob))) {
+        // Array.some skips sparse holes, so validate every expected index.
+        if (keys.some((_key, index) => !(parts[index] instanceof Blob))) {
           reject(new Error("Recorded chunk is missing from private storage")); return;
         }
         resolve(parts as Blob[]);

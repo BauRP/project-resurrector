@@ -43,6 +43,13 @@ describe("MediaRecorder recording chunk spool", () => {
     expect(removeEntry).not.toHaveBeenCalled();
     await spool.clearAfterSave();
     expect(removeEntry).toHaveBeenCalledOnce();
+    const reader = new FileReader();
+    const text = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(output);
+    });
+    expect(text).toBe("x".repeat(1536));
   });
 
   it("preserves a successfully written file prefix and spills later chunks to memory after a write error", async () => {
@@ -165,7 +172,6 @@ describe("MediaRecorder recording chunk spool", () => {
     vi.useRealTimers();
   });
   it("cannot leave an already saved recording stuck during OPFS cleanup", async () => {
-    vi.useFakeTimers();
     vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({
       getFileHandle: async () => ({
         createWritable: async () => ({
@@ -179,6 +185,7 @@ describe("MediaRecorder recording chunk spool", () => {
     const spool = new RecordingChunkSpool("cleanup-timeout");
     spool.append(new Blob(["saved"]));
     await spool.finish("video/webm");
+    vi.useFakeTimers();
     const cleanup = spool.clearAfterSave();
     await vi.advanceTimersByTimeAsync(8010);
     await expect(cleanup).resolves.toBeUndefined();
@@ -191,11 +198,13 @@ describe("MediaRecorder recording chunk spool", () => {
     expect(single).toContain("spool.append(event.data)");
     expect(single).toContain("spool.onMemoryPressure(");
     expect(single).toContain("await spool.finish(mime)");
-    expect(single).toContain("void spool.clearAfterSave()");
+    expect(single).toContain("await spool.clearAfterSave()");
+    expect(single.indexOf("await assertSavedClipsReadable([clip])")).toBeGreaterThan(single.indexOf("await spool.clearAfterSave()"));
     expect(dual).toContain("spools[i]!.append(e.data)");
     expect(dual).toContain("spool.onMemoryPressure(");
     expect(dual).toContain("await spool.finish(mime)");
     expect(dual).toContain("await saveRecordedClipsAtomically(clips)");
-    expect(dual).toContain("spool.clearAfterSave()");
+    expect(dual).toContain("spools[clip.camera - 1]!.clearAfterSave()");
+    expect(dual.indexOf("await assertSavedClipsReadable([clip])")).toBeGreaterThan(dual.indexOf("await saveRecordedClipsAtomically(clips)"));
   });
 });

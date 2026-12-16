@@ -1,7 +1,7 @@
 import { recordingInputLostReason } from "./recording-finalization";
 import { RecordingChunkSpool } from "./recording-chunk-spool";
 import { getActiveFoldBaseline } from "./fold-recording-evidence";
-import { readPersistedClip, saveRecordedClipsAtomically, type RecordedClip } from "./clip-persistence";
+import { assertSavedClipsReadable, readPersistedClip, saveRecordedClipsAtomically, type RecordedClip } from "./clip-persistence";
 import { FOLD_EVENT, appendFoldTransition, normalizeFoldTransition, type FoldTransitionEvidence } from "./fold-recording-evidence";
 
 /** The UI's recording=false may mean a recorder is still stopping or
@@ -268,12 +268,17 @@ export function startDualRecording(
     // Persist all salvageable blobs first: a decoder crash must not discard
     // successfully encoded bytes. Verify persisted media, not temporary memory.
     await saveRecordedClipsAtomically(clips);
-    await Promise.all(spools.map(spool => spool.clearAfterSave()));
+    // An empty or failed second encoder must not remove its staging data
+    // or prevent the good camera from being salvaged.
+    await Promise.all(clips.map(clip => spools[clip.camera - 1]!.clearAfterSave()));
     const playable: RecordedClip[] = [];
     const fileDurations: (number | null)[] = [null, null];
     let sampledLaterClips = 0;
     for (const clip of clips) {
       try {
+        // Verify this camera independently AFTER staging cleanup, so a bad
+        // peer never hides another camera's committed and readable clip.
+        await assertSavedClipsReadable([clip]);
         const stored = await readPersistedClip(clip.id);
         // The dual-recording module is also used by the idle CameraTab for
         // ownership predicates. Decoder code belongs to saved-file verification.

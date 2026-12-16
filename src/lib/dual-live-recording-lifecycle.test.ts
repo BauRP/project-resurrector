@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { salvageBufferedEncoderChunks, startDualRecording } from "./dual-live-recording";
-import { readPersistedClip, saveRecordedClipsAtomically } from "./clip-persistence";
+import { assertSavedClipsReadable, readPersistedClip, saveRecordedClipsAtomically } from "./clip-persistence";
 import { verifyDecodedVideoBlob } from "./clip-playback";
 import { probeVideoBlobCheckpoints } from "./clip-checkpoints";
 import { FOLD_EVENT } from "./fold-recording-evidence";
 
 vi.mock("./clip-persistence", () => ({
   saveRecordedClipsAtomically: vi.fn(async () => undefined),
+  assertSavedClipsReadable: vi.fn(async () => undefined),
   readPersistedClip: vi.fn(async (id: string) => ({
     id, blob: new Blob(["x".repeat(2048)], { type: "video/webm" }),
   })),
@@ -97,6 +98,18 @@ describe("two live MediaRecorder lifecycle recovery", () => {
     const clips=vi.mocked(saveRecordedClipsAtomically).mock.calls[0]![0];
     expect(clips.map(c=>c.cameraDeviceId)).toEqual(["rear","front"]);
     expect(clips.every(c=>c.synchronizationVerified===false)).toBe(true);
+  });
+  it("preserves the second readable camera when the first fails after cleanup", async () => {
+    vi.mocked(assertSavedClipsReadable).mockRejectedValueOnce(new Error("NotFoundError"));
+    const one=camera("rear"), two=camera("front");
+    const session=startDualRecording(one.stream,two.stream,vi.fn());
+    session.stop();
+    const result=await session.done;
+    expect(result.savedIds).toHaveLength(2);
+    expect(result.paired).toBe(false);
+    expect(result.message).toContain("NotFoundError");
+    expect(readPersistedClip).toHaveBeenCalledTimes(1);
+    expect(verifyDecodedVideoBlob).toHaveBeenCalledTimes(1);
   });
   it("does not misreport unreadable first frames when optional late-frame seek fails", async () => {
     vi.mocked(probeVideoBlobCheckpoints).mockRejectedValueOnce(new Error("WebView seek unsupported"));
